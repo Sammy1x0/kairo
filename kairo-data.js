@@ -10,7 +10,7 @@ const KData = (() => {
   const setKey = v => { try { v ? localStorage.setItem(KEY, v.trim()) : localStorage.removeItem(KEY); } catch (e) {} };
   const symbols = () => LOCAL ? Object.keys(Kairo.NAMES) : Object.keys(Kairo.NAMES);
   const needsKey = s => !LOCAL && !BIN[s];
-  async function j(url) { const r = await fetch(url); const d = await r.json().catch(() => null); if (!d) throw new Error("the price feed sent nothing readable"); return d; }
+  async function j(url) { const c = new AbortController(), tm = setTimeout(() => c.abort(), 15000); let r; try { r = await fetch(url, {signal:c.signal}); } catch (e) { throw new Error("the price feed did not answer in time"); } finally { clearTimeout(tm); } const d = await r.json().catch(() => null); if (!d) throw new Error("the price feed sent nothing readable"); return d; }
   async function binance(sym) { const fr = {};
     await Promise.all(Object.entries(BI).map(async ([tf, [iv, n]]) => { const d = await j(`https://data-api.binance.vision/api/v3/klines?symbol=${BIN[sym]}&interval=${iv}&limit=${n}`);
       if (!Array.isArray(d)) throw new Error(d.msg || "the price feed refused the request"); fr[tf] = d.map(k => [k[0] / 1000, +k[1], +k[2], +k[3], +k[4]]); }));

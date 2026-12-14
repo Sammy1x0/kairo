@@ -1,3 +1,5 @@
+/* every AI call has a time limit, so Kairo can never sit "thinking" forever */
+const KNet = (url, opts, ms = 25000) => { const c = new AbortController(), t = setTimeout(() => c.abort(), ms); return fetch(url, {...opts, signal:c.signal}).catch(e => { throw new Error(e.name === "AbortError" ? "it took too long to answer" : "the connection failed"); }).finally(() => clearTimeout(t)); };
 /* Optional AI brain: the Claude Messages API, called straight from this browser with the user's own key (kept in
    this browser only, never in the page). Without a key Kairo uses its scripted answers. The model is given the
    project's test record and the chart read the code computed; it explains, it does not generate signals. */
@@ -34,7 +36,7 @@ const KBrain = (() => {
       const news = /news|calendar|event|nfp|payroll|cpi|inflation|fomc|rate decision|announce|headline|happen|why (is|did|has|are)/i.test(question);
       const text = await KGoogle.text(SYSTEM(), (history.length ? "EARLIER IN THIS CHAT: " + history.map(h => h.role + ": " + h.content).join(" | ") + "\n\n" : "") + user, news); if (!text) return null;
       history.push({role:"user", content:"QUESTION: " + question}, {role:"assistant", content:text}); history = history.slice(-8); return lines(text); }
-    const send = body => fetch("https://api.anthropic.com/v1/messages", {method:"POST",
+    const send = body => KNet("https://api.anthropic.com/v1/messages", {method:"POST",
       headers:{"content-type":"application/json", "x-api-key":key(), "anthropic-version":"2026-10-21", "anthropic-dangerous-direct-browser-access":"true"}, body:JSON.stringify(body)});
     const msgs = [...history, {role:"user", content:user}];
     let r = await send({model:model(), max_tokens:2000, output_config:{effort:"low"}, system:[{type:"text", text:SYSTEM(), cache_control:{type:"ephemeral"}}], messages:msgs});
@@ -57,13 +59,13 @@ const KGoogle = (() => {
   const get = k => { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } };
   const key = () => get(KEY), setKey = v => { try { v ? localStorage.setItem(KEY, v.trim()) : localStorage.removeItem(KEY); } catch (e) {} };
   const walk = (o, type, field, out = []) => { if (Array.isArray(o)) o.forEach(x => walk(x, type, field, out)); else if (o && typeof o === "object") { if (o.type === type && typeof o[field] === "string") out.push(o[field]); else Object.values(o).forEach(x => walk(x, type, field, out)); } return out; };
-  async function post(path, body) { const r = await fetch(BASE + path, {method:"POST", headers:{"content-type":"application/json", "x-goog-api-key":key()}, body:JSON.stringify(body)}); const j = await r.json().catch(() => null); return {ok:r.ok && !!j, status:r.status, j, m:JSON.stringify(j || "").slice(0, 400)}; }
+  async function post(path, body, ms) { const r = await KNet(BASE + path, {method:"POST", headers:{"content-type":"application/json", "x-goog-api-key":key()}, body:JSON.stringify(body)}, ms || 22000); const j = await r.json().catch(() => null); return {ok:r.ok && !!j, status:r.status, j, m:JSON.stringify(j || "").slice(0, 400)}; }
   const hard = r => /API_KEY_INVALID|API key not valid|PERMISSION_DENIED/.test(r.m) || r.status === 429;
   function fail(r) { const e = new Error(/API_KEY_INVALID|API key not valid/.test(r.m) ? "the Google key was not accepted" : r.status === 429 ? "the free Google limit is reached for now" : "Google did not answer"); e.needKey = /API_KEY/.test(r.m); e.status = r.status; e.detail = r.m; return e; }
   const parts = r => (r.j && r.j.candidates && r.j.candidates[0] && r.j.candidates[0].content && r.j.candidates[0].content.parts) || [];
   /* text: the generateContent route shown in AI Studio first, the Interactions route as a backup */
   async function text(system, input, search) { const body = {system_instruction:{parts:[{text:system}]}, contents:[{role:"user", parts:[{text:input}]}]}; if (search) body.tools = [{google_search:{}}];
-    let r = await post("models/gemini-flash-latest:generateContent", body);
+    let r; try { r = await post("models/gemini-flash-latest:generateContent", body, search ? 14000 : 22000); } catch (e) { if (!search) throw e; r = {ok:false, status:0, m:""}; }   // slow search: answer without it
     if (!r.ok && search && !hard(r)) { delete body.tools; r = await post("models/gemini-flash-latest:generateContent", body); }
     if (r.ok) { const t = parts(r).filter(p => !p.thought && p.text).map(p => p.text).join(" ").trim(); if (t) return t; }
     if (hard(r)) throw fail(r);
@@ -73,16 +75,17 @@ const KGoogle = (() => {
   const bytes = b64 => { const bin = atob(b64), buf = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i); return buf; };
   const ROUTES = [["gc", "gemini-3.8-flash-tts"], ["gc", "gemini-2.5-flash-preview-tts"], ["ia", "gemini-3.8-flash-tts"]];
   async function tts(route, t, voice) {
-    if (route[0] === "gc") { const r = await post("models/" + route[1] + ":generateContent", {contents:[{parts:[{text:t}]}], generationConfig:{responseModalities:["AUDIO"], speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:voice}}}}});
+    if (route[0] === "gc") { const r = await post("models/" + route[1] + ":generateContent", {contents:[{parts:[{text:t}]}], generationConfig:{responseModalities:["AUDIO"], speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:voice}}}}}, 10000);
       const p = r.ok && parts(r).find(x => x.inlineData && x.inlineData.data); return p ? {bytes:bytes(p.inlineData.data), mime:p.inlineData.mimeType || ""} : (hard(r) ? Promise.reject(fail(r)) : null); }
-    const r = await post("interactions", {model:route[1], input:[{type:"user_input", content:[{type:"text", text:t}]}], response_format:{type:"audio"}, generation_config:{speech_config:[{voice}]}});
+    const r = await post("interactions", {model:route[1], input:[{type:"user_input", content:[{type:"text", text:t}]}], response_format:{type:"audio"}, generation_config:{speech_config:[{voice}]}}, 10000);
     const d = r.ok && walk(r.j, "audio", "data")[0]; return d ? {bytes:bytes(d), mime:"audio/wav"} : (hard(r) ? Promise.reject(fail(r)) : null); }
   async function audio(t, voice) { if (ttsRoute) return tts(ttsRoute, t, voice);
     for (const route of ROUTES) { const a = await tts(route, t, voice); if (a) { ttsRoute = route; return a; } } const e = new Error("no Google voice route worked"); e.status = 429; throw e; }
   return {key, setKey, text, audio};
 })();
 const KVoice = (() => {
-  let ctx = null, src = null, raf = 0, off = 0, finish = null;
+  let ctx = null, src = null, raf = 0, off = 0, finish = null, wd = 0;
+  const resume = async () => { if (!ctx) return false; if (ctx.state !== "running") { try { await Promise.race([ctx.resume(), new Promise(r => setTimeout(r, 500))]); } catch (e) {} } return ctx.state === "running"; };
   const unlock = () => { try { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); if (ctx.state === "suspended") ctx.resume(); } catch (e) {} };
   document.addEventListener("pointerdown", unlock, {passive:true}); document.addEventListener("keydown", unlock);
   const name = () => { let v = ""; try { v = localStorage.getItem("kairo_voice") || ""; } catch (e) {} return v.startsWith("g:") ? v.slice(2) : ""; };
@@ -90,10 +93,10 @@ const KVoice = (() => {
   const fetchAudio = t => KGoogle.audio(t.replace(/(\d),(\d)/g, "$1$2"), name()).catch(e => { if (e.status === 429 || e.needKey) off = Date.now() + 600000; return null; });
   async function decode(a) { const u = a.bytes; if (u[0] === 82 && u[1] === 73 && u[2] === 70 && u[3] === 70) return ctx.decodeAudioData(u.buffer.slice(0));     // RIFF/WAV
     const rate = +((a.mime.match(/rate=(\d+)/) || [])[1] || 24000), n = u.length >> 1, buf = ctx.createBuffer(1, n, rate), ch = buf.getChannelData(0), dv = new DataView(u.buffer); for (let i = 0; i < n; i++) ch[i] = dv.getInt16(i * 2, true) / 32768; return buf; }   // raw 16-bit PCM
-  function stop() { cancelAnimationFrame(raf); try { if (src) { src.onended = null; src.stop(); } } catch (e) {} src = null; if (finish) { const f = finish; finish = null; f(true); } }
-  async function play(t, pre) { const ab = await (pre || fetchAudio(t)); if (!ab || !ctx) return false; let buf; try { buf = await decode(ab); } catch (e) { return false; }
+  function stop() { cancelAnimationFrame(raf); clearTimeout(wd); try { if (src) { src.onended = null; src.stop(); } } catch (e) {} src = null; if (finish) { const f = finish; finish = null; f(true); } }
+  async function play(t, pre) { const ab = await (pre || fetchAudio(t)); if (!ab || !ctx || !(await resume())) return false; let buf; try { buf = await decode(ab); } catch (e) { return false; }
     stop(); return new Promise(res => { finish = res; src = ctx.createBufferSource(); src.buffer = buf; const an = ctx.createAnalyser(); an.fftSize = 256; src.connect(an); an.connect(ctx.destination); const d = new Uint8Array(an.fftSize);
       const tick = () => { an.getByteTimeDomainData(d); let m = 0; for (const v of d) m = Math.max(m, Math.abs(v - 128)); energy = Math.min(1, m / 45); raf = requestAnimationFrame(tick); }; tick();
-      src.onended = () => { cancelAnimationFrame(raf); finish = null; res(true); }; src.start(); }); }
-  return {on, play, stop, fetch:fetchAudio, VOICES:["Kore", "Aoede", "Leda", "Zephyr", "Puck", "Charon", "Fenrir", "Orus"]};
+      src.onended = () => { cancelAnimationFrame(raf); clearTimeout(wd); finish = null; res(true); }; src.start(); wd = setTimeout(stop, buf.duration * 1000 + 1500); }); }
+  return {on, play, stop, resume, fetch:fetchAudio, VOICES:["Kore", "Aoede", "Leda", "Zephyr", "Puck", "Charon", "Fenrir", "Orus"]};
 })();

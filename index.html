@@ -30,7 +30,7 @@
     mask-image:radial-gradient(80% 70% at 50% 40%, #000, transparent); }
   @keyframes drift { to { transform:translate3d(3%, -2%, 0) scale(1.06); } }
 
-  header { height:52px; display:flex; align-items:center; gap:18px; padding:0 20px; border-bottom:1px solid var(--edge); }
+  header { height:calc(52px + env(safe-area-inset-top)); padding-top:env(safe-area-inset-top) !important; display:flex; align-items:center; gap:18px; padding:0 20px; border-bottom:1px solid var(--edge); }
   .brand { display:flex; align-items:center; gap:10px; font-weight:700; letter-spacing:.32em; font-size:13px; }
   .brand i { width:10px; height:10px; border-radius:50%; background:linear-gradient(135deg,var(--a),var(--b)); box-shadow:0 0 14px var(--a); }
   #live { font:11px var(--num); color:var(--dim); padding:4px 10px; border:1px solid var(--edge); border-radius:99px; display:flex; gap:7px; align-items:center; white-space:nowrap; }
@@ -43,7 +43,7 @@
   @keyframes tape { to { transform:translateX(-50%); } }
   .up { color:var(--up); } .dn { color:var(--dn); }
 
-  main { height:calc(100% - 52px - 84px); display:grid; grid-template-columns:minmax(0,1fr) 380px; gap:16px; padding:16px 20px 8px; }
+  main { height:calc(100% - 52px - env(safe-area-inset-top) - 84px); display:grid; grid-template-columns:minmax(0,1fr) 380px; gap:16px; padding:16px 20px 8px; }
   .glass { background:var(--glass); border:1px solid var(--edge); border-radius:20px; backdrop-filter:blur(14px); box-shadow:0 30px 80px -40px #000, inset 0 1px 0 rgba(255,255,255,.05); }
 
   #stage { position:relative; display:flex; flex-direction:column; min-height:0; overflow:hidden; }
@@ -111,6 +111,11 @@
   #desk { margin-top:14px; display:grid; gap:6px; } #desk div { padding:9px 11px; border-radius:12px; border:1px solid var(--edge); background:rgba(255,255,255,.025); display:grid; grid-template-columns:auto 1fr; gap:2px 10px; align-items:baseline; }
   #desk small { font:10px var(--num); letter-spacing:.14em; text-transform:uppercase; color:var(--dim); } #desk b { font-size:13px; font-weight:550; text-align:right; } #desk em { grid-column:1 / -1; font-style:normal; font-size:11px; color:var(--faint); }
   #deskh { margin:16px 2px 0; font:11px var(--num); color:var(--dim); letter-spacing:.12em; text-transform:uppercase; } #src { margin-top:8px; font-size:11.5px; color:var(--faint); }
+  #feed { all:unset; cursor:pointer; width:44px; height:44px; flex:none; border-radius:50%; display:grid; place-items:center; color:var(--dim); border:1px solid var(--edge); transition:.2s; } #feed:hover { color:var(--ink); border-color:var(--a); } #feed svg { width:20px; height:20px; }
+  dialog .sh { display:flex; align-items:center; justify-content:space-between; margin-bottom:14px; } dialog .sh h3 { margin:0; font-size:20px; } dialog h4 { font:11px var(--num); letter-spacing:.16em; text-transform:uppercase; color:var(--dim); margin:18px 2px 8px; }
+  dialog .set { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 2px; border-bottom:1px solid var(--edge); font-size:15px; } dialog .set.col { flex-direction:column; align-items:stretch; gap:8px; border-bottom:0; } dialog .set select { margin:0; width:auto; min-width:150px; } dialog .set.col select { width:100%; }
+  dialog details.key { margin:0 0 8px; border:1px solid var(--edge); border-radius:14px; padding:0 14px; background:rgba(255,255,255,.03); font-size:14px; } dialog details.key summary { list-style:none; display:flex; justify-content:space-between; align-items:center; padding:14px 0; font-size:15px; letter-spacing:0; text-transform:none; color:var(--ink); } dialog details.key summary::-webkit-details-marker { display:none; }
+  dialog details.key em { font:11px var(--num); font-style:normal; color:var(--faint); padding:3px 9px; border-radius:99px; border:1px solid var(--edge); } dialog details.key em.ok { color:var(--up); border-color:rgba(61,220,151,.4); } dialog details.key p { margin:0 0 10px; } dialog .note { margin:12px 2px; font-size:12px; color:var(--faint); }
   dialog { max-height:88vh; overflow:auto; border:1px solid var(--edge); border-radius:20px; background:#0b1017; color:var(--ink); padding:22px; width:min(440px, 92vw); } dialog::backdrop { background:rgba(0,0,0,.6); backdrop-filter:blur(6px); }
   dialog h3 { font-size:17px; margin-bottom:8px; } dialog p b { color:var(--ink); } dialog select { width:100%; padding:12px 14px; border-radius:12px; border:1px solid var(--edge); background:#05070b; color:var(--ink); font:14px var(--sans); margin-bottom:12px; } dialog p { color:var(--dim); font-size:13.5px; margin-bottom:10px; } dialog input { width:100%; padding:12px 14px; border-radius:12px; border:1px solid var(--edge); background:#05070b; color:var(--ink); font:14px var(--num); margin-bottom:12px; }
   dialog .row { display:flex; gap:8px; justify-content:flex-end; } dialog .go { all:unset; cursor:pointer; padding:10px 18px; border-radius:99px; background:linear-gradient(135deg,var(--a),var(--b)); color:#041018; font-weight:600; font-size:13.5px; }
@@ -118,7 +123,10 @@
     #corebox { order:1; padding-bottom:10px; } #stage { order:2; } #panel { order:3; overflow:visible; } #core { height:190px; } #face { height:200px; } #caption { min-height:46px; font-size:15px; }
     #cwrap { height:min(56vh, 400px); flex:none; margin:2px 2px 6px; } #head { padding:14px 14px 4px; gap:10px; } #sprice { font-size:30px; } #chip { margin-left:0; order:3; font-size:11px; padding:5px 10px; } #tabs { margin-left:auto; } #tabs button { padding:6px 10px; }
     #hero h1 { font-size:30px; } #hero p { font-size:14px; } header { padding:0 12px; gap:10px; } #live span { display:none; } #live { padding:6px; }
-    footer { position:sticky; bottom:0; height:auto; padding:8px 10px calc(10px + env(safe-area-inset-bottom)); background:linear-gradient(transparent, #05070b 40%); } #dock { gap:6px; padding:6px; } #mic { width:46px; height:46px; } .ghost { padding:8px 10px; font-size:12px; } #stop { display:none; } #txt { font-size:16px; } }
+    footer { position:sticky; bottom:0; height:auto; padding:8px 10px calc(10px + env(safe-area-inset-bottom)); background:linear-gradient(transparent, #05070b 40%); } #dock { gap:6px; padding:6px; } #mic { width:46px; height:46px; } .ghost { padding:8px 10px; font-size:12px; } #txt { font-size:16px; }
+    #corebox, #stage, #panel { background:none; border:0; box-shadow:none; backdrop-filter:none; border-radius:0; } #corebox { padding:0 8px 6px; } #core { height:296px; } #face { height:290px; } #state { top:6px; left:8px; } #caption { font-size:17px; min-height:52px; }
+    #head { padding:8px 6px 4px; } #panel { padding:8px 6px 16px; } main { gap:6px; padding:6px 12px 4px; } #stage { overflow:visible; }
+    dialog { width:100vw; max-width:100vw; margin:auto 0 0; border-radius:24px 24px 0 0; border-bottom:0; padding:20px 18px calc(20px + env(safe-area-inset-bottom)); max-height:90vh; } }
   @media (prefers-reduced-motion:reduce) { * { animation-duration:.01s !important; } }
 </style>
 </head>
@@ -158,23 +166,28 @@
   <div id="dock" class="glass">
     <button id="mic" title="Talk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
     <input id="txt" placeholder="Say or type: analyse gold" autocomplete="off">
-    <select id="sym" title="Market"></select>
-    <button class="ghost" id="feed">Keys</button>
-    <button class="ghost" id="mute">Voice on</button>
-    <button class="ghost" id="stop">Stop</button>
+    <button class="ghost" id="stop" hidden>Stop</button>
+    <button id="feed" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.9 2.9l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.9-2.9l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.9-2.9l.1.1a1.7 1.7 0 0 0 1.8.3h0a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.9 2.9l-.1.1a1.7 1.7 0 0 0-.3 1.8v0a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
   </div>
 </footer>
-<dialog id="feedbox"><h3>Keys</h3>
-  <p><b>Price feed</b> · Gold and bitcoin need no key. For forex pairs, create a free account at twelvedata.com and paste its API key here.</p>
-  <input id="feedkey" type="password" placeholder="Twelve Data key" autocomplete="off" autocapitalize="off" spellcheck="false">
-  <p><b>AI brain</b> · Optional. With an Anthropic API key from console.anthropic.com, Kairo answers questions with a real model. You pay Anthropic per question. Without it, Kairo uses its built-in answers.</p>
-  <input id="brainkey" type="password" placeholder="Anthropic API key" autocomplete="off" autocapitalize="off" spellcheck="false">
-  <select id="brainmodel"></select>
-  <p><b>Google AI</b> · Free. One key from aistudio.google.com gives Kairo a brain (used when no Anthropic key is set) and natural voices. On the free tier Google may use what you send to improve its products.</p>
-  <input id="googlekey" type="password" placeholder="Google AI key" autocomplete="off" autocapitalize="off" spellcheck="false">
-  <p><b>Voice</b></p><select id="voicesel"></select>
-  <p>Keys are stored only in this browser on this device.</p>
-  <div class="row"><button class="ghost" id="feedclear">Remove all</button><button class="go" id="feedsave">Save</button></div></dialog>
+<dialog id="feedbox">
+  <div class="sh"><h3>Settings</h3><button class="ghost" id="feedx">Close</button></div>
+  <div class="set"><span>Market</span><select id="sym" title="Market"></select></div>
+  <div class="set"><span>Voice</span><button class="ghost" id="mute">Voice on</button></div>
+  <div class="set col"><span>Voice style</span><select id="voicesel"></select></div>
+  <h4>Keys</h4>
+  <details class="key"><summary>Price feed <em id="st_feed"></em></summary>
+    <p>Gold and bitcoin need no key. For forex pairs, paste a free Twelve Data API key from twelvedata.com.</p>
+    <input id="feedkey" type="password" placeholder="Twelve Data key" autocomplete="off" autocapitalize="off" spellcheck="false"></details>
+  <details class="key"><summary>Google AI · brain and voices <em id="st_google"></em></summary>
+    <p>Free key from aistudio.google.com. Gives Kairo a brain, news search and natural voices. On the free tier Google may use what you send to improve its products.</p>
+    <input id="googlekey" type="password" placeholder="Google AI key" autocomplete="off" autocapitalize="off" spellcheck="false"></details>
+  <details class="key"><summary>Claude · optional brain <em id="st_brain"></em></summary>
+    <p>Paid, per question, with an Anthropic API key from console.anthropic.com. Used instead of Google when set.</p>
+    <input id="brainkey" type="password" placeholder="Anthropic API key" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <select id="brainmodel"></select></details>
+  <p class="note">Keys are stored only in this browser on this device.</p>
+  <div class="row"><button class="ghost" id="feedclear">Remove all keys</button><button class="go" id="feedsave">Save</button></div></dialog>
 <script src="kairo-core.js"></script><script src="kairo-knowledge.js"></script><script src="kairo-data.js"></script><script src="kairo-brain.js"></script>
 <script>
 "use strict";
@@ -186,7 +199,7 @@ let data = null, tf = "H1", state = "sleeping", voiceOn = true, runId = 0, liste
 for (const s in SYMS) { const o = document.createElement("option"); o.value = s; o.textContent = s; $("sym").appendChild(o); }
 const fmt = (x, dg) => Number(x).toLocaleString("en-US", {minimumFractionDigits:dg, maximumFractionDigits:dg, useGrouping:dg <= 2});
 const HUE = {sleeping:[232,.5], listening:[158,1], thinking:[42,1], speaking:[196,1]};
-function setState(s) { state = s; const e = $("state"); e.textContent = s; e.style.color = `hsl(${HUE[s][0]} 85% 70%)`; }
+function setState(s) { state = s; const e = $("state"); e.textContent = s; e.style.color = `hsl(${HUE[s][0]} 85% 70%)`; $("stop").hidden = s !== "speaking" && s !== "thinking"; }
 
 /* ---------- price tape ---------- */
 async function tape() {
@@ -286,7 +299,7 @@ function caption(text) { const el = $("caption"); el.textContent = ""; text.spli
 async function speak(text, pre) { caption(text); if (voiceOn && KVoice.on() && await KVoice.play(text, pre)) return; return speakDevice(text); }
 function speakDevice(text) { return new Promise(res => {
   if (!voiceOn || !("speechSynthesis" in window)) { const iv = setInterval(() => energy = .5 + Math.random() * .5, 140); return setTimeout(() => { clearInterval(iv); res(); }, Math.min(5200, 1100 + text.length * 42)); }
-  const u = new SpeechSynthesisUtterance(text.replace(/(\d),(\d)/g, "$1$2")); if (voice) u.voice = voice; u.rate = 1.03; u.pitch = 1; u.onboundary = () => energy = 1; u.onend = u.onerror = () => res(); speechSynthesis.speak(u); }); }
+  const u = new SpeechSynthesisUtterance(text.replace(/(\d),(\d)/g, "$1$2")); if (voice) u.voice = voice; u.rate = 1.03; u.pitch = 1; u.onboundary = () => energy = 1; let fin = false; const end = () => { if (fin) return; fin = true; clearTimeout(tm); res(); }, tm = setTimeout(() => { try { speechSynthesis.cancel(); } catch (e) {} end(); }, 4000 + text.length * 95); u.onend = u.onerror = end; speechSynthesis.speak(u); }); }
 function hush() { runId++; KVoice.stop(); if ("speechSynthesis" in window) speechSynthesis.cancel(); setState(listening ? "listening" : "sleeping"); }
 function log(who, text) { const p = document.createElement("p"), b = document.createElement("b"); b.textContent = who + "  "; p.append(b, text); $("log").appendChild(p); }
 async function sayAll(lines, pick) { const id = ++runId; setState("speaking"); const g = () => voiceOn && KVoice.on(); let pre = g() ? KVoice.fetch(lines[0]) : null; for (let i = 0; i < lines.length; i++) { const s = lines[i]; if (id !== runId) return; const cur = pre; pre = g() && lines[i + 1] ? KVoice.fetch(lines[i + 1]) : null; if (pick) pick(s); log("Kairo", s); await speak(s, cur); } if (id === runId) setState(listening ? "listening" : "sleeping"); }
@@ -325,7 +338,8 @@ function handle(raw) { const t = raw.toLowerCase().trim(); if (!t) return;
   const any = KB.answer(raw, data); if (any) { log("You", raw); return sayAll(any); }
   sayAll(["I can analyse a market, tell you what I am waiting for, or answer from what has been tested. Try: analyse gold, or, what works?"]); }
 for (const m in KBrain.MODELS) { const o = document.createElement("option"); o.value = m; o.textContent = KBrain.MODELS[m]; $("brainmodel").appendChild(o); }
-function openFeed() { $("feedkey").value = KData.key(); $("brainkey").value = KBrain.key(); $("brainmodel").value = KBrain.model(); $("googlekey").value = KGoogle.key(); pickVoice(); $("feedbox").showModal(); }
+function openFeed() { $("feedkey").value = KData.key(); $("brainkey").value = KBrain.key(); $("brainmodel").value = KBrain.model(); $("googlekey").value = KGoogle.key(); pickVoice(); [["st_feed", KData.key()], ["st_google", KGoogle.key()], ["st_brain", KBrain.key()]].forEach(([id, v]) => { $(id).textContent = v ? "On" : "Not set"; $(id).className = v ? "ok" : ""; }); $("feedbox").showModal(); }
+$("feedx").onclick = () => $("feedbox").close();
 $("feed").onclick = openFeed;
 $("feedsave").onclick = () => { KData.setKey($("feedkey").value); KBrain.setKey($("brainkey").value); KBrain.setModel($("brainmodel").value); KGoogle.setKey($("googlekey").value); try { localStorage.setItem("kairo_voice", $("voicesel").value); } catch (e) {} pickVoice(); KBrain.reset(); $("feedbox").close(); caption(KBrain.on() ? "Saved. The AI brain is on." : "Saved on this device."); };
 $("feedclear").onclick = () => { KData.setKey(""); KBrain.setKey(""); KGoogle.setKey(""); $("feedbox").close(); caption("Keys removed from this device."); };
@@ -342,9 +356,10 @@ async function watchTick() { if (!data || state === "speaking" || state === "thi
 $("watch").onclick = async () => { const w = $("watch"); if (watchT) { clearInterval(watchT); watchT = 0; w.classList.remove("on"); w.textContent = "Watch this market"; try { wake && wake.release(); } catch (e) {} wake = null; return; }
   watchT = setInterval(watchTick, KData.LOCAL ? 60000 : 180000); w.classList.add("on"); w.textContent = "Watching · tap to stop"; try { wake = await navigator.wakeLock.request("screen"); } catch (e) {}
   sayAll(["I'm watching " + (data ? data.name : "the market") + ". Keep me open and I'll speak up when something changes."]); };
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") { if (state === "speaking") hush(); } else { KVoice.resume(); try { speechSynthesis.cancel(); } catch (e) {} } });
 document.addEventListener("visibilitychange", async () => { if (watchT && document.visibilityState === "visible") { try { wake = await navigator.wakeLock.request("screen"); } catch (e) {} watchTick(); } });
 document.querySelectorAll("[data-say]").forEach(b => b.onclick = () => handle(b.dataset.say));
-$("sym").onchange = () => analyse($("sym").value);
+$("sym").onchange = () => { $("feedbox").close(); analyse($("sym").value); };
 $("txt").onkeydown = e => { if (e.key === "Enter") { handle($("txt").value); $("txt").value = ""; } };
 $("stop").onclick = hush;
 $("mute").onclick = () => { voiceOn = !voiceOn; $("mute").textContent = voiceOn ? "Voice on" : "Voice off"; if (!voiceOn && "speechSynthesis" in window) speechSynthesis.cancel(); };
@@ -373,7 +388,7 @@ const cvs = document.getElementById("face"), CDN = "https://cdn.jsdelivr.net/npm
 const renderer = new THREE.WebGLRenderer({canvas:cvs, alpha:true, antialias:true}); renderer.setPixelRatio(Math.max(1, Math.min(2, devicePixelRatio))); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
 const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, 1, .1, 30);
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), .04).texture; scene.environmentIntensity = .8;
-const key = new THREE.DirectionalLight(0xfff1e0, 1.6); key.position.set(1.2, 1.4, 2.5); scene.add(key);
+const key = new THREE.DirectionalLight(0xffe2c4, 2.4); key.position.set(1.2, 1.4, 2.5); scene.add(key); const fill = new THREE.DirectionalLight(0x9fb8ff, .7); fill.position.set(-2, .2, 1.5); scene.add(fill);
 const rimA = new THREE.PointLight(0x5ee7ff, 30, 10); rimA.position.set(-1.6, .6, -.6); scene.add(rimA);
 const rimB = new THREE.PointLight(0x8a7bff, 34, 10); rimB.position.set(1.6, .2, -.8); scene.add(rimB);
 const ktx2 = new KTX2Loader().setTranscoderPath(CDN).detectSupport(renderer);
@@ -382,10 +397,12 @@ new GLTFLoader().setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder).load("htt
   const box = new THREE.Box3(); root.traverse(o => { if (o.isMesh) box.union(new THREE.Box3().setFromBufferAttribute(o.geometry.attributes.position).applyMatrix4(o.matrixWorld)); }); const size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
   const pivot = new THREE.Group(); scene.add(pivot); pivot.add(root); root.position.sub(mid);
   cam.position.set(0, size.y * .04, size.y * 2.3); cam.lookAt(0, size.y * .02, 0); cam.near = size.y * .02; cam.far = size.y * 30; cam.updateProjectionMatrix(); window.faceDbg = {size:size.toArray(), mid:mid.toArray()};
-  const eyes = []; root.traverse(o => { if (!o.isMesh) return; const nv = o.geometry.attributes.position.count, m = o.material = o.material.clone(); m.map = null;
-    if (nv < 560) { m.color.set(0x05080d); m.emissive = new THREE.Color(0x5ee7ff); m.emissiveIntensity = 1.6; m.roughness = .15; m.metalness = .2; eyes.push(m); }
-    else if (nv < 1000) { m.color.set(0xdfe8f5); m.roughness = .3; m.metalness = 0; }
-    else { m.color.set(0x222b3b); m.metalness = .92; m.roughness = .30; m.envMapIntensity = 1.5; } m.needsUpdate = true; });
+  const eyes = [], SKIN = new URLSearchParams(location.search).get("skin") !== "0";
+  root.traverse(o => { if (!o.isMesh) return; const nv = o.geometry.attributes.position.count, m = o.material = o.material.clone();
+    if (SKIN && m.map) { if (nv >= 1000) { m.color.set(0xa9714c); m.roughness = .48; m.envMapIntensity = .7; } else if (nv < 560) { m.map = null; m.color.set(0x061018); m.emissive = new THREE.Color(0x5ee7ff); m.emissiveIntensity = 1.2; m.roughness = .1; eyes.push(m); } else { m.roughness = .2; m.envMapIntensity = 1.2; } m.metalness = 0; }            // the model's own skin, eyes and teeth
+    else { m.map = null; if (nv < 560) { m.color.set(0x05080d); m.emissive = new THREE.Color(0x5ee7ff); m.emissiveIntensity = 1.6; m.roughness = .15; m.metalness = .2; eyes.push(m); }
+      else if (nv < 1000) { m.color.set(0xdfe8f5); m.roughness = .3; m.metalness = 0; } else { m.color.set(0x222b3b); m.metalness = .92; m.roughness = .30; m.envMapIntensity = 1.5; } }
+    m.needsUpdate = true; });
   let head = null; root.traverse(o => { if (o.morphTargetDictionary && (!head || Object.keys(o.morphTargetDictionary).length > Object.keys(head.morphTargetDictionary).length)) head = o; });
   const dict = head ? head.morphTargetDictionary : {}, inf = head ? head.morphTargetInfluences : [], cur = {};
   const find = re => Object.keys(dict).filter(k => re.test(k)).map(k => dict[k]);
