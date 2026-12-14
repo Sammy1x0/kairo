@@ -174,7 +174,7 @@
   <div class="sh"><h3>Settings</h3><button class="ghost" id="feedx">Close</button></div>
   <div class="set"><span>Market</span><select id="sym" title="Market"></select></div>
   <div class="set"><span>Voice</span><button class="ghost" id="mute">Voice on</button></div>
-  <div class="set col"><span>Voice style</span><select id="voicesel"></select></div>
+  <div class="set col"><span>Voice style</span><select id="voicesel"></select><small id="voiceinfo" style="color:var(--faint);font-size:12px"></small></div>
   <div class="set"><span>Get the latest version</span><button class="ghost" id="reload">Reload app</button></div>
   <h4>Keys</h4>
   <details class="key"><summary>Price feed <em id="st_feed"></em></summary>
@@ -299,14 +299,22 @@ function pickVoice() { const v = ("speechSynthesis" in window ? speechSynthesis.
   const pref = [/premium/i, /enhanced/i, /natural/i, /siri/i, /online/i, /google uk english female/i, /aria|jenny|sonia|libby|samantha/i, /google us english/i]; for (const p of pref) { const h2 = v.find(x => p.test(x.name)); if (h2) { voice = h2; return; } } voice = v[0]; }
 pickVoice(); if ("speechSynthesis" in window) speechSynthesis.onvoiceschanged = pickVoice;
 function caption(text) { const el = $("caption"); el.textContent = ""; text.split(" ").forEach((w, i) => { const s = document.createElement("span"); s.textContent = w; s.style.animationDelay = (i * 55) + "ms"; el.appendChild(s); }); }
-async function speak(text, pre) { caption(text); if (voiceOn && KVoice.on() && await KVoice.play(text, pre)) return; return speakDevice(text); }
+async function speak(text) { caption(text); if (voiceOn && KVoice.on() && await KVoice.play(text)) return; return speakDevice(text); }
 function speakDevice(text) { return new Promise(res => {
   if (!voiceOn || !("speechSynthesis" in window)) { const iv = setInterval(() => energy = .5 + Math.random() * .5, 140); return setTimeout(() => { clearInterval(iv); res(); }, Math.min(5200, 1100 + text.length * 42)); }
   const u = new SpeechSynthesisUtterance(text.replace(/(\d),(\d)/g, "$1$2")); if (voice) u.voice = voice; u.rate = 1.03; u.pitch = 1; u.onboundary = () => energy = 1; let fin = false; const end = () => { if (fin) return; fin = true; clearTimeout(tm); res(); }, tm = setTimeout(() => { try { speechSynthesis.cancel(); } catch (e) {} end(); }, 4000 + text.length * 95); u.onend = u.onerror = end; speechSynthesis.speak(u); }); }
 function hush() { runId++; paused = null; saying = null; KVoice.stop(); if ("speechSynthesis" in window) speechSynthesis.cancel(); setState(listening ? "listening" : "sleeping"); }
 function log(who, text) { const p = document.createElement("p"), b = document.createElement("b"); b.textContent = who + "  "; p.append(b, text); $("log").appendChild(p); }
 let saying = null, paused = null;
-async function sayAll(lines, pick, pre0) { const id = ++runId; paused = null; setState("speaking"); const g = () => voiceOn && KVoice.on(); let pre = pre0 || (g() ? KVoice.fetch(lines[0]) : null); for (let i = 0; i < lines.length; i++) { const s = lines[i]; if (id !== runId) return; saying = {lines, pick, i}; const cur = pre; pre = g() && lines[i + 1] ? KVoice.fetch(lines[i + 1]) : null; if (pick) pick(s); log("Kairo", s); await speak(s, cur); } if (id === runId) { saying = null; setState(listening ? "listening" : "sleeping"); } }
+async function sayAll(lines, pick) { const id = ++runId; paused = null; const show = i => { if (id !== runId) return; saying = {lines, pick, i}; const t = lines[i]; if (pick) pick(t); log("Kairo", t); caption(t); };
+  if (voiceOn && KVoice.on()) {   // Google voice: two clips per answer (first sentence, then the rest), both requested at once, so there are no gaps between sentences
+    const groups = lines.length > 1 ? [[0, 1], [1, lines.length]] : [[0, 1]], clips = groups.map(([a, b]) => KVoice.fetch(lines.slice(a, b).join(" "))); let done = 0;
+    for (let g = 0; g < groups.length; g++) { const [a, b] = groups[g]; if (id !== runId) return; saying = {lines, pick, i:a}; setState("thinking"); if (g === 0) caption("…");
+      const ok = await KVoice.play("", clips[g].then(c => { if (id === runId) setState("speaking"); return c; }), lines.slice(a, b), k => show(a + k)); if (id !== runId) return; if (!ok) break; done = b; }
+    if (done >= lines.length) { saying = null; return setState(listening ? "listening" : "sleeping"); }
+    lines = lines.slice(done); }   // Google voice failed part-way: finish with the device voice
+  setState("speaking"); for (let i = 0; i < lines.length; i++) { if (id !== runId) return; saying = {lines, pick, i}; const t = lines[i]; if (pick) pick(t); log("Kairo", t); caption(t); await speakDevice(t); }
+  if (id === runId) { saying = null; setState(listening ? "listening" : "sleeping"); } }
 function tfFor(s) { const t = s.toLowerCase();
   if (t.includes("steps") || t.includes("setup") || t.includes("no trade") || t.includes("my plan") || t.includes("no area")) return ["M15", "What I wait for"]; if (t.includes("fifteen minute")) return ["M15", "15 minute"];
   if (t.includes("working area") || t.includes("one hour zone")) return ["H1", "Working area"]; if (t.includes("four hour")) return ["H4", "4 hour bias"]; if (t.includes("daily")) return ["D1", "Daily bias"]; return null; }
@@ -324,10 +332,9 @@ function render() { const d = data; $("hero").classList.add("gone"); $("watch").
     const b = document.createElement("button"), s = document.createElement("small"), t = document.createElement("b"); s.textContent = lab; t.textContent = bias === "bull" ? "▲ Bull" : bias === "bear" ? "▼ Bear" : "— Flat"; t.className = bias === "bull" ? "up" : bias === "bear" ? "dn" : ""; b.append(s, t); b.onclick = () => setTf(k2); bx.appendChild(b); });
   const dk = $("desk"); dk.textContent = ""; $("deskh").hidden = !(d.desk || []).length; (d.desk || []).forEach(x => { const r = document.createElement("div"), a = document.createElement("small"), b = document.createElement("b"), e = document.createElement("em"); a.textContent = x.k; b.textContent = x.v; b.className = x.tone || ""; e.textContent = x.ev; r.append(a, b, e); dk.appendChild(r); });
   $("src").textContent = "Prices: " + d.source + "."; }
-async function analyse(sym) { hush(); const id = runId; $("sym").value = sym; setState("thinking"); log("You", "analyse " + SYMS[sym]); let pre0 = null; const pr = KData.read(sym).then(r => { if (voiceOn && KVoice.on() && id === runId) pre0 = KVoice.fetch(r.speech[0]); return r; }); pr.catch(() => {});
-  await speak("Looking at " + SYMS[sym] + "."); if (id !== runId) return; setState("thinking");
-  try { const r = await pr; if (id !== runId) return; data = r; render(); tape(); setTf("D1", "Daily bias"); kick();
-    await sayAll(r.speech, s => { const p = tfFor(s); if (p) setTf(p[0], p[1]); }, pre0);
+async function analyse(sym) { hush(); const id = runId; $("sym").value = sym; setState("thinking"); log("You", "analyse " + SYMS[sym]); caption("Looking at " + SYMS[sym] + "…");
+  try { const r = await KData.read(sym); if (id !== runId) return; data = r; render(); tape(); setTf("D1", "Daily bias"); kick();
+    await sayAll(r.speech, s => { const p = tfFor(s); if (p) setTf(p[0], p[1]); });
   } catch (e) { setState("sleeping"); const m = KData.LOCAL ? "I could not read the market. Check that MetaTrader 5 is open." : "I could not read " + SYMS[sym] + ": " + e.message + "."; log("Kairo", m + " (" + e.message + ")"); await sayAll([m]); if (e.needKey) openFeed(); } }
 function handle(raw) { const t = raw.toLowerCase().trim(); if (!t) return;
   if (/\b(stop|quiet|enough)\b/.test(t)) return hush();
@@ -343,7 +350,7 @@ function handle(raw) { const t = raw.toLowerCase().trim(); if (!t) return;
   const any = KB.answer(raw, data); if (any) { log("You", raw); return sayAll(any); }
   sayAll(["I can analyse a market, tell you what I am waiting for, or answer from what has been tested. Try: analyse gold, or, what works?"]); }
 for (const m in KBrain.MODELS) { const o = document.createElement("option"); o.value = m; o.textContent = KBrain.MODELS[m]; $("brainmodel").appendChild(o); }
-function openFeed() { $("feedkey").value = KData.key(); $("brainkey").value = KBrain.key(); $("brainmodel").value = KBrain.model(); $("googlekey").value = KGoogle.key(); pickVoice(); [["st_feed", KData.key()], ["st_google", KGoogle.key()], ["st_brain", KBrain.key()]].forEach(([id, v]) => { $(id).textContent = v ? "On" : "Not set"; $(id).className = v ? "ok" : ""; }); $("feedbox").showModal(); }
+function openFeed() { $("feedkey").value = KData.key(); $("brainkey").value = KBrain.key(); $("brainmodel").value = KBrain.model(); $("googlekey").value = KGoogle.key(); pickVoice(); $("voiceinfo").textContent = KVoice.status(); [["st_feed", KData.key()], ["st_google", KGoogle.key()], ["st_brain", KBrain.key()]].forEach(([id, v]) => { $(id).textContent = v ? "On" : "Not set"; $(id).className = v ? "ok" : ""; }); $("feedbox").showModal(); }
 $("feedx").onclick = () => $("feedbox").close();
 $("reload").onclick = async () => { $("reload").textContent = "Reloading…"; try { await Promise.all(["./", "kairo-core.js", "kairo-knowledge.js", "kairo-data.js", "kairo-brain.js"].map(u => fetch(u, {cache:"reload"}))); } catch (e) {} location.reload(); };
 $("feed").onclick = openFeed;
@@ -428,8 +435,8 @@ function setup(gltf, body) {
     const t = clock.getElapsedTime(), w = cvs.clientWidth, h = cvs.clientHeight;
     if (w !== lastW || h !== lastH) { lastW = w; lastH = h; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
     const st = state, talking = st === "speaking";
-    if (talking && t > sylT) { syl = .16 + Math.random() * .42 + energy * .2; sylT = t + .09 + Math.random() * .1; if (Math.random() < .16) syl = .03; } if (!talking) syl = 0;
-    set("jaw", syl, .32); set("funnel", talking ? .1 + .22 * Math.max(0, Math.sin(t * 6.3)) : 0, .2); set("pucker", talking ? .15 * Math.max(0, Math.sin(t * 4.1 + 1)) : 0, .2);
+    if (talking && window.gAudio) { syl = Math.min(.62, energy * .75); } else if (talking && t > sylT) { syl = .16 + Math.random() * .42 + energy * .2; sylT = t + .09 + Math.random() * .1; if (Math.random() < .16) syl = .03; } if (!talking) syl = 0;
+    set("jaw", syl, window.gAudio ? .55 : .32); set("funnel", talking ? (window.gAudio ? syl * .5 : .1 + .22 * Math.max(0, Math.sin(t * 6.3))) : 0, .3); set("pucker", talking ? .15 * Math.max(0, Math.sin(t * 4.1 + 1)) : 0, .2);
     set("smile", st === "listening" ? .4 : talking ? .14 : st === "sleeping" ? .1 : 0, .06); set("brow", st === "thinking" ? .7 : talking ? .15 + .15 * Math.sin(t * 1.7) : 0, .08); set("browOut", st === "listening" ? .35 : 0, .08);
     set("squint", st === "thinking" ? .4 : 0, .08); set("wide", st === "listening" ? .25 : 0, .08);
     if (t > nextBlink) { blinkT = t; nextBlink = t + 2.2 + Math.random() * 3.5; } const b = t - blinkT, bl = b < .16 ? Math.sin(b / .16 * Math.PI) : 0;

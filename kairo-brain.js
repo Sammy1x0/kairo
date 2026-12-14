@@ -75,28 +75,31 @@ const KGoogle = (() => {
   const bytes = b64 => { const bin = atob(b64), buf = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i); return buf; };
   const ROUTES = [["gc", "gemini-3.8-flash-tts"], ["gc", "gemini-2.5-flash-preview-tts"], ["ia", "gemini-3.8-flash-tts"]];
   async function tts(route, t, voice) {
-    if (route[0] === "gc") { const r = await post("models/" + route[1] + ":generateContent", {contents:[{parts:[{text:t}]}], generationConfig:{responseModalities:["AUDIO"], speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:voice}}}}}, 10000);
+    if (route[0] === "gc") { const r = await post("models/" + route[1] + ":generateContent", {contents:[{parts:[{text:t}]}], generationConfig:{responseModalities:["AUDIO"], speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:voice}}}}}, 30000);
       const p = r.ok && parts(r).find(x => x.inlineData && x.inlineData.data); return p ? {bytes:bytes(p.inlineData.data), mime:p.inlineData.mimeType || ""} : (hard(r) ? Promise.reject(fail(r)) : null); }
-    const r = await post("interactions", {model:route[1], input:[{type:"user_input", content:[{type:"text", text:t}]}], response_format:{type:"audio"}, generation_config:{speech_config:[{voice}]}}, 10000);
+    const r = await post("interactions", {model:route[1], input:[{type:"user_input", content:[{type:"text", text:t}]}], response_format:{type:"audio"}, generation_config:{speech_config:[{voice}]}}, 30000);
     const d = r.ok && walk(r.j, "audio", "data")[0]; return d ? {bytes:bytes(d), mime:"audio/wav"} : (hard(r) ? Promise.reject(fail(r)) : null); }
   async function audio(t, voice) { if (ttsRoute) return tts(ttsRoute, t, voice);
     for (const route of ROUTES) { const a = await tts(route, t, voice); if (a) { ttsRoute = route; return a; } } const e = new Error("no Google voice route worked"); e.status = 429; throw e; }
   return {key, setKey, text, audio};
 })();
 const KVoice = (() => {
-  let ctx = null, src = null, raf = 0, off = 0, finish = null, wd = 0;
+  let ctx = null, src = null, raf = 0, off = 0, finish = null, wd = 0, cues = []; const info = {ms:0, err:"", n:0};
   const resume = async () => { if (!ctx) return false; if (ctx.state !== "running") { try { await Promise.race([ctx.resume(), new Promise(r => setTimeout(r, 500))]); } catch (e) {} } return ctx.state === "running"; };
   const unlock = () => { try { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); if (ctx.state === "suspended") ctx.resume(); } catch (e) {} };
   document.addEventListener("pointerdown", unlock, {passive:true}); document.addEventListener("keydown", unlock);
   const name = () => { let v = ""; try { v = localStorage.getItem("kairo_voice") || ""; } catch (e) {} return v.startsWith("g:") ? v.slice(2) : ""; };
   const on = () => !!KGoogle.key() && !!name() && !!ctx && Date.now() > off;
-  const fetchAudio = t => KGoogle.audio(t.replace(/(\d),(\d)/g, "$1$2"), name()).catch(e => { if (e.status === 429 || e.needKey) off = Date.now() + 600000; return null; });
+  const fetchAudio = t => { const t0 = Date.now(); return KGoogle.audio(t.replace(/(\d),(\d)/g, "$1$2"), name()).then(a => { info.ms = Date.now() - t0; info.n++; info.err = a ? "" : "no audio came back"; return a; }, e => { info.err = e.message + (e.status ? " (" + e.status + ")" : ""); if (e.status === 429 || e.needKey) off = Date.now() + 600000; return null; }); };
   async function decode(a) { const u = a.bytes; if (u[0] === 82 && u[1] === 73 && u[2] === 70 && u[3] === 70) return ctx.decodeAudioData(u.buffer.slice(0));     // RIFF/WAV
     const rate = +((a.mime.match(/rate=(\d+)/) || [])[1] || 24000), n = u.length >> 1, buf = ctx.createBuffer(1, n, rate), ch = buf.getChannelData(0), dv = new DataView(u.buffer); for (let i = 0; i < n; i++) ch[i] = dv.getInt16(i * 2, true) / 32768; return buf; }   // raw 16-bit PCM
-  function stop() { cancelAnimationFrame(raf); clearTimeout(wd); try { if (src) { src.onended = null; src.stop(); } } catch (e) {} src = null; if (finish) { const f = finish; finish = null; f(true); } }
-  async function play(t, pre) { const ab = await (pre || fetchAudio(t)); if (!ab || !ctx || !(await resume())) return false; let buf; try { buf = await decode(ab); } catch (e) { return false; }
-    stop(); return new Promise(res => { finish = res; src = ctx.createBufferSource(); src.buffer = buf; const an = ctx.createAnalyser(); an.fftSize = 256; src.connect(an); an.connect(ctx.destination); const d = new Uint8Array(an.fftSize);
+  function stop() { cancelAnimationFrame(raf); clearTimeout(wd); cues.forEach(clearTimeout); cues = []; window.gAudio = false; try { if (src) { src.onended = null; src.stop(); } } catch (e) {} src = null; if (finish) { const f = finish; finish = null; f(true); } }
+  /* play one clip that covers several sentences; onLine(i) fires as each sentence starts (timed by its share of the text) */
+  async function play(t, pre, lines, onLine) { const ab = await (pre || fetchAudio(t)); if (!ab || !ctx || !(await resume())) return false; let buf; try { buf = await decode(ab); } catch (e) { info.err = "could not decode the audio"; return false; }
+    stop(); return new Promise(res => { finish = res; window.gAudio = true;
+      if (lines && onLine) { const tot = lines.reduce((a, l) => a + l.length + 12, 0); let acc = 0; lines.forEach((l, i) => { cues.push(setTimeout(() => onLine(i), acc / tot * buf.duration * 1000)); acc += l.length + 12; }); } src = ctx.createBufferSource(); src.buffer = buf; const an = ctx.createAnalyser(); an.fftSize = 256; src.connect(an); an.connect(ctx.destination); const d = new Uint8Array(an.fftSize);
       const tick = () => { an.getByteTimeDomainData(d); let m = 0; for (const v of d) m = Math.max(m, Math.abs(v - 128)); energy = Math.min(1, m / 45); raf = requestAnimationFrame(tick); }; tick();
-      src.onended = () => { cancelAnimationFrame(raf); clearTimeout(wd); finish = null; res(true); }; src.start(); wd = setTimeout(stop, buf.duration * 1000 + 1500); }); }
-  return {on, play, stop, resume, fetch:fetchAudio, VOICES:["Kore", "Aoede", "Leda", "Zephyr", "Puck", "Charon", "Fenrir", "Orus"]};
+      src.onended = () => { cancelAnimationFrame(raf); clearTimeout(wd); window.gAudio = false; finish = null; res(true); }; src.start(); wd = setTimeout(stop, buf.duration * 1000 + 1500); }); }
+  const status = () => !KGoogle.key() ? "Google voice: no Google key" : !name() ? "Device voice in use" : Date.now() < off ? "Google voice paused for 10 minutes: " + info.err : info.err ? "Google voice problem: " + info.err : info.n ? "Google voice OK · last clip took " + (info.ms / 1000).toFixed(1) + "s to prepare" : "Google voice selected · not used yet";
+  return {on, play, stop, resume, status, fetch:fetchAudio, VOICES:["Kore", "Aoede", "Leda", "Zephyr", "Puck", "Charon", "Fenrir", "Orus"]};
 })();
