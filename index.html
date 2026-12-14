@@ -303,9 +303,10 @@ async function speak(text, pre) { caption(text); if (voiceOn && KVoice.on() && a
 function speakDevice(text) { return new Promise(res => {
   if (!voiceOn || !("speechSynthesis" in window)) { const iv = setInterval(() => energy = .5 + Math.random() * .5, 140); return setTimeout(() => { clearInterval(iv); res(); }, Math.min(5200, 1100 + text.length * 42)); }
   const u = new SpeechSynthesisUtterance(text.replace(/(\d),(\d)/g, "$1$2")); if (voice) u.voice = voice; u.rate = 1.03; u.pitch = 1; u.onboundary = () => energy = 1; let fin = false; const end = () => { if (fin) return; fin = true; clearTimeout(tm); res(); }, tm = setTimeout(() => { try { speechSynthesis.cancel(); } catch (e) {} end(); }, 4000 + text.length * 95); u.onend = u.onerror = end; speechSynthesis.speak(u); }); }
-function hush() { runId++; KVoice.stop(); if ("speechSynthesis" in window) speechSynthesis.cancel(); setState(listening ? "listening" : "sleeping"); }
+function hush() { runId++; paused = null; saying = null; KVoice.stop(); if ("speechSynthesis" in window) speechSynthesis.cancel(); setState(listening ? "listening" : "sleeping"); }
 function log(who, text) { const p = document.createElement("p"), b = document.createElement("b"); b.textContent = who + "  "; p.append(b, text); $("log").appendChild(p); }
-async function sayAll(lines, pick) { const id = ++runId; setState("speaking"); const g = () => voiceOn && KVoice.on(); let pre = g() ? KVoice.fetch(lines[0]) : null; for (let i = 0; i < lines.length; i++) { const s = lines[i]; if (id !== runId) return; const cur = pre; pre = g() && lines[i + 1] ? KVoice.fetch(lines[i + 1]) : null; if (pick) pick(s); log("Kairo", s); await speak(s, cur); } if (id === runId) setState(listening ? "listening" : "sleeping"); }
+let saying = null, paused = null;
+async function sayAll(lines, pick, pre0) { const id = ++runId; paused = null; setState("speaking"); const g = () => voiceOn && KVoice.on(); let pre = pre0 || (g() ? KVoice.fetch(lines[0]) : null); for (let i = 0; i < lines.length; i++) { const s = lines[i]; if (id !== runId) return; saying = {lines, pick, i}; const cur = pre; pre = g() && lines[i + 1] ? KVoice.fetch(lines[i + 1]) : null; if (pick) pick(s); log("Kairo", s); await speak(s, cur); } if (id === runId) { saying = null; setState(listening ? "listening" : "sleeping"); } }
 function tfFor(s) { const t = s.toLowerCase();
   if (t.includes("steps") || t.includes("setup") || t.includes("no trade") || t.includes("my plan") || t.includes("no area")) return ["M15", "What I wait for"]; if (t.includes("fifteen minute")) return ["M15", "15 minute"];
   if (t.includes("working area") || t.includes("one hour zone")) return ["H1", "Working area"]; if (t.includes("four hour")) return ["H4", "4 hour bias"]; if (t.includes("daily")) return ["D1", "Daily bias"]; return null; }
@@ -323,9 +324,10 @@ function render() { const d = data; $("hero").classList.add("gone"); $("watch").
     const b = document.createElement("button"), s = document.createElement("small"), t = document.createElement("b"); s.textContent = lab; t.textContent = bias === "bull" ? "▲ Bull" : bias === "bear" ? "▼ Bear" : "— Flat"; t.className = bias === "bull" ? "up" : bias === "bear" ? "dn" : ""; b.append(s, t); b.onclick = () => setTf(k2); bx.appendChild(b); });
   const dk = $("desk"); dk.textContent = ""; $("deskh").hidden = !(d.desk || []).length; (d.desk || []).forEach(x => { const r = document.createElement("div"), a = document.createElement("small"), b = document.createElement("b"), e = document.createElement("em"); a.textContent = x.k; b.textContent = x.v; b.className = x.tone || ""; e.textContent = x.ev; r.append(a, b, e); dk.appendChild(r); });
   $("src").textContent = "Prices: " + d.source + "."; }
-async function analyse(sym) { hush(); const id = runId; $("sym").value = sym; setState("thinking"); log("You", "analyse " + SYMS[sym]); await speak("Give me a second. Let me look at " + SYMS[sym] + " properly."); if (id !== runId) return; setState("thinking");
-  try { const r = await KData.read(sym); if (id !== runId) return; data = r; render(); tape(); setTf("D1", "Daily bias"); kick();
-    await sayAll(r.speech, s => { const p = tfFor(s); if (p) setTf(p[0], p[1]); });
+async function analyse(sym) { hush(); const id = runId; $("sym").value = sym; setState("thinking"); log("You", "analyse " + SYMS[sym]); let pre0 = null; const pr = KData.read(sym).then(r => { if (voiceOn && KVoice.on() && id === runId) pre0 = KVoice.fetch(r.speech[0]); return r; }); pr.catch(() => {});
+  await speak("Looking at " + SYMS[sym] + "."); if (id !== runId) return; setState("thinking");
+  try { const r = await pr; if (id !== runId) return; data = r; render(); tape(); setTf("D1", "Daily bias"); kick();
+    await sayAll(r.speech, s => { const p = tfFor(s); if (p) setTf(p[0], p[1]); }, pre0);
   } catch (e) { setState("sleeping"); const m = KData.LOCAL ? "I could not read the market. Check that MetaTrader 5 is open." : "I could not read " + SYMS[sym] + ": " + e.message + "."; log("Kairo", m + " (" + e.message + ")"); await sayAll([m]); if (e.needKey) openFeed(); } }
 function handle(raw) { const t = raw.toLowerCase().trim(); if (!t) return;
   if (/\b(stop|quiet|enough)\b/.test(t)) return hush();
@@ -360,7 +362,8 @@ async function watchTick() { if (!data || state === "speaking" || state === "thi
 $("watch").onclick = async () => { const w = $("watch"); if (watchT) { clearInterval(watchT); watchT = 0; w.classList.remove("on"); w.textContent = "Watch this market"; try { wake && wake.release(); } catch (e) {} wake = null; return; }
   watchT = setInterval(watchTick, KData.LOCAL ? 60000 : 180000); w.classList.add("on"); w.textContent = "Watching · tap to stop"; try { wake = await navigator.wakeLock.request("screen"); } catch (e) {}
   sayAll(["I'm watching " + (data ? data.name : "the market") + ". Keep me open and I'll speak up when something changes."]); };
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") { if (state === "speaking") hush(); } else { KVoice.resume(); try { speechSynthesis.cancel(); } catch (e) {} } });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") { if (state === "speaking" && saying) { const p = {lines:saying.lines.slice(saying.i), pick:saying.pick}; hush(); paused = p; } }
+  else { try { speechSynthesis.cancel(); } catch (e) {} KVoice.resume().then(() => { if (paused) { const p = paused; paused = null; sayAll(p.lines, p.pick); } }); } });
 document.addEventListener("visibilitychange", async () => { if (watchT && document.visibilityState === "visible") { try { wake = await navigator.wakeLock.request("screen"); } catch (e) {} watchTick(); } });
 document.querySelectorAll("[data-say]").forEach(b => b.onclick = () => handle(b.dataset.say));
 $("sym").onchange = () => { $("feedbox").close(); analyse($("sym").value); };
