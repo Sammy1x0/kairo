@@ -51,7 +51,7 @@ for (const sym of SYMBOLS) {
     const r = Kairo.analyse(sym, fr, dg, null), done = r.steps.filter(s => s.done).length, n = r.steps.length || 7, prev = state.seen[sym] || {done:0, setup:0};
     const nxt = r.steps.find(s => !s.done), z = r.plan, head = `KAIRO · ${label(sym)} · ${f(r.price)}`;
     console.log(`${sym}: ${done}/${n} ${r.verdict}${r.stale ? " (stale)" : ""}`);
-    lines.push(`${label(sym)}: ${done}/${n}${r.side ? " " + r.side : ""}`);
+    lines.push(r.stale ? `${label(sym)}: last ${r.side || ""} setup already played out, waiting for a new one` : `${label(sym)}: ${done}/${n}${r.side ? " " + r.side : ""}`);
     if (!first) {
       const key = r.marks.confirm ? r.marks.confirm.time : 0;
       if (r.setup && key !== prev.setup)
