@@ -121,7 +121,7 @@
   dialog .row { display:flex; gap:8px; justify-content:flex-end; } dialog .go { all:unset; cursor:pointer; padding:10px 18px; border-radius:99px; background:linear-gradient(135deg,var(--a),var(--b)); color:#041018; font-weight:600; font-size:13.5px; }
   @media (max-width:1040px) { body { overflow:auto; } html, body { height:auto; min-height:100%; } main { display:flex; flex-direction:column; height:auto; gap:12px; padding:12px 12px 4px; } aside { display:contents; }
     #corebox { order:1; padding-bottom:10px; } #stage { order:2; } #panel { order:3; overflow:visible; } #core { height:190px; } #face { height:200px; } #caption { min-height:46px; font-size:15px; }
-    #cwrap { height:min(56vh, 400px); flex:none; margin:2px 2px 6px; } #head { padding:14px 14px 4px; gap:10px; } #sprice { font-size:30px; } #chip { margin-left:0; order:3; font-size:11px; padding:5px 10px; } #tabs { margin-left:auto; } #tabs button { padding:6px 10px; }
+    #cwrap { height:min(56vh, 400px); flex:none; margin:2px 2px 6px; } #head { padding:14px 14px 4px; gap:10px; } #sprice { font-size:30px; } #chip { margin-left:0; order:3; font-size:11px; padding:5px 10px; } #tabs { margin-left:auto; } #tabs button { padding:6px 8px; font-size:12px; }
     #hero h1 { font-size:30px; } #hero p { font-size:14px; } header { padding:0 12px; gap:10px; } #live span { display:none; } #live { padding:6px; }
     footer { position:sticky; bottom:0; height:auto; padding:8px 10px calc(10px + env(safe-area-inset-bottom)); background:linear-gradient(transparent, #05070b 40%); } #dock { gap:6px; padding:6px; } #mic { width:46px; height:46px; } .ghost { padding:8px 10px; font-size:12px; } #txt { font-size:16px; }
     #corebox, #stage, #panel { background:none; border:0; box-shadow:none; backdrop-filter:none; border-radius:0; } #corebox { padding:0 8px 6px; } #core { height:296px; } #face { height:290px; } #state { top:6px; left:8px; } #caption { font-size:17px; min-height:52px; }
@@ -141,7 +141,7 @@
     <div id="head">
       <div><div id="sname">Market</div><div><span id="sprice">—</span><span id="schg"></span></div></div>
       <div id="chip"></div>
-      <div id="tabs"><button data-tf="D1">Daily</button><button data-tf="H4">4H</button><button data-tf="H1">1H</button><button data-tf="M15">15m</button></div>
+      <div id="tabs"><button data-tf="D1">Daily</button><button data-tf="H4">4H</button><button data-tf="H1">1H</button><button data-tf="M15">15m</button><button data-tf="M5">5m</button><button data-tf="M1">1m</button></div>
     </div>
     <div id="cwrap"><canvas id="chart"></canvas><div id="tip"></div>
       <div id="hero"><h1>Ask me about a market.</h1><p>I read the daily, four hour, one hour and fifteen minute charts from your MetaTrader, draw what I see, and tell you plainly whether there is anything to do.</p>
@@ -195,7 +195,7 @@
 const $ = id => document.getElementById(id);
 const SYMS = {XAUUSD:"gold", BTCUSD:"bitcoin", EURUSD:"euro dollar", GBPUSD:"pound dollar", USDJPY:"dollar yen", AUDUSD:"aussie dollar", NZDUSD:"kiwi dollar", USDCAD:"dollar cad", USDCHF:"dollar swiss"};
 const WORDS = {XAUUSD:["gold","xau"], BTCUSD:["bitcoin","btc"], EURUSD:["euro","eurusd"], GBPUSD:["pound","cable","gbp"], USDJPY:["yen","jpy"], AUDUSD:["aussie","aud"], NZDUSD:["kiwi","nzd"], USDCAD:["cad","canadian","loonie"], USDCHF:["swiss","franc","chf"]};
-const TFS = {D1:"Daily", H4:"4 hour", H1:"1 hour", M15:"15 minute"};
+const TFS = {D1:"Daily", H4:"4 hour", H1:"1 hour", M15:"15 minute", M5:"5 minute", M1:"1 minute"};
 let data = null, tf = "H1", state = "sleeping", voiceOn = true, runId = 0, listening = false, rec = null, energy = 0, tick = {};
 for (const s in SYMS) { const o = document.createElement("option"); o.value = s; o.textContent = s; $("sym").appendChild(o); }
 const fmt = (x, dg) => Number(x).toLocaleString("en-US", {minimumFractionDigits:dg, maximumFractionDigits:dg, useGrouping:dg <= 2});
@@ -248,7 +248,7 @@ function pill(text, x, y, col, align) { c.font = "600 11px " + getComputedStyle(
   c.fillStyle = "rgba(6,9,14,.86)"; c.strokeStyle = col; c.lineWidth = 1; c.beginPath(); c.roundRect(x0, y - 10, w, 20, 10); c.fill(); c.stroke(); c.fillStyle = col; c.fillText(text, x0 + 7, y + 4); return w; }
 function draw() {
   const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1; if (cv.width !== Math.round(r.width * dpr) || cv.height !== Math.round(r.height * dpr)) { cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); }
-  c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, r.width, r.height); if (!data) return;
+  c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, r.width, r.height); if (!data || !data.candles[tf]) return;
   const k = data.candles[tf], an = data.annotations[tf], dg = data.digits, padR = 84, padB = 26, padT = 16, W = r.width - padR, H = r.height - padB - padT, e = ease(prog);
   let lo = Math.min(...k.map(b => b[3])), hi = Math.max(...k.map(b => b[2])); const span0 = hi - lo;
   const show = v => { if (v > hi && v < hi + span0 * .7) hi = v; if (v < lo && v > lo - span0 * .7) lo = v; };
@@ -283,7 +283,9 @@ function draw() {
 }
 cv.onmousemove = e => { const r = cv.getBoundingClientRect(); hover = geo && e.clientX - r.left < geo.W ? {x:e.clientX - r.left, y:e.clientY - r.top} : null; if (prog >= 1) draw(); };
 cv.onmouseleave = () => { hover = null; draw(); };
-function setTf(t, chip) { const changed = tf !== t; tf = t; document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tf === t));
+async function setTf(t, chip) { if ((t === "M5" || t === "M1") && data) { const d0 = data; try { const bars = await KData.extra(d0.symbol, t); if (data !== d0) return; const a = d0.annotations.M15; d0.candles[t] = bars; d0.annotations[t] = {zones:a.zones, lines:[], notes:["Here is the " + TFS[t] + " chart with the one hour zone on it. I show it for a closer look, the checklist does not use it"]}; chip = chip || "View only"; }
+    catch (e) { caption("I could not load the " + TFS[t] + " chart: " + e.message + "."); return; } } else if ((t === "M5" || t === "M1") && !data) return;
+  const changed = tf !== t; tf = t; document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tf === t));
   const ch = $("chip"); ch.textContent = chip || ""; ch.classList.toggle("show", !!chip); if (data && (changed || chip)) kick(); else draw(); }
 document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => setTf(b.dataset.tf));
 new ResizeObserver(() => draw()).observe($("cwrap"));
@@ -327,12 +329,12 @@ async function analyse(sym) { hush(); const id = runId; $("sym").value = sym; se
   } catch (e) { setState("sleeping"); const m = KData.LOCAL ? "I could not read the market. Check that MetaTrader 5 is open." : "I could not read " + SYMS[sym] + ": " + e.message + "."; log("Kairo", m + " (" + e.message + ")"); await sayAll([m]); if (e.needKey) openFeed(); } }
 function handle(raw) { const t = raw.toLowerCase().trim(); if (!t) return;
   if (/\b(stop|quiet|enough)\b/.test(t)) return hush();
-  if (KBrain.on()) { const s2 = Object.keys(WORDS).find(s => WORDS[s].some(w => t.includes(w))), cmd = /analy[sz]e|look at|\bcheck\b|refresh|update|\bagain\b/.test(t), short = t.split(/\s+/).length <= 3 && /daily|hour|fifteen|15|4h|1h/.test(t);
+  if (KBrain.on()) { const s2 = Object.keys(WORDS).find(s => WORDS[s].some(w => t.includes(w))), cmd = /analy[sz]e|look at|\bcheck\b|refresh|update|\bagain\b/.test(t), short = t.split(/\s+/).length <= 3 && /daily|hour|minute|fifteen|15|4h|1h|5m|1m|m5|m1/.test(t);
     const q2 = /^(what|whats|why|how|did|does|do|is|are|which|explain|tell|should|can|define|list)\b|\?\s*$/.test(t); if (s2 && (cmd || (!q2 && (!data || data.symbol !== s2)))) return analyse(s2); if (cmd && data && !s2) return analyse(data.symbol); if (!short) return brainAsk(raw); }
   const q = /^(what|whats|why|how|did|does|do|is|are|which|explain|tell|should|can|define|list)\b|\?\s*$/.test(t), ans = q ? KB.answer(raw, data) : null; if (ans) { log("You", raw); return sayAll(ans); }
   const sym = Object.keys(WORDS).find(s => WORDS[s].some(w => t.includes(w))); if (sym) return analyse(sym);
-  const tfw = [["D1", /daily|day chart/], ["H4", /four hour|4 hour|4h/], ["H1", /one hour|1 hour|hourly|1h/], ["M15", /fifteen|15/]].find(p => p[1].test(t));
-  if (tfw && data) { setTf(tfw[0], TFS[tfw[0]]); return sayAll([(data.annotations[tfw[0]].notes[0] || "Here is the " + TFS[tfw[0]] + " chart") + "."]); }
+  const tfw = [["D1", /daily|day chart/], ["H4", /four hour|4 hour|4h/], ["H1", /one hour|1 hour|hourly|1h/], ["M15", /fifteen|15/], ["M5", /five minute|5 minute|\b5m\b|\bm5\b/], ["M1", /one minute|1 minute|\b1m\b|\bm1\b/]].find(p => p[1].test(t));
+  if (tfw && data) { return setTf(tfw[0], TFS[tfw[0]]).then(() => sayAll([((data.annotations[tfw[0]] || {notes:[]}).notes[0] || "Here is the " + TFS[tfw[0]] + " chart") + "."])); }
   if (/wait|next|missing|need/.test(t) && data) { const n = data.steps.find(s => !s.done); return sayAll([n ? "I am waiting for this: " + n.name + "." : "Every step is done. " + data.speech[data.speech.length - 1]], () => setTf("M15", "What I wait for")); }
   if (/analy[sz]e|look at|check|again|update|refresh/.test(t)) return analyse($("sym").value);
   if (/how are you|hello|\bhi\b|\bhey\b|good (morning|afternoon|evening)/.test(t)) return sayAll(["I'm here and ready. Tell me which market to look at."]);

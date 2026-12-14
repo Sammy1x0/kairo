@@ -16,12 +16,12 @@ const KData = (() => {
       if (!Array.isArray(d)) throw new Error(d.msg || "the price feed refused the request"); fr[tf] = d.map(k => [k[0] / 1000, +k[1], +k[2], +k[3], +k[4]]); }));
     return {frames:fr, bid:null, source:sym === "XAUUSD" ? "Binance PAXG (gold token, a stand-in for spot gold; can sit a few dollars away from your broker)" : "Binance BTC/USDT"}; }
   const TTL = {D1:3600e3, H4:1800e3, H1:600e3, M15:55e3}, tfc = {};
-  async function twelve(sym) { const k = key(); if (!k) { const e = new Error("I need your price feed key for forex. Tap Feed to add it."); e.needKey = true; throw e; }
+  async function twelve(sym) { const k = key(); if (!k) { const e = new Error("I need your price feed key for forex. Open Settings to add it."); e.needKey = true; throw e; }
     const fr = {}, s = sym.slice(0, 3) + "/" + sym.slice(3);
     for (const [tf, [iv, n]] of Object.entries(TI)) { const ck = sym + tf, hit = tfc[ck]; if (hit && Date.now() - hit.t < TTL[tf]) { fr[tf] = hit.v; continue; }
       const d = await j(`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(s)}&interval=${iv}&outputsize=${n}&timezone=UTC&order=asc&apikey=${encodeURIComponent(k)}`);
       if ((d.status === "error" || !d.values) && hit && d.code === 429) { fr[tf] = hit.v; continue; }   // limit hit: keep the bars we already have
-      if (d.status === "error" || !d.values) { const e = new Error(d.code === 429 ? "the free price feed is at its per-minute limit, so try again shortly" : d.code === 401 ? "the price feed key was not accepted. Tap Feed to check it" : (d.message || "the price feed refused the request").split(".")[0]); e.needKey = d.code === 401; throw e; }
+      if (d.status === "error" || !d.values) { const e = new Error(d.code === 429 ? "the free price feed is at its per-minute limit, so try again shortly" : d.code === 401 ? "the price feed key was not accepted. Open Settings to check it" : (d.message || "the price feed refused the request").split(".")[0]); e.needKey = d.code === 401; throw e; }
       fr[tf] = d.values.map(v => [Date.parse(v.datetime.replace(" ", "T") + (v.datetime.length > 10 ? "Z" : "T00:00:00Z")) / 1000, +v.open, +v.high, +v.low, +v.close]); tfc[ck] = {t:Date.now(), v:fr[tf]}; }
     return {frames:fr, bid:null, source:"Twelve Data (not your broker's feed; prices can differ slightly)"}; }
   async function local(sym) { const d = await j("/api/candles?symbol=" + sym); if (d.error) throw new Error(d.error); return {frames:d.frames, bid:d.bid, source:"MetaTrader 5 on this PC"}; }
@@ -35,9 +35,18 @@ const KData = (() => {
     if (r.data_age_min > 45) { r.verdict = "NO TRADE"; r.setup = null; r.speech.push("The last price bar is old, so the market is closed or the data is stale. No trade."); }
     if (d.length > 1) quotes[sym] = {symbol:sym, price:r.price, chg:Math.round((r.price / d[d.length - 2][4] - 1) * 10000) / 100, digits:dg};
     return r; }
+  /* fast charts (M5, M1): fetched only when opened, for viewing. The checklist does not use them. */
+  const XI = {M5:["5m", "5min"], M1:["1m", "1min"]}, xc = {};
+  async function extra(sym, tf) { const ck = sym + tf, hit = xc[ck]; if (hit && Date.now() - hit.t < (LOCAL ? 20000 : 55000)) return hit.v; let v;
+    if (LOCAL) { const d = await j("/api/extra?symbol=" + sym + "&tf=" + tf); if (d.error) throw new Error(d.error); v = d.bars; }
+    else if (BIN[sym] && !(sym === "XAUUSD" && goldPaid)) { const d = await j(`https://data-api.binance.vision/api/v3/klines?symbol=${BIN[sym]}&interval=${XI[tf][0]}&limit=200`); if (!Array.isArray(d)) throw new Error("the price feed refused the request"); v = d.map(k => [k[0] / 1000, +k[1], +k[2], +k[3], +k[4]]); }
+    else { const d = await j(`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(sym.slice(0, 3) + "/" + sym.slice(3))}&interval=${XI[tf][1]}&outputsize=200&timezone=UTC&order=asc&apikey=${encodeURIComponent(key())}`);
+      if (d.status === "error" || !d.values) { if (hit) return hit.v; throw new Error(d.code === 429 ? "the free price feed is at its per-minute limit, so try again shortly" : "the price feed refused the request"); }
+      v = d.values.map(x => [Date.parse(x.datetime.replace(" ", "T") + "Z") / 1000, +x.open, +x.high, +x.low, +x.close]); }
+    xc[ck] = {t:Date.now(), v}; return v; }
   async function tape() { if (LOCAL) return j("/api/ticker");
     try { const d = await j('https://data-api.binance.vision/api/v3/ticker/24hr?symbols=%5B%22PAXGUSDT%22,%22BTCUSDT%22%5D');
       for (const x of d) { const s = x.symbol === "PAXGUSDT" ? "XAUUSD" : "BTCUSD"; quotes[s] = {symbol:s, price:+x.lastPrice, chg:+(+x.priceChangePercent).toFixed(2), digits:2}; } } catch (e) {}
     return Object.values(quotes); }
-  return {LOCAL, read, tape, key, setKey, needsKey, digits, symbols};
+  return {LOCAL, read, extra, tape, key, setKey, needsKey, digits, symbols};
 })();
