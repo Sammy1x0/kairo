@@ -200,7 +200,7 @@ let data = null, tf = "H1", state = "sleeping", voiceOn = true, runId = 0, liste
 for (const s in SYMS) { const o = document.createElement("option"); o.value = s; o.textContent = s; $("sym").appendChild(o); }
 const fmt = (x, dg) => Number(x).toLocaleString("en-US", {minimumFractionDigits:dg, maximumFractionDigits:dg, useGrouping:dg <= 2});
 const HUE = {sleeping:[232,.5], listening:[158,1], thinking:[42,1], speaking:[196,1]};
-function setState(s) { state = s; const e = $("state"); e.textContent = s; e.style.color = `hsl(${HUE[s][0]} 85% 70%)`; $("stop").hidden = s !== "speaking" && s !== "thinking"; }
+function setState(s) { state = s; const e = $("state"); e.textContent = s === "sleeping" && typeof watchT !== "undefined" && watchT ? "watching" : s; e.style.color = `hsl(${HUE[s][0]} 85% 70%)`; $("stop").hidden = s !== "speaking" && s !== "thinking"; }
 
 /* ---------- price tape ---------- */
 async function tape() {
@@ -367,7 +367,7 @@ async function watchTick() { if (!data || state === "speaking" || state === "thi
     if (r.setup && !prev.setup) sayAll(["Heads up on " + r.name + ".", ...r.speech.slice(-2)], () => setTf("M15", "What I wait for"));
     else if (b > a) sayAll(["Update on " + r.name + ": " + b + " of " + r.steps.length + " steps are now done.", ...r.speech.slice(-1)], () => setTf("M15", "What I wait for"));
     else if (b < a) sayAll(["Update on " + r.name + ": the setup reset. " + b + " of " + r.steps.length + " steps are done."]); } catch (e) {} }
-$("watch").onclick = async () => { const w = $("watch"); if (watchT) { clearInterval(watchT); watchT = 0; try { localStorage.removeItem("kairo_watch"); } catch (e) {} w.classList.remove("on"); w.textContent = "Watch this market"; try { wake && wake.release(); } catch (e) {} wake = null; return; }
+$("watch").onclick = async () => { const w = $("watch"); if (watchT) { clearInterval(watchT); watchT = 0; try { localStorage.removeItem("kairo_watch"); } catch (e) {} w.classList.remove("on"); setState(state); w.textContent = "Watch this market"; try { wake && wake.release(); } catch (e) {} wake = null; return; }
   watchT = setInterval(watchTick, 15000); try { localStorage.setItem("kairo_watch", "1"); } catch (e) {} w.classList.add("on"); w.textContent = "Watching · tap to stop"; try { wake = await navigator.wakeLock.request("screen"); } catch (e) {}
   sayAll(["I'm watching " + (data ? data.name : "the market") + ", checking every " + (data && data.every > 60 ? "two minutes" : "fifteen seconds") + ". Keep me open and I'll speak up when something changes."]); };
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") { if (state === "speaking" && saying) { const p = {lines:saying.lines.slice(saying.i), pick:saying.pick}; hush(); paused = p; } }
@@ -393,7 +393,7 @@ setState("sleeping"); setTf("H1");
 /* after a reload: bring back the last market quietly, and watch mode if it was on */
 (async () => { let last = "", w = ""; try { last = localStorage.getItem("kairo_last") || ""; w = localStorage.getItem("kairo_watch") || ""; } catch (e) {} if (!SYMS[last]) return;
   try { const r = await KData.read(last); if (data) return; data = r; $("sym").value = last; render(); setTf("H1"); kick(); tape();
-    if (w) { watchT = setInterval(watchTick, 15000); $("watch").classList.add("on"); $("watch").textContent = "Watching · tap to stop"; render(); setTf("H1"); try { wake = await navigator.wakeLock.request("screen"); } catch (e) {} }
+    if (w) { watchT = setInterval(watchTick, 15000); $("watch").classList.add("on"); setState(state); $("watch").textContent = "Watching · tap to stop"; render(); setTf("H1"); try { wake = await navigator.wakeLock.request("screen"); } catch (e) {} }
     caption("Back on " + r.name + (w ? ", still watching." : ".") + " Ask me anything, or say analyse for the full read."); } catch (e) {} })();
 </script>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
