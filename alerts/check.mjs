@@ -14,7 +14,7 @@ const TOKEN = process.env.TELEGRAM_BOT_TOKEN || "", CHAT = process.env.TELEGRAM_
 const SYMBOLS = (process.env.SYMBOLS || "XAUUSD,BTCUSD,EURUSD,GBPUSD").split(",").map(s => s.trim().toUpperCase()).filter(Boolean);
 const STATE = path.join(here, "state.json");
 const state = fs.existsSync(STATE) ? JSON.parse(fs.readFileSync(STATE, "utf8")) : {};
-state.bars ||= {}; state.seen ||= {};
+state.bars ||= {}; state.seen ||= {}; state.open ||= {}; state.tally ||= {w:0, l:0, R:0};
 const BIN = {XAUUSD:"PAXGUSDT", BTCUSD:"BTCUSDT"}, BI = {D1:["1d", 400], H4:["4h", 400], H1:["1h", 500], M15:["15m", 700]};
 const TI = {D1:["1day", 300, 6 * 3600], H4:["4h", 400, 3600], H1:["1h", 500, 0], M15:["15min", 700, 0]};
 const digits = s => s === "XAUUSD" || s === "BTCUSD" ? 2 : s.endsWith("JPY") ? 3 : 5;
@@ -48,14 +48,25 @@ for (const sym of SYMBOLS) {
     const fr = BIN[sym] ? await binance(sym) : await twelve(sym), dg = digits(sym), f = v => Kairo.fmt(v, dg);
     const m = fr.M15, age = (now() - m[m.length - 1][0]) / 60;
     if (age > 45) { console.log(sym + ": market closed or stale (" + Math.round(age) + " min)"); continue; }
+    const op = state.open[sym];
+    if (op) { const nmo = ({XAUUSD:"Gold", BTCUSD:"Bitcoin"}[sym] || sym), risk = Math.abs(op.entry - op.stop); let out = null;
+      for (const b of m) { if (b[0] <= op.t) continue; const hitS = op.side === "buy" ? b[3] <= op.stop : b[2] >= op.stop, hitT = op.side === "buy" ? b[2] >= op.target : b[3] <= op.target;
+        if (hitS) { out = ["stop", -1]; break; }                                   // if one candle touches both, count the stop
+        if (hitT) { out = ["target", Math.abs(op.target - op.entry) / risk]; break; } }
+      const last = m[m.length - 1][4];
+      if (!out && now() - op.t > 3 * 86400) out = ["time", (op.side === "buy" ? last - op.entry : op.entry - last) / risk];
+      if (out) { const R = Math.round(out[1] * 100) / 100, T = state.tally; T.R = Math.round((T.R + R) * 100) / 100; R > 0 ? T.w++ : T.l++; delete state.open[sym];
+        const what = out[0] === "target" ? `hit the target at ${f(op.target)}. That is +${R}R on paper.` : out[0] === "stop" ? `was stopped out at ${f(op.stop)}. That is -1R on paper.` : `ran out of time after three days, closed at ${f(last)} for ${R > 0 ? "+" : ""}${R}R on paper.`;
+        await send(`Kairo here. The ${nmo} ${op.side} from ${f(op.entry)} ${what}\n\nScorecard so far: ${T.w} won, ${T.l} lost, ${T.R > 0 ? "+" : ""}${T.R}R in total.\n\nThese are paper results. Nothing was traded.`); } }
     const r = Kairo.analyse(sym, fr, dg, null), done = r.steps.filter(s => s.done).length, n = r.steps.length || 7, prev = state.seen[sym] || {done:0, setup:0};
     const nxt = r.steps.find(s => !s.done), z = r.plan, nm = ({XAUUSD:"Gold", BTCUSD:"Bitcoin"}[sym] || sym), goldNote = sym === "XAUUSD" ? "\n\nNote: my gold price comes from the gold token, so confirm the levels on your MT5 chart." : "";
     console.log(`${sym}: ${done}/${n} ${r.verdict}${r.stale ? " (stale)" : ""}`);
     lines.push(r.stale ? `${nm}: the last ${r.side || ""} setup already played out. Waiting for a fresh one.` : done >= 4 ? `${nm}: close. ${done} of ${n} steps in for a ${r.side}.` : `${nm}: nothing yet${r.side ? ", leaning " + r.side : ""}.`);
     if (!first) {
       const key = r.marks.confirm ? r.marks.confirm.time : 0;
-      if (r.setup && key !== prev.setup)
-        await send(`Kairo here. ${nm} just gave me a full ${r.setup.side} setup, all 7 steps, at ${f(r.price)}.\n\nThe plan: ${r.setup.side} around ${f(r.setup.entry)}, stop at ${f(r.setup.stop)}, target ${f(r.setup.target)}.\n\nWhat to do: open ${sym} on MT5 and check price is still near that entry. If it has already run away, leave it, we don't chase. This checklist has not proven itself in testing yet, so take this one on demo or paper and let's see how it plays out.${goldNote}`);
+      if (r.setup && key !== prev.setup) {
+        await send(`Kairo here. ${nm} just gave me a full ${r.setup.side} setup, all 7 steps, at ${f(r.price)}.\n\nThe plan: ${r.setup.side} around ${f(r.setup.entry)}, stop at ${f(r.setup.stop)}, target ${f(r.setup.target)}.\n\nWhat to do: open ${sym} on MT5 and check price is still near that entry. If it has already run away, leave it, we don't chase. This checklist has not proven itself in testing yet, so take this one on demo or paper. I'll follow it and message you when it hits the target or the stop.${goldNote}`);
+        if (!state.open[sym]) state.open[sym] = {side:r.setup.side, entry:r.setup.entry, stop:r.setup.stop, target:r.setup.target, t:key}; }
       else if (!r.setup && !r.stale && done > prev.done && done >= 4 && r.steps.slice(0, 3).every(s => s.done))   // only when all three trends agree
         await send(`Kairo here. ${nm} is getting interesting at ${f(r.price)}.\n\nDaily, four hour and one hour all point ${r.side === "buy" ? "up" : "down"}, and ${done} of ${n} steps are in for a ${r.side}. What I still need: ${nxt ? nxt.name : "the last step"}.\n\nWhat to do: ` + (z ? `open the chart and keep an eye on ${f(z.lo)} to ${f(z.hi)}. Don't enter yet. If price turns ${r.side === "buy" ? "up" : "down"} from there, the stop would sit just ${z.side === "buy" ? "below" : "above"} ${f(z.stop)}.` : `nothing yet, just know it's close.`) + ` I'll message you the moment it completes.${goldNote}`);
       state.seen[sym] = {done, setup:r.setup ? key : prev.setup};
