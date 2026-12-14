@@ -175,6 +175,7 @@
   <div class="set"><span>Market</span><select id="sym" title="Market"></select></div>
   <div class="set"><span>Voice</span><button class="ghost" id="mute">Voice on</button></div>
   <div class="set col"><span>Voice style</span><select id="voicesel"></select></div>
+  <div class="set"><span>Get the latest version</span><button class="ghost" id="reload">Reload app</button></div>
   <h4>Keys</h4>
   <details class="key"><summary>Price feed <em id="st_feed"></em></summary>
     <p>Gold and bitcoin need no key. For forex pairs, paste a free Twelve Data API key from twelvedata.com.</p>
@@ -340,6 +341,7 @@ function handle(raw) { const t = raw.toLowerCase().trim(); if (!t) return;
 for (const m in KBrain.MODELS) { const o = document.createElement("option"); o.value = m; o.textContent = KBrain.MODELS[m]; $("brainmodel").appendChild(o); }
 function openFeed() { $("feedkey").value = KData.key(); $("brainkey").value = KBrain.key(); $("brainmodel").value = KBrain.model(); $("googlekey").value = KGoogle.key(); pickVoice(); [["st_feed", KData.key()], ["st_google", KGoogle.key()], ["st_brain", KBrain.key()]].forEach(([id, v]) => { $(id).textContent = v ? "On" : "Not set"; $(id).className = v ? "ok" : ""; }); $("feedbox").showModal(); }
 $("feedx").onclick = () => $("feedbox").close();
+$("reload").onclick = async () => { $("reload").textContent = "Reloading…"; try { await Promise.all(["./", "kairo-core.js", "kairo-knowledge.js", "kairo-data.js", "kairo-brain.js"].map(u => fetch(u, {cache:"reload"}))); } catch (e) {} location.reload(); };
 $("feed").onclick = openFeed;
 $("feedsave").onclick = () => { KData.setKey($("feedkey").value); KBrain.setKey($("brainkey").value); KBrain.setModel($("brainmodel").value); KGoogle.setKey($("googlekey").value); try { localStorage.setItem("kairo_voice", $("voicesel").value); } catch (e) {} pickVoice(); KBrain.reset(); $("feedbox").close(); caption(KBrain.on() ? "Saved. The AI brain is on." : "Saved on this device."); };
 let clearArm = 0; $("feedclear").onclick = () => { const bt = $("feedclear"); if (!clearArm) { bt.textContent = "Tap again to remove"; bt.style.color = "var(--dn)"; bt.style.borderColor = "var(--dn)"; clearArm = setTimeout(() => { clearArm = 0; bt.textContent = "Remove all keys"; bt.style.color = bt.style.borderColor = ""; }, 4000); return; } clearTimeout(clearArm); clearArm = 0; bt.textContent = "Remove all keys"; bt.style.color = bt.style.borderColor = ""; KData.setKey(""); KBrain.setKey(""); KGoogle.setKey(""); $("feedbox").close(); caption("Keys removed from this device."); };
