@@ -85,14 +85,17 @@ const Kairo = (() => {
     const out = {symbol:sym, name, price:px, digits:dg, side, structure:st, m15:ctx, verdict:"NO TRADE", setup:null, untested:true, desk:desk(closed, px, dg)}; let steps = [], marks = {};
     if (!side) say.push("With no daily direction there is nothing to check. No trade.");
     else { const h1c = closed.H1, h1Time = st.H1.bos ? h1c[st.H1.bos.i][0] : h1c[h1c.length - 1][0]; [steps, marks] = checklist(side, st, closed.M15, h1Time);
+      const want = side === "buy" ? "bull" : "bear", planLine = () => { if (!live || st.H1.bias !== want) return "The timeframes do not line up yet, so there is no area to plan around.";
+        const aa = atr(h1c), stop = side === "buy" ? z1.lo - .1 * aa[aa.length - 1] : z1.hi + .1 * aa[aa.length - 1]; out.plan = {side, lo:z1.lo, hi:z1.hi, stop};
+        return `My plan: if price ${px > z1.hi || px < z1.lo ? "comes back to" : "holds in"} ${f(z1.lo)} to ${f(z1.hi)} and turns ${side === "buy" ? "up" : "down"} from there, that is where a ${side} would set up, with the stop just ${side === "buy" ? "below" : "above"} ${f(stop)}.`; };
       const done = steps.filter(s => s.done).length, nxt = steps.find(s => !s.done), stale = done === steps.length && (marks.confirm?.age_bars || 0) > FRESH;
       if (stale) { out.stale = true; const t = new Date(marks.confirm.time * 1000).toISOString().slice(11, 16);
-        say.push(`All seven steps completed at ${t} UTC, ${marks.confirm.age_bars} bars ago, and price has already moved. I do not chase.`, `No trade on ${name} now. I wait for the next return to the zone.`); }
+        say.push(`All seven steps completed at ${t} UTC, ${marks.confirm.age_bars} bars ago, and price has already moved, so I do not chase it.`, planLine()); }
       else if (done === steps.length) { const a1 = atr(h1c), atr1 = a1[a1.length - 1], s = side === "buy" ? 1 : -1, stop = side === "buy" ? z1.lo - .1 * atr1 : z1.hi + .1 * atr1, risk = Math.abs(px - stop), sw = side === "buy" ? st.H1.swing_high : st.H1.swing_low;
         const tgt = sw && Math.abs(sw[1] - px) >= 1.5 * risk && (sw[1] - px) * s > 0 ? sw[1] : px + s * 2 * risk;
         out.setup = {side, entry:px, stop, target:tgt, rr:risk ? Math.round(Math.abs(tgt - px) / risk * 100) / 100 : null}; out.verdict = side.toUpperCase() + " SETUP (untested checklist)";
         say.push(`All seven steps are done. That is a ${side} setup: entry near ${f(px)}, stop ${f(stop)}, target ${f(tgt)}.`, "This checklist was backtested and rejected, so treat it as a paper call only."); }
-      else say.push(`${done} of ${steps.length} steps are done. Next I need: ${nxt.name}.`, `So no trade on ${name} yet.`); }
+      else say.push(`${done} of ${steps.length} steps are done. Next I need: ${nxt.name}.`, planLine()); }
     return Object.assign(out, {steps, marks, speech:say, annotations:ann}); }
   return {analyse, structure, checklist, atr, desk, fmt, NAMES};
 })();

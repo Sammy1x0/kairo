@@ -82,6 +82,7 @@
   #verdict { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:12px 14px; border-radius:14px; background:rgba(255,255,255,.04); border:1px solid var(--edge); }
   #verdict b { font-size:17px; letter-spacing:.04em; } #verdict small { font:11px var(--num); color:var(--dim); text-align:right; }
   #verdict.go { background:linear-gradient(135deg, rgba(61,220,151,.16), rgba(94,231,255,.08)); border-color:rgba(61,220,151,.45); } #verdict.go b { color:var(--up); }
+  #watch { display:block; text-align:center; margin-top:10px; } #watch.on { color:#041018; background:linear-gradient(135deg,var(--a),var(--b)); border-color:transparent; font-weight:600; }
   #prog { height:4px; border-radius:9px; background:rgba(255,255,255,.07); margin:14px 2px 6px; overflow:hidden; } #prog i { display:block; height:100%; width:0; border-radius:9px; background:linear-gradient(90deg,var(--a),var(--b)); transition:width .9s cubic-bezier(.2,.8,.2,1); }
   #count { font:11px var(--num); color:var(--dim); letter-spacing:.12em; text-transform:uppercase; margin:0 2px 8px; display:flex; justify-content:space-between; }
   ol { list-style:none; padding:0; position:relative; } ol::before { content:""; position:absolute; left:10px; top:10px; bottom:10px; width:1px; background:var(--edge); }
@@ -110,7 +111,7 @@
   #desk { margin-top:14px; display:grid; gap:6px; } #desk div { padding:9px 11px; border-radius:12px; border:1px solid var(--edge); background:rgba(255,255,255,.025); display:grid; grid-template-columns:auto 1fr; gap:2px 10px; align-items:baseline; }
   #desk small { font:10px var(--num); letter-spacing:.14em; text-transform:uppercase; color:var(--dim); } #desk b { font-size:13px; font-weight:550; text-align:right; } #desk em { grid-column:1 / -1; font-style:normal; font-size:11px; color:var(--faint); }
   #deskh { margin:16px 2px 0; font:11px var(--num); color:var(--dim); letter-spacing:.12em; text-transform:uppercase; } #src { margin-top:8px; font-size:11.5px; color:var(--faint); }
-  dialog { border:1px solid var(--edge); border-radius:20px; background:#0b1017; color:var(--ink); padding:22px; width:min(440px, 92vw); } dialog::backdrop { background:rgba(0,0,0,.6); backdrop-filter:blur(6px); }
+  dialog { max-height:88vh; overflow:auto; border:1px solid var(--edge); border-radius:20px; background:#0b1017; color:var(--ink); padding:22px; width:min(440px, 92vw); } dialog::backdrop { background:rgba(0,0,0,.6); backdrop-filter:blur(6px); }
   dialog h3 { font-size:17px; margin-bottom:8px; } dialog p b { color:var(--ink); } dialog select { width:100%; padding:12px 14px; border-radius:12px; border:1px solid var(--edge); background:#05070b; color:var(--ink); font:14px var(--sans); margin-bottom:12px; } dialog p { color:var(--dim); font-size:13.5px; margin-bottom:10px; } dialog input { width:100%; padding:12px 14px; border-radius:12px; border:1px solid var(--edge); background:#05070b; color:var(--ink); font:14px var(--num); margin-bottom:12px; }
   dialog .row { display:flex; gap:8px; justify-content:flex-end; } dialog .go { all:unset; cursor:pointer; padding:10px 18px; border-radius:99px; background:linear-gradient(135deg,var(--a),var(--b)); color:#041018; font-weight:600; font-size:13.5px; }
   @media (max-width:1040px) { body { overflow:auto; } html, body { height:auto; min-height:100%; } main { display:flex; flex-direction:column; height:auto; gap:12px; padding:12px 12px 4px; } aside { display:contents; }
@@ -143,6 +144,7 @@
     <div id="corebox" class="glass"><div id="state">sleeping</div><canvas id="core"></canvas><canvas id="face"></canvas><div id="caption"></div></div>
     <div id="panel" class="glass">
       <div id="verdict"><b>Standing by</b><small>no market loaded</small></div>
+      <button class="ghost" id="watch" hidden>Watch this market</button>
       <div id="prog"><i></i></div><div id="count"><span>Checklist</span><span id="cnum">0 / 7</span></div>
       <ol id="steps"></ol>
       <div id="bias"></div>
@@ -168,6 +170,9 @@
   <p><b>AI brain</b> · Optional. With an Anthropic API key from console.anthropic.com, Kairo answers questions with a real model. You pay Anthropic per question. Without it, Kairo uses its built-in answers.</p>
   <input id="brainkey" type="password" placeholder="Anthropic API key" autocomplete="off" autocapitalize="off" spellcheck="false">
   <select id="brainmodel"></select>
+  <p><b>Google AI</b> · Free. One key from aistudio.google.com gives Kairo a brain (used when no Anthropic key is set) and natural voices. On the free tier Google may use what you send to improve its products.</p>
+  <input id="googlekey" type="password" placeholder="Google AI key" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <p><b>Voice</b></p><select id="voicesel"></select>
   <p>Keys are stored only in this browser on this device.</p>
   <div class="row"><button class="ghost" id="feedclear">Remove all</button><button class="go" id="feedsave">Save</button></div></dialog>
 <script src="kairo-core.js"></script><script src="kairo-knowledge.js"></script><script src="kairo-data.js"></script><script src="kairo-brain.js"></script>
@@ -271,24 +276,28 @@ new ResizeObserver(() => draw()).observe($("cwrap"));
 
 /* ---------- voice out ---------- */
 let voice = null;
-function pickVoice() { const v = speechSynthesis.getVoices().filter(x => /^en/i.test(x.lang)); if (!v.length) return;
-  const pref = [/natural/i, /online/i, /google uk english female/i, /aria|jenny|sonia|libby|samantha/i, /google us english/i]; for (const p of pref) { const hit = v.find(x => p.test(x.name)); if (hit) { voice = hit; return; } } voice = v[0]; }
-if ("speechSynthesis" in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+function pickVoice() { const v = ("speechSynthesis" in window ? speechSynthesis.getVoices() : []).filter(x => /^en/i.test(x.lang)); let saved = ""; try { saved = localStorage.getItem("kairo_voice") || ""; } catch (e) {}
+  const sel = $("voicesel"), add = (val, lab) => { const o = document.createElement("option"); o.value = val; o.textContent = lab; sel.appendChild(o); }; sel.textContent = ""; add("", "Device voice · automatic");
+  KVoice.VOICES.forEach(n => add("g:" + n, "Google · " + n + " (needs the Google key)")); v.forEach(x => add("d:" + x.name, "Device · " + x.name)); sel.value = saved; if (!v.length) return;
+  const hit = saved.startsWith("d:") && v.find(x => x.name === saved.slice(2)); if (hit) { voice = hit; return; }
+  const pref = [/premium/i, /enhanced/i, /natural/i, /siri/i, /online/i, /google uk english female/i, /aria|jenny|sonia|libby|samantha/i, /google us english/i]; for (const p of pref) { const h2 = v.find(x => p.test(x.name)); if (h2) { voice = h2; return; } } voice = v[0]; }
+pickVoice(); if ("speechSynthesis" in window) speechSynthesis.onvoiceschanged = pickVoice;
 function caption(text) { const el = $("caption"); el.textContent = ""; text.split(" ").forEach((w, i) => { const s = document.createElement("span"); s.textContent = w; s.style.animationDelay = (i * 55) + "ms"; el.appendChild(s); }); }
-function speak(text) { caption(text); return new Promise(res => {
+async function speak(text, pre) { caption(text); if (voiceOn && KVoice.on() && await KVoice.play(text, pre)) return; return speakDevice(text); }
+function speakDevice(text) { return new Promise(res => {
   if (!voiceOn || !("speechSynthesis" in window)) { const iv = setInterval(() => energy = .5 + Math.random() * .5, 140); return setTimeout(() => { clearInterval(iv); res(); }, Math.min(5200, 1100 + text.length * 42)); }
   const u = new SpeechSynthesisUtterance(text.replace(/(\d),(\d)/g, "$1$2")); if (voice) u.voice = voice; u.rate = 1.03; u.pitch = 1; u.onboundary = () => energy = 1; u.onend = u.onerror = () => res(); speechSynthesis.speak(u); }); }
-function hush() { runId++; if ("speechSynthesis" in window) speechSynthesis.cancel(); setState(listening ? "listening" : "sleeping"); }
+function hush() { runId++; KVoice.stop(); if ("speechSynthesis" in window) speechSynthesis.cancel(); setState(listening ? "listening" : "sleeping"); }
 function log(who, text) { const p = document.createElement("p"), b = document.createElement("b"); b.textContent = who + "  "; p.append(b, text); $("log").appendChild(p); }
-async function sayAll(lines, pick) { const id = ++runId; setState("speaking"); for (const s of lines) { if (id !== runId) return; if (pick) pick(s); log("Kairo", s); await speak(s); } if (id === runId) setState(listening ? "listening" : "sleeping"); }
+async function sayAll(lines, pick) { const id = ++runId; setState("speaking"); const g = () => voiceOn && KVoice.on(); let pre = g() ? KVoice.fetch(lines[0]) : null; for (let i = 0; i < lines.length; i++) { const s = lines[i]; if (id !== runId) return; const cur = pre; pre = g() && lines[i + 1] ? KVoice.fetch(lines[i + 1]) : null; if (pick) pick(s); log("Kairo", s); await speak(s, cur); } if (id === runId) setState(listening ? "listening" : "sleeping"); }
 function tfFor(s) { const t = s.toLowerCase();
-  if (t.includes("steps") || t.includes("setup") || t.includes("no trade")) return ["M15", "What I wait for"]; if (t.includes("fifteen minute")) return ["M15", "15 minute"];
+  if (t.includes("steps") || t.includes("setup") || t.includes("no trade") || t.includes("my plan") || t.includes("no area")) return ["M15", "What I wait for"]; if (t.includes("fifteen minute")) return ["M15", "15 minute"];
   if (t.includes("working area") || t.includes("one hour zone")) return ["H1", "Working area"]; if (t.includes("four hour")) return ["H4", "4 hour bias"]; if (t.includes("daily")) return ["D1", "Daily bias"]; return null; }
 
 /* ---------- render + commands ---------- */
 function headline() { const d = data, t = tick[d.symbol]; $("sname").textContent = d.symbol + " · " + d.name; $("sprice").textContent = fmt(d.price, d.digits);
   const e = $("schg"); if (t) { e.className = t.chg >= 0 ? "up" : "dn"; e.textContent = (t.chg >= 0 ? "▲ " : "▼ ") + Math.abs(t.chg).toFixed(2) + "% today"; } else e.textContent = ""; }
-function render() { const d = data; $("hero").classList.add("gone"); headline();
+function render() { const d = data; $("hero").classList.add("gone"); $("watch").hidden = false; headline();
   const v = $("verdict"); v.className = d.setup ? "go" : ""; v.firstElementChild.textContent = d.setup ? d.verdict.replace(" (untested checklist)", "") : (d.stale ? "No trade — move already ran" : "No trade");
   v.lastElementChild.textContent = d.setup ? "entry " + fmt(d.setup.entry, d.digits) + " · stop " + fmt(d.setup.stop, d.digits) + " · target " + fmt(d.setup.target, d.digits) : "read " + d.as_of_utc.slice(11, 16) + " UTC · bar " + d.data_age_min + "m old";
   const ol = $("steps"); ol.textContent = ""; const done = d.steps.filter(s => s.done).length, nxt = d.steps.findIndex(s => !s.done);
@@ -316,13 +325,24 @@ function handle(raw) { const t = raw.toLowerCase().trim(); if (!t) return;
   const any = KB.answer(raw, data); if (any) { log("You", raw); return sayAll(any); }
   sayAll(["I can analyse a market, tell you what I am waiting for, or answer from what has been tested. Try: analyse gold, or, what works?"]); }
 for (const m in KBrain.MODELS) { const o = document.createElement("option"); o.value = m; o.textContent = KBrain.MODELS[m]; $("brainmodel").appendChild(o); }
-function openFeed() { $("feedkey").value = KData.key(); $("brainkey").value = KBrain.key(); $("brainmodel").value = KBrain.model(); $("feedbox").showModal(); }
+function openFeed() { $("feedkey").value = KData.key(); $("brainkey").value = KBrain.key(); $("brainmodel").value = KBrain.model(); $("googlekey").value = KGoogle.key(); pickVoice(); $("feedbox").showModal(); }
 $("feed").onclick = openFeed;
-$("feedsave").onclick = () => { KData.setKey($("feedkey").value); KBrain.setKey($("brainkey").value); KBrain.setModel($("brainmodel").value); KBrain.reset(); $("feedbox").close(); caption(KBrain.on() ? "Saved. The AI brain is on." : "Saved on this device."); };
-$("feedclear").onclick = () => { KData.setKey(""); KBrain.setKey(""); $("feedbox").close(); caption("Keys removed from this device."); };
+$("feedsave").onclick = () => { KData.setKey($("feedkey").value); KBrain.setKey($("brainkey").value); KBrain.setModel($("brainmodel").value); KGoogle.setKey($("googlekey").value); try { localStorage.setItem("kairo_voice", $("voicesel").value); } catch (e) {} pickVoice(); KBrain.reset(); $("feedbox").close(); caption(KBrain.on() ? "Saved. The AI brain is on." : "Saved on this device."); };
+$("feedclear").onclick = () => { KData.setKey(""); KBrain.setKey(""); KGoogle.setKey(""); $("feedbox").close(); caption("Keys removed from this device."); };
 async function brainAsk(raw) { hush(); const id = runId; log("You", raw); setState("thinking"); caption("…");
   try { const lines = await KBrain.ask(raw, data); if (id !== runId) return; return sayAll(lines || KB.answer(raw, data) || ["I would rather not answer that one. Ask me about the chart or about what has been tested."]); }
   catch (e) { if (id !== runId) return; const fb = KB.answer(raw, data); await sayAll(["I could not reach my brain: " + e.message + ".", ...(fb ? ["Here is my built-in answer.", ...fb] : [])]); if (e.needKey) openFeed(); } }
+/* watch mode: recheck the market on screen and speak only when something changes */
+let watchT = 0, wake = null;
+async function watchTick() { if (!data || state === "speaking" || state === "thinking") return; const prev = data, sym = data.symbol;
+  try { const r = await KData.read(sym); if (!data || data.symbol !== sym || state === "speaking") return; const a = prev.steps.filter(s => s.done).length, b = r.steps.filter(s => s.done).length, keep = tf; data = r; render(); setTf(keep); tape();
+    if (r.setup && !prev.setup) sayAll(["Heads up on " + r.name + ".", ...r.speech.slice(-2)], () => setTf("M15", "What I wait for"));
+    else if (b > a) sayAll(["Update on " + r.name + ": " + b + " of " + r.steps.length + " steps are now done.", ...r.speech.slice(-1)], () => setTf("M15", "What I wait for"));
+    else if (b < a) sayAll(["Update on " + r.name + ": the setup reset. " + b + " of " + r.steps.length + " steps are done."]); } catch (e) {} }
+$("watch").onclick = async () => { const w = $("watch"); if (watchT) { clearInterval(watchT); watchT = 0; w.classList.remove("on"); w.textContent = "Watch this market"; try { wake && wake.release(); } catch (e) {} wake = null; return; }
+  watchT = setInterval(watchTick, KData.LOCAL ? 60000 : 180000); w.classList.add("on"); w.textContent = "Watching · tap to stop"; try { wake = await navigator.wakeLock.request("screen"); } catch (e) {}
+  sayAll(["I'm watching " + (data ? data.name : "the market") + ". Keep me open and I'll speak up when something changes."]); };
+document.addEventListener("visibilitychange", async () => { if (watchT && document.visibilityState === "visible") { try { wake = await navigator.wakeLock.request("screen"); } catch (e) {} watchTick(); } });
 document.querySelectorAll("[data-say]").forEach(b => b.onclick = () => handle(b.dataset.say));
 $("sym").onchange = () => analyse($("sym").value);
 $("txt").onkeydown = e => { if (e.key === "Enter") { handle($("txt").value); $("txt").value = ""; } };

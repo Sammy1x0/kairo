@@ -15,11 +15,14 @@ const KData = (() => {
     await Promise.all(Object.entries(BI).map(async ([tf, [iv, n]]) => { const d = await j(`https://data-api.binance.vision/api/v3/klines?symbol=${BIN[sym]}&interval=${iv}&limit=${n}`);
       if (!Array.isArray(d)) throw new Error(d.msg || "the price feed refused the request"); fr[tf] = d.map(k => [k[0] / 1000, +k[1], +k[2], +k[3], +k[4]]); }));
     return {frames:fr, bid:null, source:sym === "XAUUSD" ? "Binance PAXG (gold token, a stand-in for spot gold; can sit a few dollars away from your broker)" : "Binance BTC/USDT"}; }
+  const TTL = {D1:3600e3, H4:1800e3, H1:600e3, M15:55e3}, tfc = {};
   async function twelve(sym) { const k = key(); if (!k) { const e = new Error("I need your price feed key for forex. Tap Feed to add it."); e.needKey = true; throw e; }
     const fr = {}, s = sym.slice(0, 3) + "/" + sym.slice(3);
-    for (const [tf, [iv, n]] of Object.entries(TI)) { const d = await j(`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(s)}&interval=${iv}&outputsize=${n}&timezone=UTC&order=asc&apikey=${encodeURIComponent(k)}`);
-      if (d.status === "error" || !d.values) { const e = new Error(d.code === 429 ? "the free price feed limit is reached. Give it a minute" : d.code === 401 ? "the price feed key was not accepted. Tap Feed to check it" : (d.message || "the price feed refused the request").split(".")[0]); e.needKey = d.code === 401; throw e; }
-      fr[tf] = d.values.map(v => [Date.parse(v.datetime.replace(" ", "T") + (v.datetime.length > 10 ? "Z" : "T00:00:00Z")) / 1000, +v.open, +v.high, +v.low, +v.close]); }
+    for (const [tf, [iv, n]] of Object.entries(TI)) { const ck = sym + tf, hit = tfc[ck]; if (hit && Date.now() - hit.t < TTL[tf]) { fr[tf] = hit.v; continue; }
+      const d = await j(`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(s)}&interval=${iv}&outputsize=${n}&timezone=UTC&order=asc&apikey=${encodeURIComponent(k)}`);
+      if ((d.status === "error" || !d.values) && hit && d.code === 429) { fr[tf] = hit.v; continue; }   // limit hit: keep the bars we already have
+      if (d.status === "error" || !d.values) { const e = new Error(d.code === 429 ? "the free price feed is at its per-minute limit, so try again shortly" : d.code === 401 ? "the price feed key was not accepted. Tap Feed to check it" : (d.message || "the price feed refused the request").split(".")[0]); e.needKey = d.code === 401; throw e; }
+      fr[tf] = d.values.map(v => [Date.parse(v.datetime.replace(" ", "T") + (v.datetime.length > 10 ? "Z" : "T00:00:00Z")) / 1000, +v.open, +v.high, +v.low, +v.close]); tfc[ck] = {t:Date.now(), v:fr[tf]}; }
     return {frames:fr, bid:null, source:"Twelve Data (not your broker's feed; prices can differ slightly)"}; }
   async function local(sym) { const d = await j("/api/candles?symbol=" + sym); if (d.error) throw new Error(d.error); return {frames:d.frames, bid:d.bid, source:"MetaTrader 5 on this PC"}; }
   async function read(sym) { const hit = cache[sym]; let raw = hit && Date.now() - hit.t < (LOCAL ? 20000 : 90000) ? hit.raw : null;
