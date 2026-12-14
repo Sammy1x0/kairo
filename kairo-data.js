@@ -15,7 +15,7 @@ const KData = (() => {
     await Promise.all(Object.entries(BI).map(async ([tf, [iv, n]]) => { const d = await j(`https://data-api.binance.vision/api/v3/klines?symbol=${BIN[sym]}&interval=${iv}&limit=${n}`);
       if (!Array.isArray(d)) throw new Error(d.msg || "the price feed refused the request"); fr[tf] = d.map(k => [k[0] / 1000, +k[1], +k[2], +k[3], +k[4]]); }));
     return {frames:fr, bid:null, source:sym === "XAUUSD" ? "Binance PAXG (gold token, a stand-in for spot gold; can sit a few dollars away from your broker)" : "Binance BTC/USDT"}; }
-  const TTL = {D1:3600e3, H4:1800e3, H1:600e3, M15:55e3}, tfc = {};
+  const TTL = {D1:3600e3, H4:1800e3, H1:600e3, M15:100e3}, tfc = {};
   async function twelve(sym) { const k = key(); if (!k) { const e = new Error("I need your price feed key for forex. Open Settings to add it."); e.needKey = true; throw e; }
     const fr = {}, s = sym.slice(0, 3) + "/" + sym.slice(3);
     for (const [tf, [iv, n]] of Object.entries(TI)) { const ck = sym + tf, hit = tfc[ck]; if (hit && Date.now() - hit.t < TTL[tf]) { fr[tf] = hit.v; continue; }
@@ -25,13 +25,13 @@ const KData = (() => {
       fr[tf] = d.values.map(v => [Date.parse(v.datetime.replace(" ", "T") + (v.datetime.length > 10 ? "Z" : "T00:00:00Z")) / 1000, +v.open, +v.high, +v.low, +v.close]); tfc[ck] = {t:Date.now(), v:fr[tf]}; }
     return {frames:fr, bid:null, source:"Twelve Data (not your broker's feed; prices can differ slightly)"}; }
   async function local(sym) { const d = await j("/api/candles?symbol=" + sym); if (d.error) throw new Error(d.error); return {frames:d.frames, bid:d.bid, source:"MetaTrader 5 on this PC"}; }
-  async function read(sym) { const hit = cache[sym]; let raw = hit && Date.now() - hit.t < (LOCAL ? 20000 : 90000) ? hit.raw : null;
+  async function read(sym) { const hit = cache[sym]; const fast = LOCAL || (BIN[sym] && !(sym === "XAUUSD" && goldPaid)); let raw = hit && Date.now() - hit.t < (fast ? 12000 : 110000) ? hit.raw : null;   // MT5 and Binance have no tight limit; the free forex feed does
     if (!raw) { if (LOCAL) raw = await local(sym);
       else if (sym === "XAUUSD" && key() && goldPaid !== false) { try { raw = await twelve(sym); raw.source = "Twelve Data spot gold"; goldPaid = true; } catch (e) { goldPaid = false; raw = await binance(sym); } }   // spot gold needs a paid feed plan; otherwise the token stand-in
       else raw = await (BIN[sym] ? binance(sym) : twelve(sym)); cache[sym] = {t:Date.now(), raw}; }
     const dg = digits(sym), r = Kairo.analyse(sym, raw.frames, dg, raw.bid), show = {D1:160, H4:160, H1:160, M15:192}, m = raw.frames.M15, d = raw.frames.D1;
     r.candles = {}; for (const tf in raw.frames) r.candles[tf] = raw.frames[tf].slice(-show[tf]);
-    r.as_of_utc = new Date().toISOString().slice(0, 19).replace("T", " "); r.source = raw.source; r.data_age_min = Math.round((Date.now() / 1000 - m[m.length - 1][0]) / 60);
+    r.as_of_utc = new Date().toISOString().slice(0, 19).replace("T", " "); r.every = fast ? 15 : 120; r.source = raw.source; r.data_age_min = Math.round((Date.now() / 1000 - m[m.length - 1][0]) / 60);
     if (r.data_age_min > 45) { r.verdict = "NO TRADE"; r.setup = null; r.speech.push("The last price bar is old, so the market is closed or the data is stale. No trade."); }
     if (d.length > 1) quotes[sym] = {symbol:sym, price:r.price, chg:Math.round((r.price / d[d.length - 2][4] - 1) * 10000) / 100, digits:dg};
     return r; }
