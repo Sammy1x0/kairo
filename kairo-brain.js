@@ -17,6 +17,7 @@ const KBrain = (() => {
     "- Never invent numbers. No probabilities, win rates, confidence levels, price targets or performance figures unless they appear in the test record or the chart read. If something is not in the material, say you do not know or that it was not tested here.",
     "- Prices and levels come only from the chart read. You cannot see anything newer than it and you cannot place trades.",
     "- You may explain general trading ideas from your own knowledge, but say it is general knowledge that this project has not tested.",
+    "- If web search results are available to you, use them only for news and scheduled economic events. Say it comes from a web search and may be incomplete or late, give times in UTC if you give any, and never turn news into a trade instruction.",
     "- If the user wants a different market analysed, tell them to say: analyse, followed by the market name.",
     "TEST RECORD: " + JSON.stringify(KB.RULES.map(r => ({rule:r.n, family:r.fam, verdict:r.r, result:r.say}))),
     "CONCEPTS: " + JSON.stringify(KB.CONCEPTS.map(c => ({terms:c[0], meaning:c[1]}))),
@@ -30,7 +31,8 @@ const KBrain = (() => {
   async function ask(question, data) {
     const user = "CHART READ: " + context(data) + "\n\nQUESTION: " + question;
     if (!key()) {   // Google's free tier
-      const text = await KGoogle.text(SYSTEM(), (history.length ? "EARLIER IN THIS CHAT: " + history.map(h => h.role + ": " + h.content).join(" | ") + "\n\n" : "") + user); if (!text) return null;
+      const news = /news|calendar|event|nfp|payroll|cpi|inflation|fomc|rate decision|announce|headline|happen|why (is|did|has|are)/i.test(question);
+      const text = await KGoogle.text(SYSTEM(), (history.length ? "EARLIER IN THIS CHAT: " + history.map(h => h.role + ": " + h.content).join(" | ") + "\n\n" : "") + user, news); if (!text) return null;
       history.push({role:"user", content:"QUESTION: " + question}, {role:"assistant", content:text}); history = history.slice(-8); return lines(text); }
     const send = body => fetch("https://api.anthropic.com/v1/messages", {method:"POST",
       headers:{"content-type":"application/json", "x-api-key":key(), "anthropic-version":"2026-10-21", "anthropic-dangerous-direct-browser-access":"true"}, body:JSON.stringify(body)});
@@ -51,15 +53,32 @@ const KBrain = (() => {
 
 /* Google AI (free tier): a second brain option and natural voices, with the user's own key. Interactions API. */
 const KGoogle = (() => {
-  const URL_ = "https://generativelanguage.googleapis.com/v1beta/interactions", KEY = "kairo_google_key";
+  const BASE = "https://generativelanguage.googleapis.com/v1beta/", KEY = "kairo_google_key"; let ttsRoute = null;
   const get = k => { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } };
   const key = () => get(KEY), setKey = v => { try { v ? localStorage.setItem(KEY, v.trim()) : localStorage.removeItem(KEY); } catch (e) {} };
   const walk = (o, type, field, out = []) => { if (Array.isArray(o)) o.forEach(x => walk(x, type, field, out)); else if (o && typeof o === "object") { if (o.type === type && typeof o[field] === "string") out.push(o[field]); else Object.values(o).forEach(x => walk(x, type, field, out)); } return out; };
-  async function call(body) { const r = await fetch(URL_, {method:"POST", headers:{"content-type":"application/json", "x-goog-api-key":key()}, body:JSON.stringify(body)}); const j = await r.json().catch(() => null);
-    if (!r.ok || !j) { const m = JSON.stringify(j || "").slice(0, 300), e = new Error(/API_KEY_INVALID|API key not valid/.test(m) ? "the Google key was not accepted" : r.status === 429 ? "the free Google limit is reached for now" : "Google did not answer"); e.needKey = /API_KEY/.test(m); e.status = r.status; e.detail = m; throw e; } return j; }
-  async function text(system, input) { const j = await call({model:"gemini-3.8-flash", system_instruction:system, input}); const steps = (j.steps || []).filter(s => s.type === "model_output"); return (walk(steps.length ? steps : j, "text", "text").join(" ") || j.output_text || "").trim(); }
-  async function audio(textIn, voice) { const j = await call({model:"gemini-3.8-flash-tts", input:[{type:"user_input", content:[{type:"text", text:textIn}]}], response_format:{type:"audio"}, generation_config:{speech_config:[{voice}]}});
-    const d = walk(j, "audio", "data")[0]; if (!d) return null; const bin = atob(d), buf = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i); return buf.buffer; }
+  async function post(path, body) { const r = await fetch(BASE + path, {method:"POST", headers:{"content-type":"application/json", "x-goog-api-key":key()}, body:JSON.stringify(body)}); const j = await r.json().catch(() => null); return {ok:r.ok && !!j, status:r.status, j, m:JSON.stringify(j || "").slice(0, 400)}; }
+  const hard = r => /API_KEY_INVALID|API key not valid|PERMISSION_DENIED/.test(r.m) || r.status === 429;
+  function fail(r) { const e = new Error(/API_KEY_INVALID|API key not valid/.test(r.m) ? "the Google key was not accepted" : r.status === 429 ? "the free Google limit is reached for now" : "Google did not answer"); e.needKey = /API_KEY/.test(r.m); e.status = r.status; e.detail = r.m; return e; }
+  const parts = r => (r.j && r.j.candidates && r.j.candidates[0] && r.j.candidates[0].content && r.j.candidates[0].content.parts) || [];
+  /* text: the generateContent route shown in AI Studio first, the Interactions route as a backup */
+  async function text(system, input, search) { const body = {system_instruction:{parts:[{text:system}]}, contents:[{role:"user", parts:[{text:input}]}]}; if (search) body.tools = [{google_search:{}}];
+    let r = await post("models/gemini-flash-latest:generateContent", body);
+    if (!r.ok && search && !hard(r)) { delete body.tools; r = await post("models/gemini-flash-latest:generateContent", body); }
+    if (r.ok) { const t = parts(r).filter(p => !p.thought && p.text).map(p => p.text).join(" ").trim(); if (t) return t; }
+    if (hard(r)) throw fail(r);
+    const r2 = await post("interactions", {model:"gemini-3.8-flash", system_instruction:system, input}); if (!r2.ok) throw fail(r.ok ? r2 : r);
+    const steps = (r2.j.steps || []).filter(x => x.type === "model_output"); return (walk(steps.length ? steps : r2.j, "text", "text").join(" ") || r2.j.output_text || "").trim(); }
+  /* speech: try the known routes once, remember the one that works. Returns {bytes, mime} or null */
+  const bytes = b64 => { const bin = atob(b64), buf = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i); return buf; };
+  const ROUTES = [["gc", "gemini-3.8-flash-tts"], ["gc", "gemini-2.5-flash-preview-tts"], ["ia", "gemini-3.8-flash-tts"]];
+  async function tts(route, t, voice) {
+    if (route[0] === "gc") { const r = await post("models/" + route[1] + ":generateContent", {contents:[{parts:[{text:t}]}], generationConfig:{responseModalities:["AUDIO"], speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:voice}}}}});
+      const p = r.ok && parts(r).find(x => x.inlineData && x.inlineData.data); return p ? {bytes:bytes(p.inlineData.data), mime:p.inlineData.mimeType || ""} : (hard(r) ? Promise.reject(fail(r)) : null); }
+    const r = await post("interactions", {model:route[1], input:[{type:"user_input", content:[{type:"text", text:t}]}], response_format:{type:"audio"}, generation_config:{speech_config:[{voice}]}});
+    const d = r.ok && walk(r.j, "audio", "data")[0]; return d ? {bytes:bytes(d), mime:"audio/wav"} : (hard(r) ? Promise.reject(fail(r)) : null); }
+  async function audio(t, voice) { if (ttsRoute) return tts(ttsRoute, t, voice);
+    for (const route of ROUTES) { const a = await tts(route, t, voice); if (a) { ttsRoute = route; return a; } } const e = new Error("no Google voice route worked"); e.status = 429; throw e; }
   return {key, setKey, text, audio};
 })();
 const KVoice = (() => {
@@ -69,8 +88,10 @@ const KVoice = (() => {
   const name = () => { let v = ""; try { v = localStorage.getItem("kairo_voice") || ""; } catch (e) {} return v.startsWith("g:") ? v.slice(2) : ""; };
   const on = () => !!KGoogle.key() && !!name() && !!ctx && Date.now() > off;
   const fetchAudio = t => KGoogle.audio(t.replace(/(\d),(\d)/g, "$1$2"), name()).catch(e => { if (e.status === 429 || e.needKey) off = Date.now() + 600000; return null; });
+  async function decode(a) { const u = a.bytes; if (u[0] === 82 && u[1] === 73 && u[2] === 70 && u[3] === 70) return ctx.decodeAudioData(u.buffer.slice(0));     // RIFF/WAV
+    const rate = +((a.mime.match(/rate=(\d+)/) || [])[1] || 24000), n = u.length >> 1, buf = ctx.createBuffer(1, n, rate), ch = buf.getChannelData(0), dv = new DataView(u.buffer); for (let i = 0; i < n; i++) ch[i] = dv.getInt16(i * 2, true) / 32768; return buf; }   // raw 16-bit PCM
   function stop() { cancelAnimationFrame(raf); try { if (src) { src.onended = null; src.stop(); } } catch (e) {} src = null; if (finish) { const f = finish; finish = null; f(true); } }
-  async function play(t, pre) { const ab = await (pre || fetchAudio(t)); if (!ab || !ctx) return false; let buf; try { buf = await ctx.decodeAudioData(ab.slice(0)); } catch (e) { return false; }
+  async function play(t, pre) { const ab = await (pre || fetchAudio(t)); if (!ab || !ctx) return false; let buf; try { buf = await decode(ab); } catch (e) { return false; }
     stop(); return new Promise(res => { finish = res; src = ctx.createBufferSource(); src.buffer = buf; const an = ctx.createAnalyser(); an.fftSize = 256; src.connect(an); an.connect(ctx.destination); const d = new Uint8Array(an.fftSize);
       const tick = () => { an.getByteTimeDomainData(d); let m = 0; for (const v of d) m = Math.max(m, Math.abs(v - 128)); energy = Math.min(1, m / 45); raf = requestAnimationFrame(tick); }; tick();
       src.onended = () => { cancelAnimationFrame(raf); finish = null; res(true); }; src.start(); }); }
