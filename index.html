@@ -395,22 +395,29 @@ const rimA = new THREE.PointLight(0x5ee7ff, 30, 10); rimA.position.set(-1.6, .6,
 const rimB = new THREE.PointLight(0x8a7bff, 34, 10); rimB.position.set(1.6, .2, -.8); scene.add(rimB);
 const ktx2 = new KTX2Loader().setTranscoderPath(CDN).detectSupport(renderer);
 const loader = new GLTFLoader().setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
-const AVATAR = "https://cdn.jsdelivr.net/gh/met4citizen/TalkingHead@main/avatars/avatarsdk.glb";   // sample avatar made with AvatarSDK, non-commercial use
 const MASK = "https://cdn.jsdelivr.net/gh/mrdoob/three.js@r170/examples/models/gltf/facecap.glb";
 function setup(gltf, body) {
   const root = gltf.scene; scene.add(root); root.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(root), size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
-  const pivot = new THREE.Group(); scene.add(pivot); pivot.add(root); let bone = null, base = null;
+  const pivot = new THREE.Group(); scene.add(pivot); pivot.add(root); let bone = null, base = null; const eyes = [], wires = [], glow = {value:new THREE.Color(0x5ee7ff)};
   if (body) { const hy = box.max.y - size.y * .075; root.position.set(-mid.x, -hy, -mid.z); const d = size.y * .43; cam.position.set(0, size.y * .004, d); cam.lookAt(0, -size.y * .012, 0); cam.near = .05; cam.far = 50;
     root.traverse(o => { if (o.isMesh) o.frustumCulled = false; if (o.isBone && /^(mixamorig)?:?head$/i.test(o.name)) bone = o; }); if (bone) base = bone.rotation.clone(); key.intensity = 2.0; scene.environmentIntensity = 1.0; }
-  else { root.position.sub(mid); cam.position.set(0, size.y * .04, size.y * 2.3); cam.lookAt(0, size.y * .02, 0); cam.near = size.y * .02; cam.far = size.y * 30;
-    root.traverse(o => { if (!o.isMesh) return; const nv = o.geometry.attributes.position.count, m = o.material = o.material.clone(); if (m.map && nv >= 1000) { m.color.set(0xa9714c); m.roughness = .48; m.envMapIntensity = .7; } m.metalness = 0; m.needsUpdate = true; }); }
+  else { root.position.sub(mid); cam.position.set(0, size.y * .04, size.y * 1.95); cam.lookAt(0, size.y * .02, 0); cam.near = size.y * .02; cam.far = size.y * 30;
+    const meshes = []; root.traverse(o => { if (o.isMesh) meshes.push(o); });
+    for (const o of meshes) { const nv = o.geometry.attributes.position.count;
+      if (nv < 560) { const m = o.material = new THREE.MeshStandardMaterial({color:0x02060a, emissive:0x5ee7ff, emissiveIntensity:2.2, roughness:.2}); eyes.push(m); continue; }                 // eyes: pure light
+      if (nv < 1000) { o.material = new THREE.MeshStandardMaterial({color:0x0a1a26, emissive:0x5ee7ff, emissiveIntensity:.25, roughness:.4}); continue; }                                          // teeth
+      const m = o.material = new THREE.MeshStandardMaterial({color:0x040a12, roughness:.28, metalness:.85, envMapIntensity:.55});                                                                   // skin: dark glass with a glowing edge
+      m.onBeforeCompile = sh => { sh.uniforms.uGlow = glow; sh.fragmentShader = "uniform vec3 uGlow;\n" + sh.fragmentShader.replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n float fr = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 2.0); totalEmissiveRadiance += uGlow * (fr * 1.9 + .035);"); };
+      const w = new THREE.Mesh(o.geometry, new THREE.MeshBasicMaterial({color:0x5ee7ff, wireframe:true, transparent:true, opacity:.07, blending:THREE.AdditiveBlending, depthWrite:false}));          // faint mesh lines
+      w.morphTargetInfluences = o.morphTargetInfluences; w.morphTargetDictionary = o.morphTargetDictionary; wires.push(w.material); o.add(w); }
+    key.intensity = .5; fill.intensity = .2; scene.environmentIntensity = .5; }
   cam.updateProjectionMatrix();
   const M = {}, NAMES = {jaw:/^jawOpen$/i, funnel:/^mouthFunnel$/i, pucker:/^mouthPucker$/i, blink:/^eyeBlink(_?)(Left|Right|L|R)$/i, smile:/^mouthSmile/i, brow:/^browInnerUp/i, browOut:/^browOuterUp/i, squint:/^eyeSquint/i, wide:/^eyeWide/i};
   for (const n in NAMES) M[n] = []; root.traverse(o => { if (!o.morphTargetDictionary) return; for (const k in o.morphTargetDictionary) for (const n in NAMES) if (NAMES[n].test(k)) M[n].push([o.morphTargetInfluences, o.morphTargetDictionary[k]]); });
   const cur = {}, put = (name, v) => { for (const [inf, i] of M[name]) inf[i] = v; }, set = (name, v, k = .25) => { cur[name] = (cur[name] || 0) + (v - (cur[name] || 0)) * k; put(name, cur[name]); };
   let lastW = 0, lastH = 0, nextBlink = 2, blinkT = -1, syl = 0, sylT = 0, ry = 0, rx = 0;
-  window.faceOn = true; window.faceBody = body; cvs.classList.add("on");
+  window.faceOn = true; window.faceBody = body; window.faceRoot = root; cvs.classList.add("on");
   const clock = new THREE.Clock(), tint = new THREE.Color();
   renderer.setAnimationLoop(() => {
     const t = clock.getElapsedTime(), w = cvs.clientWidth, h = cvs.clientHeight;
@@ -424,11 +431,11 @@ function setup(gltf, body) {
     put("blink", Math.max(bl, st === "sleeping" ? (body ? .3 : .55) + .05 * Math.sin(t * .8) : 0));
     ry += ((Math.sin(t * .45) * .13 + (st === "thinking" ? -.2 : 0)) - ry) * .04; rx += ((Math.sin(t * .6) * .035 - (st === "thinking" ? .1 : 0) + (st === "sleeping" ? .1 : 0) + (talking ? Math.sin(t * 2.3) * .025 : 0)) - rx) * .05;
     if (bone) { bone.rotation.set(base.x + rx, base.y + ry, base.z + Math.sin(t * .35) * .02); } else { pivot.rotation.set(rx, ry, Math.sin(t * .35) * .02); }
-    const hue = {sleeping:.64, listening:.44, thinking:.12, speaking:.53}[st]; tint.setHSL(hue, .9, .6); rimA.color.lerp(tint, .05); rimA.intensity = (body ? 8 : 28) + (talking ? syl * 10 : 0); rimB.intensity = body ? 9 : 34;
+    const hue = {sleeping:.64, listening:.44, thinking:.12, speaking:.53}[st]; tint.setHSL(hue, .9, .6); rimA.color.lerp(tint, .05); glow.value.lerp(tint, .05); for (const m of eyes) { m.emissive.copy(glow.value); m.emissiveIntensity = st === "sleeping" ? .7 : 2 + (talking ? syl * 2 : 0); } for (const m of wires) { m.color.copy(glow.value); m.opacity = .05 + (talking ? syl * .12 : st === "thinking" ? .06 + .05 * Math.sin(t * 6) : 0); } rimA.intensity = (body ? 8 : 28) + (talking ? syl * 10 : 0); rimB.intensity = body ? 9 : 34;
     renderer.render(scene, cam);
   });
 }
-loader.load(AVATAR, g => setup(g, true), undefined, () => loader.load(MASK, g => setup(g, false), undefined, e => console.warn("3D head unavailable, using core", e)));
+loader.load(MASK, g => setup(g, false), undefined, e => console.warn("3D head unavailable, using core", e));
 </script>
 </body>
 </html>
