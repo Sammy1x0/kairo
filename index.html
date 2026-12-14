@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#05070b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Kairo">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<title>Kairo — market voice</title>
+<style>
+  :root {
+    --bg:#05070b; --ink:#eef3fa; --dim:#8894a6; --faint:#4b5565; --glass:rgba(255,255,255,.035); --edge:rgba(255,255,255,.08);
+    --up:#3ddc97; --dn:#ff5d73; --a:#5ee7ff; --b:#8a7bff; --gold:#ffcf6b;
+    --num:"SF Mono","Cascadia Mono","JetBrains Mono",ui-monospace,Consolas,monospace;
+    --sans:"Inter","Segoe UI Variable Display","SF Pro Display","Segoe UI",system-ui,sans-serif;
+  }
+  * { box-sizing:border-box; margin:0; } [hidden] { display:none !important; }
+  html, body { height:100%; }
+  body { background:var(--bg); color:var(--ink); font:14px/1.5 var(--sans); overflow:hidden; -webkit-font-smoothing:antialiased; }
+  body::before { content:""; position:fixed; inset:-20%; z-index:-2; pointer-events:none;
+    background:radial-gradient(42% 46% at 78% 18%, rgba(138,123,255,.20), transparent 70%), radial-gradient(38% 42% at 12% 88%, rgba(94,231,255,.13), transparent 70%), radial-gradient(60% 60% at 50% 50%, #0a0f18, #05070b);
+    animation:drift 26s ease-in-out infinite alternate; }
+  body::after { content:""; position:fixed; inset:0; z-index:-1; pointer-events:none; opacity:.5;
+    background-image:linear-gradient(rgba(255,255,255,.022) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.022) 1px, transparent 1px); background-size:44px 44px;
+    mask-image:radial-gradient(80% 70% at 50% 40%, #000, transparent); }
+  @keyframes drift { to { transform:translate3d(3%, -2%, 0) scale(1.06); } }
+
+  header { height:52px; display:flex; align-items:center; gap:18px; padding:0 20px; border-bottom:1px solid var(--edge); }
+  .brand { display:flex; align-items:center; gap:10px; font-weight:700; letter-spacing:.32em; font-size:13px; }
+  .brand i { width:10px; height:10px; border-radius:50%; background:linear-gradient(135deg,var(--a),var(--b)); box-shadow:0 0 14px var(--a); }
+  #live { font:11px var(--num); color:var(--dim); padding:4px 10px; border:1px solid var(--edge); border-radius:99px; display:flex; gap:7px; align-items:center; white-space:nowrap; }
+  #live b { width:6px; height:6px; border-radius:50%; background:var(--faint); } #live.ok b { background:var(--up); box-shadow:0 0 8px var(--up); animation:blink 2s infinite; }
+  @keyframes blink { 50% { opacity:.35; } }
+  #tape { flex:1; overflow:hidden; mask-image:linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent); }
+  #tape div { display:inline-flex; gap:34px; white-space:nowrap; font:12px var(--num); animation:tape 46s linear infinite; padding-left:34px; }
+  #tape:hover div { animation-play-state:paused; }
+  #tape span b { color:var(--dim); font-weight:500; margin-right:8px; letter-spacing:.06em; }
+  @keyframes tape { to { transform:translateX(-50%); } }
+  .up { color:var(--up); } .dn { color:var(--dn); }
+
+  main { height:calc(100% - 52px - 84px); display:grid; grid-template-columns:minmax(0,1fr) 380px; gap:16px; padding:16px 20px 8px; }
+  .glass { background:var(--glass); border:1px solid var(--edge); border-radius:20px; backdrop-filter:blur(14px); box-shadow:0 30px 80px -40px #000, inset 0 1px 0 rgba(255,255,255,.05); }
+
+  #stage { position:relative; display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+  #head { display:flex; align-items:flex-end; gap:18px; padding:18px 22px 6px; flex-wrap:wrap; }
+  #sname { font-size:12px; letter-spacing:.22em; color:var(--dim); text-transform:uppercase; }
+  #sprice { font:600 40px/1 var(--num); letter-spacing:-.02em; margin-top:6px; }
+  #schg { font:13px var(--num); margin-left:10px; }
+  #chip { margin-left:auto; align-self:center; font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--gold); padding:6px 12px; border-radius:99px; background:rgba(255,207,107,.08); border:1px solid rgba(255,207,107,.25); opacity:0; transform:translateY(6px); transition:.35s; }
+  #chip.show { opacity:1; transform:none; }
+  #tabs { display:flex; gap:4px; padding:4px; border-radius:12px; background:rgba(255,255,255,.04); border:1px solid var(--edge); align-self:center; }
+  #tabs button { all:unset; cursor:pointer; padding:6px 14px; border-radius:9px; font-size:12.5px; color:var(--dim); transition:.2s; }
+  #tabs button:hover { color:var(--ink); } #tabs button.on { color:#041018; background:linear-gradient(135deg,var(--a),var(--b)); font-weight:600; }
+  #cwrap { position:relative; flex:1; min-height:0; margin:4px 8px 8px; }
+  #chart { position:absolute; inset:0; width:100%; height:100%; cursor:crosshair; }
+  #tip { position:absolute; pointer-events:none; font:11.5px var(--num); padding:8px 10px; border-radius:10px; background:rgba(8,12,18,.92); border:1px solid var(--edge); opacity:0; transition:opacity .15s; white-space:nowrap; z-index:2; }
+  #tip b { color:var(--dim); font-weight:400; margin-right:4px; }
+  #hero { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; text-align:center; padding:20px; transition:opacity .5s; }
+  #hero h1 { font-size:clamp(28px, 4vw, 52px); line-height:1.05; letter-spacing:-.03em; font-weight:650; background:linear-gradient(120deg,#fff 20%,var(--a) 55%,var(--b)); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  #hero p { color:var(--dim); max-width:520px; font-size:15px; }
+  #hero.gone { opacity:0; pointer-events:none; }
+  .chips { display:flex; gap:8px; flex-wrap:wrap; justify-content:center; }
+  .chips button { all:unset; cursor:pointer; padding:8px 14px; border-radius:99px; border:1px solid var(--edge); background:rgba(255,255,255,.04); font-size:13px; color:var(--ink); transition:.2s; }
+  .chips button:hover { border-color:var(--a); box-shadow:0 0 0 4px rgba(94,231,255,.08); transform:translateY(-1px); }
+
+  aside { display:flex; flex-direction:column; gap:12px; min-height:0; }
+  #corebox { position:relative; padding:6px 16px 14px; text-align:center; }
+  #core { width:100%; height:300px; display:block; }
+  #face { position:absolute; left:0; top:0; width:100%; height:312px; pointer-events:none; opacity:0; transition:opacity 1.2s; }
+  #face.on { opacity:1; }
+  #state { position:absolute; top:14px; left:16px; font:10.5px var(--num); letter-spacing:.24em; text-transform:uppercase; color:var(--dim); display:flex; align-items:center; gap:7px; }
+  #state::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor; }
+  #caption { min-height:66px; font-size:15.5px; line-height:1.45; padding:0 6px; color:var(--ink); }
+  #caption span { opacity:0; animation:word .35s forwards; display:inline-block; margin-right:.28em; }
+  @keyframes word { from { opacity:0; transform:translateY(5px); filter:blur(3px); } to { opacity:1; transform:none; filter:none; } }
+  #panel { flex:1; min-height:0; overflow:auto; padding:16px; scrollbar-width:thin; scrollbar-color:#2a3340 transparent; }
+  #verdict { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:12px 14px; border-radius:14px; background:rgba(255,255,255,.04); border:1px solid var(--edge); }
+  #verdict b { font-size:17px; letter-spacing:.04em; } #verdict small { font:11px var(--num); color:var(--dim); text-align:right; }
+  #verdict.go { background:linear-gradient(135deg, rgba(61,220,151,.16), rgba(94,231,255,.08)); border-color:rgba(61,220,151,.45); } #verdict.go b { color:var(--up); }
+  #prog { height:4px; border-radius:9px; background:rgba(255,255,255,.07); margin:14px 2px 6px; overflow:hidden; } #prog i { display:block; height:100%; width:0; border-radius:9px; background:linear-gradient(90deg,var(--a),var(--b)); transition:width .9s cubic-bezier(.2,.8,.2,1); }
+  #count { font:11px var(--num); color:var(--dim); letter-spacing:.12em; text-transform:uppercase; margin:0 2px 8px; display:flex; justify-content:space-between; }
+  ol { list-style:none; padding:0; position:relative; } ol::before { content:""; position:absolute; left:10px; top:10px; bottom:10px; width:1px; background:var(--edge); }
+  li { position:relative; padding:7px 0 7px 32px; color:var(--faint); font-size:13.5px; opacity:0; animation:rise .45s forwards; }
+  @keyframes rise { from { opacity:0; transform:translateX(8px); } to { opacity:1; transform:none; } }
+  li::before { content:""; position:absolute; left:4px; top:11px; width:13px; height:13px; border-radius:50%; background:#0b1017; border:1.5px solid #2b3442; }
+  li.done { color:var(--ink); } li.done::before { background:var(--up); border-color:var(--up); box-shadow:0 0 12px rgba(61,220,151,.7); }
+  li.next { color:var(--gold); } li.next::before { border-color:var(--gold); animation:pulse 1.6s infinite; }
+  @keyframes pulse { 0% { box-shadow:0 0 0 0 rgba(255,207,107,.55); } 100% { box-shadow:0 0 0 10px rgba(255,207,107,0); } }
+  #bias { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin-top:14px; }
+  #bias button { all:unset; cursor:pointer; padding:9px 6px; border-radius:12px; border:1px solid var(--edge); background:rgba(255,255,255,.03); text-align:center; transition:.2s; }
+  #bias button:hover { border-color:var(--a); } #bias small { display:block; font:10px var(--num); letter-spacing:.14em; color:var(--dim); } #bias b { font-size:13px; }
+  #fine { margin-top:14px; font-size:11.5px; color:var(--faint); line-height:1.45; }
+  details { margin-top:12px; font-size:12.5px; color:var(--dim); } summary { cursor:pointer; color:var(--faint); letter-spacing:.12em; text-transform:uppercase; font-size:10.5px; } details p { margin-top:6px; } details p b { color:var(--ink); font-weight:500; }
+
+  footer { height:84px; display:flex; align-items:center; justify-content:center; gap:12px; padding:0 20px 14px; }
+  #dock { display:flex; align-items:center; gap:10px; padding:8px 10px 8px 8px; border-radius:99px; width:min(820px, 100%); }
+  #mic { all:unset; cursor:pointer; width:52px; height:52px; flex:none; border-radius:50%; display:grid; place-items:center; background:linear-gradient(135deg,var(--a),var(--b)); color:#041018; position:relative; transition:transform .15s; }
+  #mic:active { transform:scale(.94); } #mic svg { width:22px; height:22px; }
+  #mic.on::before, #mic.on::after { content:""; position:absolute; inset:0; border-radius:50%; border:2px solid var(--a); animation:ripple 1.8s infinite; } #mic.on::after { animation-delay:.9s; }
+  @keyframes ripple { to { transform:scale(1.9); opacity:0; } }
+  #txt { all:unset; flex:1; min-width:0; font-size:15px; padding:0 6px; color:var(--ink); } #txt::placeholder { color:var(--faint); }
+  .ghost { all:unset; cursor:pointer; padding:9px 14px; border-radius:99px; font-size:12.5px; color:var(--dim); border:1px solid var(--edge); white-space:nowrap; transition:.2s; }
+  .ghost:hover { color:var(--ink); border-color:var(--a); }
+  #sym { all:unset; cursor:pointer; padding:9px 12px; border-radius:99px; border:1px solid var(--edge); font:12.5px var(--num); color:var(--ink); } #sym option { background:#0b1017; }
+  #desk { margin-top:14px; display:grid; gap:6px; } #desk div { padding:9px 11px; border-radius:12px; border:1px solid var(--edge); background:rgba(255,255,255,.025); display:grid; grid-template-columns:auto 1fr; gap:2px 10px; align-items:baseline; }
+  #desk small { font:10px var(--num); letter-spacing:.14em; text-transform:uppercase; color:var(--dim); } #desk b { font-size:13px; font-weight:550; text-align:right; } #desk em { grid-column:1 / -1; font-style:normal; font-size:11px; color:var(--faint); }
+  #deskh { margin:16px 2px 0; font:11px var(--num); color:var(--dim); letter-spacing:.12em; text-transform:uppercase; } #src { margin-top:8px; font-size:11.5px; color:var(--faint); }
+  dialog { border:1px solid var(--edge); border-radius:20px; background:#0b1017; color:var(--ink); padding:22px; width:min(440px, 92vw); } dialog::backdrop { background:rgba(0,0,0,.6); backdrop-filter:blur(6px); }
+  dialog h3 { font-size:17px; margin-bottom:8px; } dialog p { color:var(--dim); font-size:13.5px; margin-bottom:10px; } dialog input { width:100%; padding:12px 14px; border-radius:12px; border:1px solid var(--edge); background:#05070b; color:var(--ink); font:14px var(--num); margin-bottom:12px; }
+  dialog .row { display:flex; gap:8px; justify-content:flex-end; } dialog .go { all:unset; cursor:pointer; padding:10px 18px; border-radius:99px; background:linear-gradient(135deg,var(--a),var(--b)); color:#041018; font-weight:600; font-size:13.5px; }
+  @media (max-width:1040px) { body { overflow:auto; } html, body { height:auto; min-height:100%; } main { display:flex; flex-direction:column; height:auto; gap:12px; padding:12px 12px 4px; } aside { display:contents; }
+    #corebox { order:1; padding-bottom:10px; } #stage { order:2; } #panel { order:3; overflow:visible; } #core { height:190px; } #face { height:200px; } #caption { min-height:46px; font-size:15px; }
+    #cwrap { height:min(56vh, 400px); flex:none; margin:2px 2px 6px; } #head { padding:14px 14px 4px; gap:10px; } #sprice { font-size:30px; } #chip { margin-left:0; order:3; font-size:11px; padding:5px 10px; } #tabs { margin-left:auto; } #tabs button { padding:6px 10px; }
+    #hero h1 { font-size:30px; } #hero p { font-size:14px; } header { padding:0 12px; gap:10px; } #live span { display:none; } #live { padding:6px; }
+    footer { position:sticky; bottom:0; height:auto; padding:8px 10px calc(10px + env(safe-area-inset-bottom)); background:linear-gradient(transparent, #05070b 40%); } #dock { gap:6px; padding:6px; } #mic { width:46px; height:46px; } .ghost { padding:8px 10px; font-size:12px; } #stop { display:none; } #txt { font-size:16px; } }
+  @media (prefers-reduced-motion:reduce) { * { animation-duration:.01s !important; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><i></i>KAIRO</div>
+  <div id="live"><b></b><span>connecting</span></div>
+  <div id="tape"><div></div></div>
+</header>
+<main>
+  <section id="stage" class="glass">
+    <div id="head">
+      <div><div id="sname">Market</div><div><span id="sprice">—</span><span id="schg"></span></div></div>
+      <div id="chip"></div>
+      <div id="tabs"><button data-tf="D1">Daily</button><button data-tf="H4">4H</button><button data-tf="H1">1H</button><button data-tf="M15">15m</button></div>
+    </div>
+    <div id="cwrap"><canvas id="chart"></canvas><div id="tip"></div>
+      <div id="hero"><h1>Ask me about a market.</h1><p>I read the daily, four hour, one hour and fifteen minute charts from your MetaTrader, draw what I see, and tell you plainly whether there is anything to do.</p>
+        <div class="chips"><button data-say="analyse gold">Analyse gold</button><button data-say="analyse euro">Euro dollar</button><button data-say="analyse bitcoin">Bitcoin</button><button data-say="analyse pound">Pound dollar</button></div></div>
+    </div>
+  </section>
+  <aside>
+    <div id="corebox" class="glass"><div id="state">sleeping</div><canvas id="core"></canvas><canvas id="face"></canvas><div id="caption"></div></div>
+    <div id="panel" class="glass">
+      <div id="verdict"><b>Standing by</b><small>no market loaded</small></div>
+      <div id="prog"><i></i></div><div id="count"><span>Checklist</span><span id="cnum">0 / 7</span></div>
+      <ol id="steps"></ol>
+      <div id="bias"></div>
+      <div id="deskh" hidden>Other reads · tested record</div><div id="desk"></div>
+      <div id="fine">Chart analysis from a checklist that was backtested on gold, EURUSD and GBPUSD and showed no edge. Not a signal. Kairo reads prices only and never places trades.</div><div id="src"></div>
+      <details><summary>Transcript</summary><div id="log"></div></details>
+    </div>
+  </aside>
+</main>
+<footer>
+  <div id="dock" class="glass">
+    <button id="mic" title="Talk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+    <input id="txt" placeholder="Say or type: analyse gold" autocomplete="off">
+    <select id="sym" title="Market"></select>
+    <button class="ghost" id="feed" hidden>Feed</button>
+    <button class="ghost" id="mute">Voice on</button>
+    <button class="ghost" id="stop">Stop</button>
+  </div>
+</footer>
+<dialog id="feedbox"><h3>Price feed key</h3><p>Gold and bitcoin need no key. For forex pairs, Kairo uses the free Twelve Data feed: create a free account at twelvedata.com, copy your API key and paste it here. It is stored only in this browser on this device.</p>
+  <input id="feedkey" type="password" placeholder="Paste your key" autocomplete="off" autocapitalize="off" spellcheck="false"><div class="row"><button class="ghost" id="feedclear">Remove</button><button class="go" id="feedsave">Save</button></div></dialog>
+<script src="kairo-core.js"></script><script src="kairo-knowledge.js"></script><script src="kairo-data.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const SYMS = {XAUUSD:"gold", BTCUSD:"bitcoin", EURUSD:"euro dollar", GBPUSD:"pound dollar", USDJPY:"dollar yen", AUDUSD:"aussie dollar", NZDUSD:"kiwi dollar", USDCAD:"dollar cad", USDCHF:"dollar swiss"};
+const WORDS = {XAUUSD:["gold","xau"], BTCUSD:["bitcoin","btc"], EURUSD:["euro","eurusd"], GBPUSD:["pound","cable","gbp"], USDJPY:["yen","jpy"], AUDUSD:["aussie","aud"], NZDUSD:["kiwi","nzd"], USDCAD:["cad","canadian","loonie"], USDCHF:["swiss","franc","chf"]};
+const TFS = {D1:"Daily", H4:"4 hour", H1:"1 hour", M15:"15 minute"};
+let data = null, tf = "H1", state = "sleeping", voiceOn = true, runId = 0, listening = false, rec = null, energy = 0, tick = {};
+for (const s in SYMS) { const o = document.createElement("option"); o.value = s; o.textContent = s; $("sym").appendChild(o); }
+const fmt = (x, dg) => Number(x).toLocaleString("en-US", {minimumFractionDigits:dg, maximumFractionDigits:dg, useGrouping:dg <= 2});
+const HUE = {sleeping:[232,.5], listening:[158,1], thinking:[42,1], speaking:[196,1]};
+function setState(s) { state = s; const e = $("state"); e.textContent = s; e.style.color = `hsl(${HUE[s][0]} 85% 70%)`; }
+
+/* ---------- price tape ---------- */
+async function tape() {
+  try { const t = await KData.tape(); if (!t.length) throw 0; const el = $("tape").firstElementChild; el.textContent = "";
+    for (let pass = 0; pass < 2; pass++) for (const r of t) { tick[r.symbol] = r; const sp = document.createElement("span"), b = document.createElement("b"), c = document.createElement("span");
+      b.textContent = r.symbol; c.className = r.chg >= 0 ? "up" : "dn"; c.textContent = "  " + (r.chg >= 0 ? "▲ " : "▼ ") + Math.abs(r.chg).toFixed(2) + "%"; sp.append(b, fmt(r.price, r.digits), c); el.appendChild(sp); }
+    $("live").className = "ok"; $("live").lastElementChild.textContent = KData.LOCAL ? "MT5 live" : "Feed live"; if (data) headline();
+  } catch (e) { $("live").className = ""; $("live").lastElementChild.textContent = KData.LOCAL ? "MT5 offline" : "Feed"; } }
+tape(); setInterval(tape, 30000);
+
+/* ---------- the core: a living particle sphere ---------- */
+const core = $("core"), kc = core.getContext("2d"), PTS = [];
+for (let i = 0, n = 1100; i < n; i++) { const y = 1 - 2 * (i + .5) / n, r = Math.sqrt(1 - y * y), th = i * 2.399963; PTS.push([Math.cos(th) * r, y, Math.sin(th) * r, Math.random()]); }
+let hueNow = 232, ampNow = .05, spdNow = .4, spin = 0, lastTs = 0;
+function drawCore(ts) {
+  const dt = Math.min(.05, (ts - lastTs) / 1000 || 0); lastTs = ts; const t = ts / 1000;
+  const r = core.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1);
+  if (core.width !== Math.round(r.width * dpr)) { core.width = Math.round(r.width * dpr); core.height = Math.round(r.height * dpr); }
+  const W = core.width, H = core.height, cx = W / 2, cy = H / 2, R = Math.min(W, H) * .33;
+  const tgt = {sleeping:[.035,.25], listening:[.09,.7], thinking:[.13,2.2], speaking:[.10,1.1]}[state];
+  hueNow += (HUE[state][0] - hueNow) * .05; ampNow += (tgt[0] - ampNow) * .06; spdNow += (tgt[1] - spdNow) * .05; energy *= .92; spin += dt * spdNow * .6;
+  const talk = state === "speaking" ? (.5 + .5 * Math.sin(t * 11)) * .5 + energy : energy * .4, sat = HUE[state][1];
+  kc.clearRect(0, 0, W, H); kc.globalCompositeOperation = "lighter";
+  const g = kc.createRadialGradient(cx, cy, 0, cx, cy, R * 1.9); g.addColorStop(0, `hsla(${hueNow},90%,62%,${.20 + talk * .18})`); g.addColorStop(.45, `hsla(${hueNow + 40},90%,55%,.06)`); g.addColorStop(1, "transparent");
+  kc.fillStyle = g; kc.fillRect(0, 0, W, H);
+  const cs = Math.cos(spin), sn = Math.sin(spin), ct = Math.cos(.38), st = Math.sin(.38);
+  if (!window.faceOn) for (const p of PTS) {
+    const wob = Math.sin(p[0] * 3.1 + t * spdNow * 1.7) + Math.sin(p[1] * 4.3 + t * spdNow * 1.1) + Math.sin(p[2] * 2.7 - t * spdNow * 1.4);
+    const d = 1 + ampNow * wob + talk * .16 * Math.sin(p[1] * 9 + t * 13 + p[3] * 6) + (state === "thinking" ? .06 * Math.sin(t * 5 + p[3] * 40) : 0);
+    let x = p[0] * d, y = p[1] * d, z = p[2] * d; const x1 = x * cs + z * sn, z1 = -x * sn + z * cs; x = x1; z = z1; const y1 = y * ct - z * st, z2 = y * st + z * ct; y = y1; z = z2;
+    const k = 2.6 / (2.6 - z), px = cx + x * R * k, py = cy + y * R * k, a = Math.max(0, (z + 1.25) / 2.25), s = (.6 + a * 1.9 + talk * .9) * dpr * .62;
+    kc.fillStyle = `hsla(${hueNow + z * 34 + p[3] * 14},${88 * sat}%,${52 + a * 26}%,${.16 + a * .78})`; kc.fillRect(px - s / 2, py - s / 2, s, s);
+  }
+  kc.strokeStyle = `hsla(${hueNow + 30},90%,70%,${.10 + talk * .22})`; kc.lineWidth = dpr;
+  for (let i = 0; i < 2; i++) { kc.beginPath(); kc.ellipse(cx, cy, R * (1.42 + i * .2 + talk * .08), R * (.36 + i * .1), spin * (i ? -.4 : .5) + i, 0, 7); kc.stroke(); }
+  kc.globalCompositeOperation = "source-over"; requestAnimationFrame(drawCore);
+}
+requestAnimationFrame(drawCore);
+
+/* ---------- chart ---------- */
+const cv = $("chart"), c = cv.getContext("2d"); let prog = 1, anim = 0, hover = null, geo = null;
+function kick() { prog = 0; cancelAnimationFrame(anim); const t0 = performance.now(); const step = now => { prog = Math.min(1, (now - t0) / 900); draw(); if (prog < 1) anim = requestAnimationFrame(step); }; anim = requestAnimationFrame(step); }
+const ease = p => 1 - Math.pow(1 - p, 3);
+function pill(text, x, y, col, align) { c.font = "600 11px " + getComputedStyle(document.body).fontFamily; const w = c.measureText(text).width + 14, x0 = align === "right" ? x - w : x;
+  c.fillStyle = "rgba(6,9,14,.86)"; c.strokeStyle = col; c.lineWidth = 1; c.beginPath(); c.roundRect(x0, y - 10, w, 20, 10); c.fill(); c.stroke(); c.fillStyle = col; c.fillText(text, x0 + 7, y + 4); return w; }
+function draw() {
+  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1; if (cv.width !== Math.round(r.width * dpr) || cv.height !== Math.round(r.height * dpr)) { cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); }
+  c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, r.width, r.height); if (!data) return;
+  const k = data.candles[tf], an = data.annotations[tf], dg = data.digits, padR = 84, padB = 26, padT = 16, W = r.width - padR, H = r.height - padB - padT, e = ease(prog);
+  let lo = Math.min(...k.map(b => b[3])), hi = Math.max(...k.map(b => b[2])); const span0 = hi - lo;
+  const show = v => { if (v > hi && v < hi + span0 * .7) hi = v; if (v < lo && v > lo - span0 * .7) lo = v; };
+  an.zones.forEach(z => { show(z.lo); show(z.hi); }); an.lines.forEach(l => show(l.price)); const pad = (hi - lo) * .06; lo -= pad; hi += pad;
+  const y = p => padT + (hi - p) / (hi - lo) * H, step = W / k.length, x = i => i * step + step / 2, idx = t => { if (t == null) return 0; const i = k.findIndex(b => b[0] >= t); return i < 0 ? k.length - 1 : i; };
+  geo = {k, x, y, step, W, H, padT, lo, hi, dg};
+  c.font = "11px " + getComputedStyle(document.documentElement).getPropertyValue("--num"); c.lineWidth = 1;
+  for (let g = 0; g <= 5; g++) { const p = lo + (hi - lo) * g / 5, yy = y(p); c.strokeStyle = "rgba(255,255,255,.045)"; c.beginPath(); c.moveTo(0, yy); c.lineTo(W, yy); c.stroke(); c.fillStyle = "#5d6878"; c.fillText(fmt(p, dg), W + 10, yy + 4); }
+  const nt = Math.max(2, Math.min(6, Math.floor(W / 150))); for (let g = 1; g < nt; g++) { const i = Math.floor(k.length * g / nt), d = new Date(k[i][0] * 1000); c.fillStyle = "#5d6878"; c.fillText(tf === "D1" ? d.toISOString().slice(5, 10) : d.toISOString().slice(5, 16).replace("T", " "), x(i) - 30, r.height - 8); }
+  const za = Math.max(0, Math.min(1, (prog - .45) / .4));
+  for (const z of an.zones) { const xs = Math.max(0, x(idx(z.time)) - step / 2), col = z.kind === "demand" ? "61,220,151" : "255,93,115", xe = xs + (W - xs) * ease(za), top = y(z.hi), hgt = Math.max(3, y(z.lo) - top);
+    const g = c.createLinearGradient(xs, 0, W, 0); g.addColorStop(0, `rgba(${col},.30)`); g.addColorStop(1, `rgba(${col},.07)`); c.fillStyle = g; c.fillRect(xs, top, xe - xs, hgt);
+    c.strokeStyle = `rgba(${col},.75)`; c.beginPath(); c.moveTo(xs, top); c.lineTo(xe, top); c.moveTo(xs, top + hgt); c.lineTo(xe, top + hgt); c.stroke();
+    if (za > .6) { c.globalAlpha = (za - .6) / .4; const zl = z.label.toUpperCase() + "  " + fmt(z.lo, dg) + " – " + fmt(z.hi, dg); pill(zl, Math.max(4, Math.min(xs + 8, W - zl.length * 7.2 - 20)), top - 14 < padT + 10 ? top + hgt + 14 : top - 14, `rgb(${col})`); c.globalAlpha = 1; } }
+  const nshow = Math.ceil(k.length * e), bw = Math.max(1, step * .62);
+  for (let i = 0; i < nshow; i++) { const [, o, h, l, cl] = k[i], up = cl >= o, col = up ? "#3ddc97" : "#ff5d73"; c.strokeStyle = c.fillStyle = col; c.globalAlpha = i > nshow - 8 && prog < 1 ? .5 : 1;
+    c.beginPath(); c.moveTo(x(i), y(h)); c.lineTo(x(i), y(l)); c.stroke(); c.fillRect(x(i) - bw / 2, y(Math.max(o, cl)), bw, Math.max(1, Math.abs(y(o) - y(cl)))); }
+  c.globalAlpha = 1;
+  if (za > 0) { c.setLineDash([6, 5]); let n = 0;
+    for (const l of an.lines) { const xs = l.time ? x(idx(l.time)) : 0, xe = xs + (W - xs) * ease(za); c.strokeStyle = "rgba(255,207,107,.8)"; c.beginPath(); c.moveTo(xs, y(l.price)); c.lineTo(xe, y(l.price)); c.stroke();
+      if (za > .7) { c.setLineDash([]); pill(l.label.toUpperCase() + "  " + fmt(l.price, dg), W - 8, y(l.price) + (n++ % 2 ? 15 : -15), "#ffcf6b", "right"); c.setLineDash([6, 5]); } }
+    c.setLineDash([]); }
+  if (prog >= 1) { const py = y(data.price), last = x(k.length - 1); c.strokeStyle = "rgba(94,231,255,.55)"; c.setLineDash([2, 4]); c.beginPath(); c.moveTo(0, py); c.lineTo(W, py); c.stroke(); c.setLineDash([]);
+    const g = c.createRadialGradient(last, py, 0, last, py, 16); g.addColorStop(0, "rgba(94,231,255,.9)"); g.addColorStop(1, "rgba(94,231,255,0)"); c.fillStyle = g; c.beginPath(); c.arc(last, py, 16, 0, 7); c.fill();
+    c.fillStyle = "#5ee7ff"; c.beginPath(); c.roundRect(W + 4, py - 11, padR - 8, 22, 7); c.fill(); c.fillStyle = "#041018"; c.font = "600 11.5px " + getComputedStyle(document.documentElement).getPropertyValue("--num"); c.fillText(fmt(data.price, dg), W + 10, py + 4);
+    if (tf === "M15") for (const [name, m] of Object.entries(data.marks || {})) { const i = k.findIndex(b => b[0] === m.time); if (i < 0) continue; c.fillStyle = "#fff"; c.beginPath(); c.arc(x(i), y(m.price), 4.5, 0, 7); c.fill(); c.strokeStyle = "rgba(255,255,255,.35)"; c.beginPath(); c.arc(x(i), y(m.price), 9, 0, 7); c.stroke(); } }
+  if (hover && prog >= 1) { const i = Math.max(0, Math.min(k.length - 1, Math.floor(hover.x / step))); c.strokeStyle = "rgba(255,255,255,.22)"; c.setLineDash([3, 4]); c.beginPath(); c.moveTo(x(i), padT); c.lineTo(x(i), padT + H); c.moveTo(0, hover.y); c.lineTo(W, hover.y); c.stroke(); c.setLineDash([]);
+    const p = hi - (hover.y - padT) / H * (hi - lo); c.fillStyle = "#1a2230"; c.beginPath(); c.roundRect(W + 4, hover.y - 10, padR - 8, 20, 6); c.fill(); c.fillStyle = "#dbe4ee"; c.font = "11px " + getComputedStyle(document.documentElement).getPropertyValue("--num"); c.fillText(fmt(p, dg), W + 10, hover.y + 4);
+    const b = k[i], tip = $("tip"), d = new Date(b[0] * 1000).toISOString().slice(0, 16).replace("T", " "); tip.textContent = "";
+    [["", d + " UTC"], ["O", fmt(b[1], dg)], ["H", fmt(b[2], dg)], ["L", fmt(b[3], dg)], ["C", fmt(b[4], dg)]].forEach(([l, v], j) => { if (l) { const e2 = document.createElement("b"); e2.textContent = (j > 1 ? "  " : "") + l; tip.appendChild(e2); } tip.append(v, j === 0 ? document.createElement("br") : ""); });
+    tip.style.opacity = 1; tip.style.left = Math.min(W - 230, Math.max(6, x(i) + 14)) + "px"; tip.style.top = Math.max(6, hover.y - 58) + "px"; } else $("tip").style.opacity = 0;
+}
+cv.onmousemove = e => { const r = cv.getBoundingClientRect(); hover = geo && e.clientX - r.left < geo.W ? {x:e.clientX - r.left, y:e.clientY - r.top} : null; if (prog >= 1) draw(); };
+cv.onmouseleave = () => { hover = null; draw(); };
+function setTf(t, chip) { const changed = tf !== t; tf = t; document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tf === t));
+  const ch = $("chip"); ch.textContent = chip || ""; ch.classList.toggle("show", !!chip); if (data && (changed || chip)) kick(); else draw(); }
+document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => setTf(b.dataset.tf));
+new ResizeObserver(() => draw()).observe($("cwrap"));
+
+/* ---------- voice out ---------- */
+let voice = null;
+function pickVoice() { const v = speechSynthesis.getVoices().filter(x => /^en/i.test(x.lang)); if (!v.length) return;
+  const pref = [/natural/i, /online/i, /google uk english female/i, /aria|jenny|sonia|libby|samantha/i, /google us english/i]; for (const p of pref) { const hit = v.find(x => p.test(x.name)); if (hit) { voice = hit; return; } } voice = v[0]; }
+if ("speechSynthesis" in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+function caption(text) { const el = $("caption"); el.textContent = ""; text.split(" ").forEach((w, i) => { const s = document.createElement("span"); s.textContent = w; s.style.animationDelay = (i * 55) + "ms"; el.appendChild(s); }); }
+function speak(text) { caption(text); return new Promise(res => {
+  if (!voiceOn || !("speechSynthesis" in window)) { const iv = setInterval(() => energy = .5 + Math.random() * .5, 140); return setTimeout(() => { clearInterval(iv); res(); }, Math.min(5200, 1100 + text.length * 42)); }
+  const u = new SpeechSynthesisUtterance(text.replace(/(\d),(\d)/g, "$1$2")); if (voice) u.voice = voice; u.rate = 1.03; u.pitch = 1; u.onboundary = () => energy = 1; u.onend = u.onerror = () => res(); speechSynthesis.speak(u); }); }
+function hush() { runId++; if ("speechSynthesis" in window) speechSynthesis.cancel(); setState(listening ? "listening" : "sleeping"); }
+function log(who, text) { const p = document.createElement("p"), b = document.createElement("b"); b.textContent = who + "  "; p.append(b, text); $("log").appendChild(p); }
+async function sayAll(lines, pick) { const id = ++runId; setState("speaking"); for (const s of lines) { if (id !== runId) return; if (pick) pick(s); log("Kairo", s); await speak(s); } if (id === runId) setState(listening ? "listening" : "sleeping"); }
+function tfFor(s) { const t = s.toLowerCase();
+  if (t.includes("steps") || t.includes("setup") || t.includes("no trade")) return ["M15", "What I wait for"]; if (t.includes("fifteen minute")) return ["M15", "15 minute"];
+  if (t.includes("working area") || t.includes("one hour zone")) return ["H1", "Working area"]; if (t.includes("four hour")) return ["H4", "4 hour bias"]; if (t.includes("daily")) return ["D1", "Daily bias"]; return null; }
+
+/* ---------- render + commands ---------- */
+function headline() { const d = data, t = tick[d.symbol]; $("sname").textContent = d.symbol + " · " + d.name; $("sprice").textContent = fmt(d.price, d.digits);
+  const e = $("schg"); if (t) { e.className = t.chg >= 0 ? "up" : "dn"; e.textContent = (t.chg >= 0 ? "▲ " : "▼ ") + Math.abs(t.chg).toFixed(2) + "% today"; } else e.textContent = ""; }
+function render() { const d = data; $("hero").classList.add("gone"); headline();
+  const v = $("verdict"); v.className = d.setup ? "go" : ""; v.firstElementChild.textContent = d.setup ? d.verdict.replace(" (untested checklist)", "") : (d.stale ? "No trade — move already ran" : "No trade");
+  v.lastElementChild.textContent = d.setup ? "entry " + fmt(d.setup.entry, d.digits) + " · stop " + fmt(d.setup.stop, d.digits) + " · target " + fmt(d.setup.target, d.digits) : "read " + d.as_of_utc.slice(11, 16) + " UTC · bar " + d.data_age_min + "m old";
+  const ol = $("steps"); ol.textContent = ""; const done = d.steps.filter(s => s.done).length, nxt = d.steps.findIndex(s => !s.done);
+  d.steps.forEach((s, i) => { const li = document.createElement("li"); li.className = s.done ? "done" : (i === nxt ? "next" : ""); li.style.animationDelay = (i * 70) + "ms"; li.textContent = s.name.charAt(0).toUpperCase() + s.name.slice(1); ol.appendChild(li); });
+  $("cnum").textContent = done + " / " + (d.steps.length || 7); requestAnimationFrame(() => $("prog").firstElementChild.style.width = (d.steps.length ? done / d.steps.length * 100 : 0) + "%");
+  const bx = $("bias"); bx.textContent = ""; [["D1", "DAILY"], ["H4", "4H"], ["H1", "1H"], ["M15", "15M"]].forEach(([k2, lab]) => { const bias = k2 === "M15" ? (d.m15.cross === "bullish" ? "bull" : "bear") : d.structure[k2].bias;
+    const b = document.createElement("button"), s = document.createElement("small"), t = document.createElement("b"); s.textContent = lab; t.textContent = bias === "bull" ? "▲ Bull" : bias === "bear" ? "▼ Bear" : "— Flat"; t.className = bias === "bull" ? "up" : bias === "bear" ? "dn" : ""; b.append(s, t); b.onclick = () => setTf(k2); bx.appendChild(b); });
+  const dk = $("desk"); dk.textContent = ""; $("deskh").hidden = !(d.desk || []).length; (d.desk || []).forEach(x => { const r = document.createElement("div"), a = document.createElement("small"), b = document.createElement("b"), e = document.createElement("em"); a.textContent = x.k; b.textContent = x.v; b.className = x.tone || ""; e.textContent = x.ev; r.append(a, b, e); dk.appendChild(r); });
+  $("src").textContent = "Prices: " + d.source + "."; }
+async function analyse(sym) { hush(); const id = runId; $("sym").value = sym; setState("thinking"); log("You", "analyse " + SYMS[sym]); await speak("Give me a second. Let me look at " + SYMS[sym] + " properly."); if (id !== runId) return; setState("thinking");
+  try { const r = await KData.read(sym); if (id !== runId) return; data = r; render(); tape(); setTf("D1", "Daily bias"); kick();
+    await sayAll(r.speech, s => { const p = tfFor(s); if (p) setTf(p[0], p[1]); });
+  } catch (e) { setState("sleeping"); const m = KData.LOCAL ? "I could not read the market. Check that MetaTrader 5 is open." : "I could not read " + SYMS[sym] + ": " + e.message + "."; log("Kairo", m + " (" + e.message + ")"); await sayAll([m]); if (e.needKey) openFeed(); } }
+function handle(raw) { const t = raw.toLowerCase().trim(); if (!t) return;
+  if (/\b(stop|quiet|enough)\b/.test(t)) return hush();
+  const q = /^(what|whats|why|how|did|does|do|is|are|which|explain|tell|should|can|define|list)\b|\?\s*$/.test(t), ans = q ? KB.answer(raw, data) : null; if (ans) { log("You", raw); return sayAll(ans); }
+  const sym = Object.keys(WORDS).find(s => WORDS[s].some(w => t.includes(w))); if (sym) return analyse(sym);
+  const tfw = [["D1", /daily|day chart/], ["H4", /four hour|4 hour|4h/], ["H1", /one hour|1 hour|hourly|1h/], ["M15", /fifteen|15/]].find(p => p[1].test(t));
+  if (tfw && data) { setTf(tfw[0], TFS[tfw[0]]); return sayAll([(data.annotations[tfw[0]].notes[0] || "Here is the " + TFS[tfw[0]] + " chart") + "."]); }
+  if (/wait|next|missing|need/.test(t) && data) { const n = data.steps.find(s => !s.done); return sayAll([n ? "I am waiting for this: " + n.name + "." : "Every step is done. " + data.speech[data.speech.length - 1]], () => setTf("M15", "What I wait for")); }
+  if (/analy[sz]e|look at|check|again|update|refresh/.test(t)) return analyse($("sym").value);
+  if (/how are you|hello|\bhi\b|\bhey\b|good (morning|afternoon|evening)/.test(t)) return sayAll(["I'm here and ready. Tell me which market to look at."]);
+  const any = KB.answer(raw, data); if (any) { log("You", raw); return sayAll(any); }
+  sayAll(["I can analyse a market, tell you what I am waiting for, or answer from what has been tested. Try: analyse gold, or, what works?"]); }
+function openFeed() { $("feedkey").value = KData.key(); $("feedbox").showModal(); }
+$("feed").hidden = KData.LOCAL; $("feed").onclick = openFeed;
+$("feedsave").onclick = () => { KData.setKey($("feedkey").value); $("feedbox").close(); caption("Key saved on this device."); };
+$("feedclear").onclick = () => { KData.setKey(""); $("feedkey").value = ""; $("feedbox").close(); };
+document.querySelectorAll("[data-say]").forEach(b => b.onclick = () => handle(b.dataset.say));
+$("sym").onchange = () => analyse($("sym").value);
+$("txt").onkeydown = e => { if (e.key === "Enter") { handle($("txt").value); $("txt").value = ""; } };
+$("stop").onclick = hush;
+$("mute").onclick = () => { voiceOn = !voiceOn; $("mute").textContent = voiceOn ? "Voice on" : "Voice off"; if (!voiceOn && "speechSynthesis" in window) speechSynthesis.cancel(); };
+
+/* ---------- voice in ---------- */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+$("mic").onclick = () => {
+  if (!SR) return caption("This browser has no speech recognition. Open me in Chrome or Edge, or type below.");
+  if (listening) { listening = false; rec && rec.stop(); $("mic").classList.remove("on"); if (state === "listening") setState("sleeping"); return; }
+  rec = new SR(); rec.lang = "en-US"; rec.interimResults = true; rec.continuous = true;
+  rec.onresult = e => { const r = e.results[e.results.length - 1]; energy = .8; if (state !== "speaking") { $("txt").value = r[0].transcript; if (r.isFinal) { handle(r[0].transcript); setTimeout(() => $("txt").value = "", 900); } } };
+  rec.onerror = e => { if (e.error !== "no-speech") caption("Microphone problem: " + e.error + "."); };
+  rec.onend = () => { if (listening) try { rec.start(); } catch (_) {} };
+  listening = true; rec.start(); $("mic").classList.add("on"); if (state === "sleeping") setState("listening"); };
+setState("sleeping"); setTf("H1");
+</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script type="module">
+/* 3D head: three.js sample face model with facial blend shapes. If it cannot load (offline), the particle core stays. */
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { KTX2Loader } from "three/addons/loaders/KTX2Loader.js";
+import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+const cvs = document.getElementById("face"), CDN = "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/basis/";
+const renderer = new THREE.WebGLRenderer({canvas:cvs, alpha:true, antialias:true}); renderer.setPixelRatio(Math.max(1, Math.min(2, devicePixelRatio))); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, 1, .1, 30);
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), .04).texture; scene.environmentIntensity = .8;
+const key = new THREE.DirectionalLight(0xfff1e0, 1.6); key.position.set(1.2, 1.4, 2.5); scene.add(key);
+const rimA = new THREE.PointLight(0x5ee7ff, 30, 10); rimA.position.set(-1.6, .6, -.6); scene.add(rimA);
+const rimB = new THREE.PointLight(0x8a7bff, 34, 10); rimB.position.set(1.6, .2, -.8); scene.add(rimB);
+const ktx2 = new KTX2Loader().setTranscoderPath(CDN).detectSupport(renderer);
+new GLTFLoader().setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder).load("https://cdn.jsdelivr.net/gh/mrdoob/three.js@r170/examples/models/gltf/facecap.glb", gltf => {
+  const root = gltf.scene; scene.add(root); root.updateMatrixWorld(true);
+  const box = new THREE.Box3(); root.traverse(o => { if (o.isMesh) box.union(new THREE.Box3().setFromBufferAttribute(o.geometry.attributes.position).applyMatrix4(o.matrixWorld)); }); const size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
+  const pivot = new THREE.Group(); scene.add(pivot); pivot.add(root); root.position.sub(mid);
+  cam.position.set(0, size.y * .04, size.y * 2.3); cam.lookAt(0, size.y * .02, 0); cam.near = size.y * .02; cam.far = size.y * 30; cam.updateProjectionMatrix(); window.faceDbg = {size:size.toArray(), mid:mid.toArray()};
+  const eyes = []; root.traverse(o => { if (!o.isMesh) return; const nv = o.geometry.attributes.position.count, m = o.material = o.material.clone(); m.map = null;
+    if (nv < 560) { m.color.set(0x05080d); m.emissive = new THREE.Color(0x5ee7ff); m.emissiveIntensity = 1.6; m.roughness = .15; m.metalness = .2; eyes.push(m); }
+    else if (nv < 1000) { m.color.set(0xdfe8f5); m.roughness = .3; m.metalness = 0; }
+    else { m.color.set(0x222b3b); m.metalness = .92; m.roughness = .30; m.envMapIntensity = 1.5; } m.needsUpdate = true; });
+  let head = null; root.traverse(o => { if (o.morphTargetDictionary && (!head || Object.keys(o.morphTargetDictionary).length > Object.keys(head.morphTargetDictionary).length)) head = o; });
+  const dict = head ? head.morphTargetDictionary : {}, inf = head ? head.morphTargetInfluences : [], cur = {};
+  const find = re => Object.keys(dict).filter(k => re.test(k)).map(k => dict[k]);
+  const M = {jaw:find(/jawOpen/i), funnel:find(/mouthFunnel/i), pucker:find(/mouthPucker/i), blink:find(/eyeBlink/i), smile:find(/mouthSmile/i), brow:find(/browInnerUp/i), browOut:find(/browOuterUp/i), squint:find(/eyeSquint/i), wide:find(/eyeWide/i), close:find(/mouthClose/i)};
+  const set = (name, v, k = .25) => { cur[name] = (cur[name] || 0) + (v - (cur[name] || 0)) * k; for (const i of M[name]) inf[i] = cur[name]; };
+  let lastW = 0, lastH = 0, nextBlink = 2, blinkT = -1, syl = 0, sylT = 0;
+  window.faceOn = true; cvs.classList.add("on");
+  const clock = new THREE.Clock(), tint = new THREE.Color();
+  renderer.setAnimationLoop(() => {
+    const t = clock.getElapsedTime(), w = cvs.clientWidth, h = cvs.clientHeight;
+    if (w !== lastW || h !== lastH) { lastW = w; lastH = h; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
+    const st = state, talking = st === "speaking";
+    if (talking && t > sylT) { syl = .18 + Math.random() * .5 + energy * .2; sylT = t + .09 + Math.random() * .1; if (Math.random() < .16) syl = .03; } if (!talking) syl = 0;
+    set("jaw", syl, .32); set("funnel", talking ? .12 + .25 * Math.max(0, Math.sin(t * 6.3)) : 0, .2); set("pucker", talking ? .18 * Math.max(0, Math.sin(t * 4.1 + 1)) : 0, .2);
+    set("smile", st === "listening" ? .38 : talking ? .12 : st === "sleeping" ? .08 : 0, .06); set("brow", st === "thinking" ? .75 : talking ? .15 + .15 * Math.sin(t * 1.7) : 0, .08); set("browOut", st === "listening" ? .35 : 0, .08);
+    set("squint", st === "thinking" ? .45 : 0, .08); set("wide", st === "listening" ? .3 : 0, .08);
+    if (t > nextBlink) { blinkT = t; nextBlink = t + 2.2 + Math.random() * 3.5; } const b = t - blinkT, bl = b < .16 ? Math.sin(b / .16 * Math.PI) : 0;
+    for (const i of M.blink) inf[i] = Math.max(bl, st === "sleeping" ? .55 + .05 * Math.sin(t * .8) : 0);
+    const look = st === "thinking" ? .22 : 0; pivot.rotation.y += ((Math.sin(t * .45) * .13 + (st === "thinking" ? -.2 : 0)) - pivot.rotation.y) * .04;
+    pivot.rotation.x += ((Math.sin(t * .6) * .035 - look * .5 + (st === "sleeping" ? .13 : 0) + (talking ? Math.sin(t * 2.3) * .025 : 0)) - pivot.rotation.x) * .05; pivot.rotation.z = Math.sin(t * .35) * .02;
+    const hue = {sleeping:.64, listening:.44, thinking:.12, speaking:.53}[st]; tint.setHSL(hue, .9, .6); rimA.color.lerp(tint, .05); for (const m of eyes) { m.emissive.lerp(tint, .05); m.emissiveIntensity = st === 'sleeping' ? .5 : 1.5 + (talking ? syl : 0); } rimA.intensity = 28 + (talking ? syl * 26 : 0);
+    renderer.render(scene, cam);
+  });
+}, undefined, e => console.warn("3D head unavailable, using core", e));
+</script>
+</body>
+</html>
