@@ -17,8 +17,8 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: alerts/state.json
-          key: kairo-state-${{ github.run_id }}
-          restore-keys: kairo-state-
+          key: kairo-state-v2-${{ github.run_id }}
+          restore-keys: kairo-state-v2-
       - run: node alerts/check.mjs
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -29,4 +29,4 @@ jobs:
         if: always()
         with:
           path: alerts/state.json
-          key: kairo-state-${{ github.run_id }}
+          key: kairo-state-v2-${{ github.run_id }}

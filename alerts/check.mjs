@@ -62,5 +62,5 @@ for (const sym of SYMBOLS) {
     } else state.seen[sym] = {done, setup:r.marks.confirm ? r.marks.confirm.time : 0};
   } catch (e) { console.log(sym + ": error " + e.message); }
 }
-if (first && lines.length) { await send("KAIRO alerts are on.\n" + lines.join("\n") + "\nI will message you when a market reaches its zone or completes a setup."); state.started = now(); }
+if (first && lines.length) { await send("KAIRO alerts are on.\n" + lines.join("\n") + "\nI will message you when a market reaches its zone or completes a setup."); if (TOKEN && CHAT) state.started = now(); }   // stay in "first run" until a message can really be sent
 fs.writeFileSync(STATE, JSON.stringify(state));
