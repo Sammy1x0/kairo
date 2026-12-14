@@ -111,7 +111,7 @@
   #desk small { font:10px var(--num); letter-spacing:.14em; text-transform:uppercase; color:var(--dim); } #desk b { font-size:13px; font-weight:550; text-align:right; } #desk em { grid-column:1 / -1; font-style:normal; font-size:11px; color:var(--faint); }
   #deskh { margin:16px 2px 0; font:11px var(--num); color:var(--dim); letter-spacing:.12em; text-transform:uppercase; } #src { margin-top:8px; font-size:11.5px; color:var(--faint); }
   dialog { border:1px solid var(--edge); border-radius:20px; background:#0b1017; color:var(--ink); padding:22px; width:min(440px, 92vw); } dialog::backdrop { background:rgba(0,0,0,.6); backdrop-filter:blur(6px); }
-  dialog h3 { font-size:17px; margin-bottom:8px; } dialog p { color:var(--dim); font-size:13.5px; margin-bottom:10px; } dialog input { width:100%; padding:12px 14px; border-radius:12px; border:1px solid var(--edge); background:#05070b; color:var(--ink); font:14px var(--num); margin-bottom:12px; }
+  dialog h3 { font-size:17px; margin-bottom:8px; } dialog p b { color:var(--ink); } dialog select { width:100%; padding:12px 14px; border-radius:12px; border:1px solid var(--edge); background:#05070b; color:var(--ink); font:14px var(--sans); margin-bottom:12px; } dialog p { color:var(--dim); font-size:13.5px; margin-bottom:10px; } dialog input { width:100%; padding:12px 14px; border-radius:12px; border:1px solid var(--edge); background:#05070b; color:var(--ink); font:14px var(--num); margin-bottom:12px; }
   dialog .row { display:flex; gap:8px; justify-content:flex-end; } dialog .go { all:unset; cursor:pointer; padding:10px 18px; border-radius:99px; background:linear-gradient(135deg,var(--a),var(--b)); color:#041018; font-weight:600; font-size:13.5px; }
   @media (max-width:1040px) { body { overflow:auto; } html, body { height:auto; min-height:100%; } main { display:flex; flex-direction:column; height:auto; gap:12px; padding:12px 12px 4px; } aside { display:contents; }
     #corebox { order:1; padding-bottom:10px; } #stage { order:2; } #panel { order:3; overflow:visible; } #core { height:190px; } #face { height:200px; } #caption { min-height:46px; font-size:15px; }
@@ -157,14 +157,20 @@
     <button id="mic" title="Talk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
     <input id="txt" placeholder="Say or type: analyse gold" autocomplete="off">
     <select id="sym" title="Market"></select>
-    <button class="ghost" id="feed" hidden>Feed</button>
+    <button class="ghost" id="feed">Keys</button>
     <button class="ghost" id="mute">Voice on</button>
     <button class="ghost" id="stop">Stop</button>
   </div>
 </footer>
-<dialog id="feedbox"><h3>Price feed key</h3><p>Gold and bitcoin need no key. For forex pairs, Kairo uses the free Twelve Data feed: create a free account at twelvedata.com, copy your API key and paste it here. It is stored only in this browser on this device.</p>
-  <input id="feedkey" type="password" placeholder="Paste your key" autocomplete="off" autocapitalize="off" spellcheck="false"><div class="row"><button class="ghost" id="feedclear">Remove</button><button class="go" id="feedsave">Save</button></div></dialog>
-<script src="kairo-core.js"></script><script src="kairo-knowledge.js"></script><script src="kairo-data.js"></script>
+<dialog id="feedbox"><h3>Keys</h3>
+  <p><b>Price feed</b> · Gold and bitcoin need no key. For forex pairs, create a free account at twelvedata.com and paste its API key here.</p>
+  <input id="feedkey" type="password" placeholder="Twelve Data key" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <p><b>AI brain</b> · Optional. With an Anthropic API key from console.anthropic.com, Kairo answers questions with a real model. You pay Anthropic per question. Without it, Kairo uses its built-in answers.</p>
+  <input id="brainkey" type="password" placeholder="Anthropic API key" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <select id="brainmodel"></select>
+  <p>Keys are stored only in this browser on this device.</p>
+  <div class="row"><button class="ghost" id="feedclear">Remove all</button><button class="go" id="feedsave">Save</button></div></dialog>
+<script src="kairo-core.js"></script><script src="kairo-knowledge.js"></script><script src="kairo-data.js"></script><script src="kairo-brain.js"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -298,6 +304,8 @@ async function analyse(sym) { hush(); const id = runId; $("sym").value = sym; se
   } catch (e) { setState("sleeping"); const m = KData.LOCAL ? "I could not read the market. Check that MetaTrader 5 is open." : "I could not read " + SYMS[sym] + ": " + e.message + "."; log("Kairo", m + " (" + e.message + ")"); await sayAll([m]); if (e.needKey) openFeed(); } }
 function handle(raw) { const t = raw.toLowerCase().trim(); if (!t) return;
   if (/\b(stop|quiet|enough)\b/.test(t)) return hush();
+  if (KBrain.on()) { const s2 = Object.keys(WORDS).find(s => WORDS[s].some(w => t.includes(w))), cmd = /analy[sz]e|look at|\bcheck\b|refresh|update|\bagain\b/.test(t), short = t.split(/\s+/).length <= 3 && /daily|hour|fifteen|15|4h|1h/.test(t);
+    const q2 = /^(what|whats|why|how|did|does|do|is|are|which|explain|tell|should|can|define|list)\b|\?\s*$/.test(t); if (s2 && (cmd || (!q2 && (!data || data.symbol !== s2)))) return analyse(s2); if (cmd && data && !s2) return analyse(data.symbol); if (!short) return brainAsk(raw); }
   const q = /^(what|whats|why|how|did|does|do|is|are|which|explain|tell|should|can|define|list)\b|\?\s*$/.test(t), ans = q ? KB.answer(raw, data) : null; if (ans) { log("You", raw); return sayAll(ans); }
   const sym = Object.keys(WORDS).find(s => WORDS[s].some(w => t.includes(w))); if (sym) return analyse(sym);
   const tfw = [["D1", /daily|day chart/], ["H4", /four hour|4 hour|4h/], ["H1", /one hour|1 hour|hourly|1h/], ["M15", /fifteen|15/]].find(p => p[1].test(t));
@@ -307,10 +315,14 @@ function handle(raw) { const t = raw.toLowerCase().trim(); if (!t) return;
   if (/how are you|hello|\bhi\b|\bhey\b|good (morning|afternoon|evening)/.test(t)) return sayAll(["I'm here and ready. Tell me which market to look at."]);
   const any = KB.answer(raw, data); if (any) { log("You", raw); return sayAll(any); }
   sayAll(["I can analyse a market, tell you what I am waiting for, or answer from what has been tested. Try: analyse gold, or, what works?"]); }
-function openFeed() { $("feedkey").value = KData.key(); $("feedbox").showModal(); }
-$("feed").hidden = KData.LOCAL; $("feed").onclick = openFeed;
-$("feedsave").onclick = () => { KData.setKey($("feedkey").value); $("feedbox").close(); caption("Key saved on this device."); };
-$("feedclear").onclick = () => { KData.setKey(""); $("feedkey").value = ""; $("feedbox").close(); };
+for (const m in KBrain.MODELS) { const o = document.createElement("option"); o.value = m; o.textContent = KBrain.MODELS[m]; $("brainmodel").appendChild(o); }
+function openFeed() { $("feedkey").value = KData.key(); $("brainkey").value = KBrain.key(); $("brainmodel").value = KBrain.model(); $("feedbox").showModal(); }
+$("feed").onclick = openFeed;
+$("feedsave").onclick = () => { KData.setKey($("feedkey").value); KBrain.setKey($("brainkey").value); KBrain.setModel($("brainmodel").value); KBrain.reset(); $("feedbox").close(); caption(KBrain.on() ? "Saved. The AI brain is on." : "Saved on this device."); };
+$("feedclear").onclick = () => { KData.setKey(""); KBrain.setKey(""); $("feedbox").close(); caption("Keys removed from this device."); };
+async function brainAsk(raw) { hush(); const id = runId; log("You", raw); setState("thinking"); caption("…");
+  try { const lines = await KBrain.ask(raw, data); if (id !== runId) return; return sayAll(lines || KB.answer(raw, data) || ["I would rather not answer that one. Ask me about the chart or about what has been tested."]); }
+  catch (e) { if (id !== runId) return; const fb = KB.answer(raw, data); await sayAll(["I could not reach my brain: " + e.message + ".", ...(fb ? ["Here is my built-in answer.", ...fb] : [])]); if (e.needKey) openFeed(); } }
 document.querySelectorAll("[data-say]").forEach(b => b.onclick = () => handle(b.dataset.say));
 $("sym").onchange = () => analyse($("sym").value);
 $("txt").onkeydown = e => { if (e.key === "Enter") { handle($("txt").value); $("txt").value = ""; } };
