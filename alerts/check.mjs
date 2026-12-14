@@ -49,18 +49,18 @@ for (const sym of SYMBOLS) {
     const m = fr.M15, age = (now() - m[m.length - 1][0]) / 60;
     if (age > 45) { console.log(sym + ": market closed or stale (" + Math.round(age) + " min)"); continue; }
     const r = Kairo.analyse(sym, fr, dg, null), done = r.steps.filter(s => s.done).length, n = r.steps.length || 7, prev = state.seen[sym] || {done:0, setup:0};
-    const nxt = r.steps.find(s => !s.done), z = r.plan, head = `KAIRO · ${label(sym)} · ${f(r.price)}`;
+    const nxt = r.steps.find(s => !s.done), z = r.plan, nm = ({XAUUSD:"Gold", BTCUSD:"Bitcoin"}[sym] || sym), goldNote = sym === "XAUUSD" ? "\n\nNote: my gold price comes from the gold token, so confirm the levels on your MT5 chart." : "";
     console.log(`${sym}: ${done}/${n} ${r.verdict}${r.stale ? " (stale)" : ""}`);
-    lines.push(r.stale ? `${label(sym)}: last ${r.side || ""} setup already played out, waiting for a new one` : `${label(sym)}: ${done}/${n}${r.side ? " " + r.side : ""}`);
+    lines.push(r.stale ? `${nm}: the last ${r.side || ""} setup already played out. Waiting for a fresh one.` : done >= 4 ? `${nm}: close. ${done} of ${n} steps in for a ${r.side}.` : `${nm}: nothing yet${r.side ? ", leaning " + r.side : ""}.`);
     if (!first) {
       const key = r.marks.confirm ? r.marks.confirm.time : 0;
       if (r.setup && key !== prev.setup)
-        await send(`${head}\n${r.setup.side.toUpperCase()} setup complete (7 of 7)\nEntry near ${f(r.setup.entry)} · Stop ${f(r.setup.stop)} · Target ${f(r.setup.target)}\nUnproven checklist. Paper call, your decision.`);
+        await send(`Kairo here. ${nm} just gave me a full ${r.setup.side} setup, all 7 steps, at ${f(r.price)}.\n\nThe plan: ${r.setup.side} around ${f(r.setup.entry)}, stop at ${f(r.setup.stop)}, target ${f(r.setup.target)}.\n\nWhat to do: open ${sym} on MT5 and check price is still near that entry. If it has already run away, leave it, we don't chase. This checklist has not proven itself in testing yet, so take this one on demo or paper and let's see how it plays out.${goldNote}`);
       else if (!r.setup && !r.stale && done > prev.done && done >= 4 && r.steps.slice(0, 3).every(s => s.done))   // only when all three trends agree
-        await send(`${head}\n${done} of ${n} steps done for a ${r.side}.\nNext: ${nxt ? nxt.name : "-"}.` + (z ? `\nZone ${f(z.lo)} – ${f(z.hi)} · stop ${z.side === "buy" ? "below" : "above"} ${f(z.stop)}` : "") + `\nUnproven checklist. Watch only.`);
+        await send(`Kairo here. ${nm} is getting interesting at ${f(r.price)}.\n\nDaily, four hour and one hour all point ${r.side === "buy" ? "up" : "down"}, and ${done} of ${n} steps are in for a ${r.side}. What I still need: ${nxt ? nxt.name : "the last step"}.\n\nWhat to do: ` + (z ? `open the chart and keep an eye on ${f(z.lo)} to ${f(z.hi)}. Don't enter yet. If price turns ${r.side === "buy" ? "up" : "down"} from there, the stop would sit just ${z.side === "buy" ? "below" : "above"} ${f(z.stop)}.` : `nothing yet, just know it's close.`) + ` I'll message you the moment it completes.${goldNote}`);
       state.seen[sym] = {done, setup:r.setup ? key : prev.setup};
     } else state.seen[sym] = {done, setup:r.marks.confirm ? r.marks.confirm.time : 0};
   } catch (e) { console.log(sym + ": error " + e.message); }
 }
-if (first && lines.length) { await send("KAIRO alerts are on.\n" + lines.join("\n") + "\nI will message you when a market reaches its zone or completes a setup."); if (TOKEN && CHAT) state.started = now(); }   // stay in "first run" until a message can really be sent
+if (first && lines.length) { await send("Kairo here. I'm watching your markets every 15 minutes now.\n\n" + lines.join("\n") + "\n\nNothing for you to do right now. I'll message you when one of them is worth opening the chart for."); if (TOKEN && CHAT) state.started = now(); }   // stay in "first run" until a message can really be sent
 fs.writeFileSync(STATE, JSON.stringify(state));
