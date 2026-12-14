@@ -1,0 +1,32 @@
+name: Kairo alerts
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: kairo-alerts
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: alerts/state.json
+          key: kairo-state-${{ github.run_id }}
+          restore-keys: kairo-state-
+      - run: node alerts/check.mjs
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TWELVE_KEY: ${{ secrets.TWELVE_KEY }}
+          SYMBOLS: ${{ vars.SYMBOLS }}
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: alerts/state.json
+          key: kairo-state-${{ github.run_id }}

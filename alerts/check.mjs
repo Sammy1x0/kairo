@@ -1,0 +1,66 @@
+// Kairo alerts: runs the same checklist as the app on a schedule and messages Telegram when a market advances.
+// Secrets come from the environment (never printed): TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, TWELVE_KEY (forex only).
+import fs from "node:fs";
+import vm from "node:vm";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const ctx = vm.createContext({});
+vm.runInContext(fs.readFileSync(path.join(here, "..", "kairo-core.js"), "utf8") + ";globalThis.Kairo = Kairo;", ctx);
+const Kairo = ctx.Kairo;
+
+const TOKEN = process.env.TELEGRAM_BOT_TOKEN || "", CHAT = process.env.TELEGRAM_CHAT_ID || "", TD = process.env.TWELVE_KEY || "";
+const SYMBOLS = (process.env.SYMBOLS || "XAUUSD,BTCUSD,EURUSD,GBPUSD").split(",").map(s => s.trim().toUpperCase()).filter(Boolean);
+const STATE = path.join(here, "state.json");
+const state = fs.existsSync(STATE) ? JSON.parse(fs.readFileSync(STATE, "utf8")) : {};
+state.bars ||= {}; state.seen ||= {};
+const BIN = {XAUUSD:"PAXGUSDT", BTCUSD:"BTCUSDT"}, BI = {D1:["1d", 400], H4:["4h", 400], H1:["1h", 500], M15:["15m", 700]};
+const TI = {D1:["1day", 300, 6 * 3600], H4:["4h", 400, 3600], H1:["1h", 500, 0], M15:["15min", 700, 0]};
+const digits = s => s === "XAUUSD" || s === "BTCUSD" ? 2 : s.endsWith("JPY") ? 3 : 5;
+const label = s => s === "XAUUSD" && !TD_GOLD ? "Gold (token feed)" : ({XAUUSD:"Gold", BTCUSD:"Bitcoin"}[s] || s);
+let TD_GOLD = false, lastTd = 0;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const now = () => Math.floor(Date.now() / 1000);
+
+async function binance(sym) { const fr = {};
+  for (const [tf, [iv, n]] of Object.entries(BI)) { const d = await (await fetch(`https://data-api.binance.vision/api/v3/klines?symbol=${BIN[sym]}&interval=${iv}&limit=${n}`)).json();
+    if (!Array.isArray(d)) throw new Error("binance: " + JSON.stringify(d).slice(0, 120)); fr[tf] = d.map(k => [k[0] / 1000, +k[1], +k[2], +k[3], +k[4]]); }
+  return fr; }
+async function twelve(sym) { const fr = {}, s = sym.slice(0, 3) + "/" + sym.slice(3);
+  for (const [tf, [iv, n, ttl]] of Object.entries(TI)) { const ck = sym + tf, hit = state.bars[ck];
+    if (hit && ttl && now() - hit.t < ttl) { fr[tf] = hit.v; continue; }
+    const wait = 8000 - (Date.now() - lastTd); if (wait > 0) await sleep(wait); lastTd = Date.now();       // free plan: 8 requests a minute
+    const d = await (await fetch(`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(s)}&interval=${iv}&outputsize=${n}&timezone=UTC&order=asc&apikey=${encodeURIComponent(TD)}`)).json();
+    if (d.status === "error" || !d.values) { if (hit) { fr[tf] = hit.v; continue; } throw new Error("twelvedata " + (d.code || "") + ": " + String(d.message || "").slice(0, 100)); }
+    fr[tf] = d.values.map(v => [Date.parse(v.datetime.replace(" ", "T") + (v.datetime.length > 10 ? "Z" : "T00:00:00Z")) / 1000, +v.open, +v.high, +v.low, +v.close]);
+    if (ttl) state.bars[ck] = {t:now(), v:fr[tf]}; }
+  return fr; }
+async function send(text) { console.log("---\n" + text);
+  if (!TOKEN || !CHAT) { console.log("(Telegram secrets not set: printed only)"); return; }
+  const r = await fetch(`https://api.telegram.org/bot${TOKEN}/sendMessage`, {method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify({chat_id:CHAT, text, disable_web_page_preview:true})});
+  if (!r.ok) console.log("telegram send failed: HTTP " + r.status); }
+
+const first = !state.started, lines = [];
+for (const sym of SYMBOLS) {
+  try {
+    if (!BIN[sym] && !TD) { console.log(sym + ": skipped (no TWELVE_KEY)"); continue; }
+    const fr = BIN[sym] ? await binance(sym) : await twelve(sym), dg = digits(sym), f = v => Kairo.fmt(v, dg);
+    const m = fr.M15, age = (now() - m[m.length - 1][0]) / 60;
+    if (age > 45) { console.log(sym + ": market closed or stale (" + Math.round(age) + " min)"); continue; }
+    const r = Kairo.analyse(sym, fr, dg, null), done = r.steps.filter(s => s.done).length, n = r.steps.length || 7, prev = state.seen[sym] || {done:0, setup:0};
+    const nxt = r.steps.find(s => !s.done), z = r.plan, head = `KAIRO · ${label(sym)} · ${f(r.price)}`;
+    console.log(`${sym}: ${done}/${n} ${r.verdict}${r.stale ? " (stale)" : ""}`);
+    lines.push(`${label(sym)}: ${done}/${n}${r.side ? " " + r.side : ""}`);
+    if (!first) {
+      const key = r.marks.confirm ? r.marks.confirm.time : 0;
+      if (r.setup && key !== prev.setup)
+        await send(`${head}\n${r.setup.side.toUpperCase()} setup complete (7 of 7)\nEntry near ${f(r.setup.entry)} · Stop ${f(r.setup.stop)} · Target ${f(r.setup.target)}\nUnproven checklist. Paper call, your decision.`);
+      else if (!r.setup && !r.stale && done > prev.done && done >= 4 && r.steps.slice(0, 3).every(s => s.done))   // only when all three trends agree
+        await send(`${head}\n${done} of ${n} steps done for a ${r.side}.\nNext: ${nxt ? nxt.name : "-"}.` + (z ? `\nZone ${f(z.lo)} – ${f(z.hi)} · stop ${z.side === "buy" ? "below" : "above"} ${f(z.stop)}` : "") + `\nUnproven checklist. Watch only.`);
+      state.seen[sym] = {done, setup:r.setup ? key : prev.setup};
+    } else state.seen[sym] = {done, setup:r.marks.confirm ? r.marks.confirm.time : 0};
+  } catch (e) { console.log(sym + ": error " + e.message); }
+}
+if (first && lines.length) { await send("KAIRO alerts are on.\n" + lines.join("\n") + "\nI will message you when a market reaches its zone or completes a setup."); state.started = now(); }
+fs.writeFileSync(STATE, JSON.stringify(state));
