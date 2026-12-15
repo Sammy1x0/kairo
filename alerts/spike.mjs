@@ -1,8 +1,11 @@
 // Telegram message for a sudden move reported by the MT5 feed program (GitHub repository_dispatch "spike").
 // A heads-up only: it says what price did, never what to do.
 const NAMES = {XAUUSD:"Gold", BTCUSD:"Bitcoin", EURUSD:"EURUSD", GBPUSD:"GBPUSD", USDJPY:"USDJPY", AUDUSD:"AUDUSD", NZDUSD:"NZDUSD", USDCAD:"USDCAD", USDCHF:"USDCHF"};
-let p; try { p = JSON.parse(process.env.PAYLOAD || "{}"); } catch (e) { p = {}; }
-async function send(text) { console.log(text); const tok = process.env.TELEGRAM_BOT_TOKEN, chat = process.env.TELEGRAM_CHAT_ID; if (process.env.DRY || !tok || !chat) return;
+import { readFileSync } from "node:fs";
+// The payload is read from the event file, not passed through the workflow env, so it is not printed in the public run log.
+let p; try { p = process.env.PAYLOAD ? JSON.parse(process.env.PAYLOAD) : (JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8")).client_payload || {}); } catch (e) { p = {}; }
+const QUIET = process.env.EVENT === "note" && !process.env.DRY;   // position notes are private: never print them in the run log
+async function send(text) { if (!QUIET) console.log(text); const tok = process.env.TELEGRAM_BOT_TOKEN, chat = process.env.TELEGRAM_CHAT_ID; if (process.env.DRY || !tok || !chat) return;
   const r = await fetch(`https://api.telegram.org/bot${tok}/sendMessage`, {method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify({chat_id:chat, text})}); console.log("telegram:", r.status); if (!r.ok) process.exit(1); }
 if (process.env.EVENT === "note") {   // plain status note from the laptop position watcher (read-only)
   const t = String(p.text || "").replace(/[^\w .,:;%/()+\-₦$\n']/g, "").slice(0, 600); if (t) await send("Kairo here. " + t); process.exit(0); }
