@@ -322,7 +322,7 @@ function tfFor(s) { const t = s.toLowerCase();
 /* ---------- render + commands ---------- */
 function headline() { const d = data, t = tick[d.symbol]; $("sname").textContent = d.symbol + " · " + d.name; $("sprice").textContent = fmt(d.price, d.digits);
   const e = $("schg"); if (t) { e.className = t.chg >= 0 ? "up" : "dn"; e.textContent = (t.chg >= 0 ? "▲ " : "▼ ") + Math.abs(t.chg).toFixed(2) + "% today"; } else e.textContent = ""; }
-const vtext = d => d.setup ? "entry " + fmt(d.setup.entry, d.digits) + " · stop " + fmt(d.setup.stop, d.digits) + " · target " + fmt(d.setup.target, d.digits) : (watchT ? "watching · " : "") + "checked " + new Date(d.as_of_utc.replace(" ", "T") + "Z").toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", second:"2-digit", hour12:false});
+const vtext = d => d.setup ? "entry " + fmt(d.setup.entry, d.digits) + " · SL " + fmt(d.setup.stop, d.digits) + " · TP1 " + fmt(d.setup.t1, d.digits) + " · TP2 " + fmt(d.setup.target, d.digits) : (watchT ? "watching · " : "") + "checked " + new Date(d.as_of_utc.replace(" ", "T") + "Z").toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", second:"2-digit", hour12:false});
 function render() { const d = data; $("hero").classList.add("gone"); $("watch").hidden = false; headline();
   const v = $("verdict"); v.className = d.setup ? "go" : ""; v.firstElementChild.textContent = d.setup ? d.verdict.replace(" (untested checklist)", "") : (d.stale ? "No trade — move already ran" : "No trade");
   v.lastElementChild.textContent = vtext(d);
