@@ -4,6 +4,8 @@ const NAMES = {XAUUSD:"Gold", BTCUSD:"Bitcoin", EURUSD:"EURUSD", GBPUSD:"GBPUSD"
 let p; try { p = JSON.parse(process.env.PAYLOAD || "{}"); } catch (e) { p = {}; }
 async function send(text) { console.log(text); const tok = process.env.TELEGRAM_BOT_TOKEN, chat = process.env.TELEGRAM_CHAT_ID; if (process.env.DRY || !tok || !chat) return;
   const r = await fetch(`https://api.telegram.org/bot${tok}/sendMessage`, {method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify({chat_id:chat, text})}); console.log("telegram:", r.status); if (!r.ok) process.exit(1); }
+if (process.env.EVENT === "note") {   // plain status note from the laptop position watcher (read-only)
+  const t = String(p.text || "").replace(/[^\w .,:;%/()+\-₦$\n']/g, "").slice(0, 600); if (t) await send("Kairo here. " + t); process.exit(0); }
 if (process.env.EVENT === "news") {   // heads-up before scheduled high-importance news
   const cur = String(p.symbol || ""), when = Number(p.bar), name = String(p.name || "").replace(/[^\w %/().;:,'&+-]/g, "").slice(0, 200);
   if (!/^(USD|EUR|GBP|JPY|AUD|NZD|CAD|CHF)$/.test(cur) || !Number.isFinite(when) || !name) { console.log("ignored: bad payload"); process.exit(0); }

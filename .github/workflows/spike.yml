@@ -1,7 +1,7 @@
 name: Kairo sudden move
 on:
   repository_dispatch:
-    types: [spike, news]
+    types: [spike, news, note]
 permissions:
   contents: read
 concurrency:
