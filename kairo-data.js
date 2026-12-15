@@ -26,20 +26,26 @@ const KData = (() => {
     return {frames:fr, bid:null, source:"Twelve Data (not your broker's feed; prices can differ slightly)"}; }
   async function local(sym) { const d = await j("/api/candles?symbol=" + sym); if (d.error) throw new Error(d.error); return {frames:d.frames, bid:d.bid, source:"MetaTrader 5 on this PC"}; }
   /* The laptop publishes the broker's own candles every few minutes while MT5 is open. When that file is fresh it is used first, so the phone reads the same chart as MT5. */
-  const FEED = "https://api.github.com/repos/Sammy1x0/kairo/contents/mt5.json?ref=feed", FEED2 = "https://raw.githubusercontent.com/Sammy1x0/kairo/feed/mt5.json"; let bk = null, bkT = 0;
-  async function broker(sym) { if (Date.now() - bkT > 120000) { bkT = Date.now();
-      try { const c = new AbortController(), tm = setTimeout(() => c.abort(), 12000); let r = await fetch(FEED, {headers:{accept:"application/vnd.github.raw+json"}, signal:c.signal, cache:"no-store"}).catch(() => null);
-        if (!r || !r.ok) r = await fetch(FEED2, {signal:c.signal}); clearTimeout(tm); const j = r.ok ? await r.json() : null; if (j && j.symbols && (!bk || j.t >= bk.t)) bk = j; } catch (e) {} }
-    const d = bk && bk.symbols[sym]; if (!d || Date.now() / 1000 - bk.t > 1500) return null;
-    return {frames:d.frames, bid:d.bid, broker:true, source:"Your broker's MT5 chart, sent from the laptop at " + new Date(bk.t * 1000).toISOString().slice(11, 16) + " UTC"}; }
-  async function read(sym) { const hit = cache[sym]; const fast = LOCAL || (BIN[sym] && !(sym === "XAUUSD" && goldPaid)); let raw = hit && Date.now() - hit.t < (hit.raw.broker ? 60000 : fast ? 12000 : 110000) ? hit.raw : null;
+  const GH = "https://api.github.com/repos/Sammy1x0/kairo/contents/", RAW = "https://raw.githubusercontent.com/Sammy1x0/kairo/feed/"; let bk = null, bkT = 0, lv = null, lvT = 0;
+  async function feedFile(name, viaApi) { const c = new AbortController(), tm = setTimeout(() => c.abort(), 12000);
+    try { let r = viaApi ? await fetch(GH + name + "?ref=feed", {headers:{accept:"application/vnd.github.raw+json"}, signal:c.signal, cache:"no-store"}).catch(() => null) : null;
+      if (!r || !r.ok) r = await fetch(RAW + name, {signal:c.signal}); return r.ok ? await r.json() : null; } catch (e) { return null; } finally { clearTimeout(tm); } }
+  /* newest bars from the minute file replace or extend the tail of the full chart */
+  const merge = (full, tail) => { if (!tail || !tail.length) return full; const out = full.slice(); for (const b of tail) { while (out.length && out[out.length - 1][0] >= b[0]) out.pop(); out.push(b); } return out; };
+  async function broker(sym) { const now = Date.now(), slot = Math.floor((now / 1000 - 25) / 900);   // all bars: once per 15-minute candle (and on start); the small live file: about once a minute
+    if (!bk || slot !== bkT) { const j = await feedFile("mt5.json", true); if (j && j.symbols && (!bk || j.t >= bk.t)) bk = j; if (j) bkT = slot; }
+    if (now - lvT > 55000) { lvT = now; const j = await feedFile("live.json", true); if (j && j.symbols && (!lv || j.t >= lv.t)) lv = j; }
+    const d = bk && bk.symbols[sym]; if (!d) return null; const l = lv && lv.t >= bk.t && lv.symbols[sym], t = l ? lv.t : bk.t; if (now / 1000 - t > 1500) return null;
+    const frames = {}; for (const tf in d.frames) frames[tf] = l ? merge(d.frames[tf], l[tf]) : d.frames[tf];
+    return {frames, bid:l ? l.bid : d.bid, broker:true, live:!!l, source:"Your broker's MT5 chart (" + (bk.src === "vps" ? "from the MT5 VPS" : "from the laptop") + "), updated " + new Date(t * 1000).toISOString().slice(11, 16) + " UTC"}; }
+  async function read(sym) { const hit = cache[sym]; const fast = LOCAL || (BIN[sym] && !(sym === "XAUUSD" && goldPaid)); let raw = hit && Date.now() - hit.t < (hit.raw.broker ? 20000 : fast ? 12000 : 110000) ? hit.raw : null;
     if (!raw && !LOCAL) { raw = await broker(sym); if (raw) cache[sym] = {t:Date.now(), raw}; }   // MT5 and Binance have no tight limit; the free forex feed does
     if (!raw) { if (LOCAL) raw = await local(sym);
       else if (sym === "XAUUSD" && key() && goldPaid !== false) { try { raw = await twelve(sym); raw.source = "Twelve Data spot gold"; goldPaid = true; } catch (e) { goldPaid = false; raw = await binance(sym); } }   // spot gold needs a paid feed plan; otherwise the token stand-in
       else raw = await (BIN[sym] ? binance(sym) : twelve(sym)); cache[sym] = {t:Date.now(), raw}; }
     const dg = digits(sym), r = Kairo.analyse(sym, raw.frames, dg, raw.bid), show = {D1:160, H4:160, H1:160, M15:192}, m = raw.frames.M15, d = raw.frames.D1;
     r.candles = {}; for (const tf in raw.frames) r.candles[tf] = raw.frames[tf].slice(-show[tf]);
-    r.as_of_utc = new Date().toISOString().slice(0, 19).replace("T", " "); r.every = raw.broker ? 300 : fast ? 15 : 120; r.broker = !!raw.broker; r.source = raw.source; r.data_age_min = Math.round((Date.now() / 1000 - m[m.length - 1][0]) / 60);
+    r.as_of_utc = new Date().toISOString().slice(0, 19).replace("T", " "); r.every = raw.broker ? (raw.live ? 60 : 300) : fast ? 15 : 120; r.broker = !!raw.broker; r.source = raw.source; r.data_age_min = Math.round((Date.now() / 1000 - m[m.length - 1][0]) / 60);
     if (r.data_age_min > 45) { r.verdict = "NO TRADE"; r.setup = null; r.speech.push("The last price bar is old, so the market is closed or the data is stale. No trade."); }
     if (d.length > 1) quotes[sym] = {symbol:sym, price:r.price, chg:Math.round((r.price / d[d.length - 2][4] - 1) * 10000) / 100, digits:dg};
     return r; }

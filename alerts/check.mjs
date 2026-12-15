@@ -42,7 +42,10 @@ async function send(text) { console.log("---\n" + text);
   if (!r.ok) console.log("telegram send failed: HTTP " + r.status); }
 
 /* the broker's own candles, published by the laptop while MT5 is open; used first when fresh */
-let BK = null; try { const j = await (await fetch("https://raw.githubusercontent.com/Sammy1x0/kairo/feed/mt5.json")).json(); if (j && j.symbols && now() - j.t < 1500) BK = j.symbols; } catch (e) {}
+let BK = null; try { const j = await (await fetch("https://raw.githubusercontent.com/Sammy1x0/kairo/feed/mt5.json")).json(); if (j && j.symbols) { let t = j.t;
+    try { const l = await (await fetch("https://raw.githubusercontent.com/Sammy1x0/kairo/feed/live.json")).json();     // newest bars of each timeframe, sent every minute by the VPS program
+      if (l && l.symbols && l.t >= j.t) { t = l.t; for (const s in l.symbols) { const d = j.symbols[s]; if (!d) continue; for (const tf in d.frames) { const out = d.frames[tf]; for (const b of l.symbols[s][tf] || []) { while (out.length && out[out.length - 1][0] >= b[0]) out.pop(); out.push(b); } } } } } catch (e) {}
+    if (now() - t < 1500) BK = j.symbols; } } catch (e) {}
 console.log(BK ? "broker feed: fresh" : "broker feed: not fresh, using the public feeds");
 const first = !state.started, lines = [];
 for (const sym of SYMBOLS) {

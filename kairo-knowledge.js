@@ -79,6 +79,6 @@ const KB = (() => {
     if (d.stale) out.push("The setup already completed and ran, so I am not chasing it.");
     else if (nxt) out.push(n + " of " + d.steps.length + " steps are done, so it is no trade yet. The next thing I need is: " + nxt.name.toLowerCase() + "." + (off ? " A trend only turns when price closes beyond a swing point, and that can take many hours or even days." : ""));
     else out.push("All the steps are done.");
-    out.push("I checked at " + d.as_of_utc.slice(11, 16) + " UTC" + (d.every ? ", and while watching " + (d.every > 200 ? "I get a fresh broker chart about every five minutes" : "I check every " + (d.every > 60 ? "two minutes" : "fifteen seconds")) : "") + ". Price is " + f(d.price) + "."); return out; }
+    out.push("I checked at " + d.as_of_utc.slice(11, 16) + " UTC" + (d.every ? ", and while watching " + (d.broker ? "I get your broker's chart about every " + (d.every > 200 ? "five minutes" : "minute") : "I check every " + (d.every > 60 ? "two minutes" : "fifteen seconds")) : "") + ". Price is " + f(d.price) + "."); return out; }
   return {answer, status, summary, RULES, CONCEPTS};
 })();
