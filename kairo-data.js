@@ -69,7 +69,8 @@ const KData = (() => {
         if (LOCAL) { const h = lc[sym]; if (h && Date.now() - h.t < 60000) raw = h.raw; else { raw = await local(sym); lc[sym] = {t:Date.now(), raw}; } } else raw = await broker(sym);
         if (!raw) continue; const m = raw.frames.M15; if (Date.now() / 1000 - m[m.length - 1][0] > 2700) continue;   // market closed
         const dg = digits(sym), r = Kairo.analyse(sym, raw.frames, dg, raw.bid);
-        out.push({symbol:sym, name:r.name, digits:dg, price:r.price, side:r.side, counter:r.counter, done:r.steps.filter(s => s.done).length, n:r.steps.length, setup:r.setup, stale:!!r.stale, ran:r.ran || null}); } catch (e) {} }
+        const cl = m.slice(-15, -1), ar = cl.reduce((a, b) => a + b[2] - b[3], 0) / (cl.length || 1), mv = r.price - m[m.length - 1][1];
+        out.push({spike:ar > 0 ? mv / ar : 0, move:mv, bar:m[m.length - 1][0], symbol:sym, name:r.name, digits:dg, price:r.price, side:r.side, counter:r.counter, done:r.steps.filter(s => s.done).length, n:r.steps.length, setup:r.setup, stale:!!r.stale, ran:r.ran || null}); } catch (e) {} }
     return out; }
   return {LOCAL, read, extra, tape, key, setKey, needsKey, digits, symbols, board};
 })();

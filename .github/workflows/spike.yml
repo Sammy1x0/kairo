@@ -1,0 +1,26 @@
+name: Kairo sudden move
+on:
+  repository_dispatch:
+    types: [spike]
+permissions:
+  contents: read
+concurrency:
+  group: spike-${{ github.event.client_payload.symbol }}-${{ github.event.client_payload.bar }}
+  cancel-in-progress: false
+jobs:
+  tell:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - id: seen          # one message per market per candle, even when two terminals report it
+        uses: actions/cache@v4
+        with:
+          path: alerts/.spike
+          key: spike-${{ github.event.client_payload.symbol }}-${{ github.event.client_payload.bar }}
+      - if: steps.seen.outputs.cache-hit != 'true'
+        run: mkdir -p alerts/.spike && date > alerts/.spike/sent && node alerts/spike.mjs
+        env:
+          PAYLOAD: ${{ toJSON(github.event.client_payload) }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

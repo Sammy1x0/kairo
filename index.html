@@ -367,7 +367,8 @@ async function brainAsk(raw) { hush(); const id = runId; log("You", raw); setSta
   catch (e) { if (id !== runId) return; const fb = KB.answer(raw, data) || (data ? KB.summary(data) : null); await sayAll(["I could not reach my brain: " + e.message + ".", ...(fb ? ["Here is what I can tell you without it.", ...fb] : [])]); if (e.needKey) openFeed(); } }
 /* watch mode: recheck the market on screen and speak only when something changes */
 let watchT = 0, wake = null;
-let boardPrev = {}, boardT = 0;
+let boardPrev = {}, boardT = 0, spikeSaid = {};
+const moveSize = r => r.symbol === "XAUUSD" || r.symbol === "BTCUSD" ? Math.abs(r.move).toFixed(r.symbol === "BTCUSD" ? 0 : 2) + " dollars" : Math.round(Math.abs(r.move) / (/JPY/.test(r.symbol) ? .01 : .0001)) + " pips";
 async function boardTick(speak) { if (Date.now() - boardT < 25000) return; boardT = Date.now(); let rows; try { rows = await KData.board(); } catch (e) { return; }
   const el = $("board"); el.hidden = rows.length < 2; el.textContent = ""; const calls = [];
   for (const r of rows) { const bt = document.createElement("button"), a = document.createElement("b"), c = document.createElement("span"), p = boardPrev[r.symbol];
@@ -375,6 +376,7 @@ async function boardTick(speak) { if (Date.now() - boardT < 25000) return; board
     if (data && r.symbol === data.symbol) bt.className = "cur"; if (r.setup) bt.className = "go"; bt.append(a, c); bt.onclick = () => analyse(r.symbol); el.append(bt);
     if (p && (!data || r.symbol !== data.symbol)) { if (r.setup && !p.setup) calls.push("Heads up: " + r.name + " just completed a " + r.side + " setup" + (r.counter ? ", against the daily" : "") + ". Tap it on the list to see the plan.");
       else if (r.done > p.done && r.done >= 5 && !r.stale) calls.push(r.name + " is now at " + r.done + " of " + r.n + " for a " + r.side + "."); }
+    if (Math.abs(r.spike) >= 1.5 && spikeSaid[r.symbol] !== r.bar) { spikeSaid[r.symbol] = r.bar; calls.unshift("Sudden move: " + r.name + " just " + (r.move < 0 ? "dropped " : "jumped ") + moveSize(r) + " inside this 15 minute candle. Probably news. Careful, the spread is wide right now."); }
     boardPrev[r.symbol] = r; }
   if (speak && calls.length && state !== "speaking" && state !== "thinking") sayAll(calls.slice(0, 3)); }
 async function watchTick() { if (!data || state === "speaking" || state === "thinking") return; const prev = data, sym = data.symbol; boardTick(true);
