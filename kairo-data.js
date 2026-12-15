@@ -37,7 +37,7 @@ const KData = (() => {
     if (now - lvT > 55000) { lvT = now; const j = await feedFile("live.json", true); if (j && j.symbols && (!lv || j.t >= lv.t)) lv = j; }
     const d = bk && bk.symbols[sym]; if (!d) return null; const l = lv && lv.t >= bk.t && lv.symbols[sym], t = l ? lv.t : bk.t; if (now / 1000 - t > 1500) return null;
     const frames = {}; for (const tf in d.frames) frames[tf] = l ? merge(d.frames[tf], l[tf]) : d.frames[tf];
-    return {frames, bid:l ? l.bid : d.bid, broker:true, live:!!l, source:"Your broker's MT5 chart, updated " + new Date(t * 1000).toISOString().slice(11, 16) + " UTC"}; }
+    return {frames, bid:l ? l.bid : d.bid, broker:true, live:!!l, source:"Your broker's MT5 chart, updated " + new Date(t * 1000).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", hour12:false}) + " your time"}; }
   async function read(sym) { const hit = cache[sym]; const fast = LOCAL || (BIN[sym] && !(sym === "XAUUSD" && goldPaid)); let raw = hit && Date.now() - hit.t < (hit.raw.broker ? 20000 : fast ? 12000 : 110000) ? hit.raw : null;
     if (!raw && !LOCAL) { raw = await broker(sym); if (raw) cache[sym] = {t:Date.now(), raw}; }   // MT5 and Binance have no tight limit; the free forex feed does
     if (!raw) { if (LOCAL) raw = await local(sym);
