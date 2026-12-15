@@ -76,15 +76,16 @@ const Kairo = (() => {
     else say.push(`On the daily, ${name} has no clear structure yet.`);
     const b4 = st.H4.bias, b1 = st.H1.bias;
     say.push(b4 && b4 === b1 ? `The four hour and one hour are both ${b4}ish.` : `The four hour is ${b4 ? b4 + "ish" : "unclear"} and the one hour is ${b1 ? b1 + "ish" : "unclear"}.`);
-    const side = {bull:"buy", bear:"sell"}[d.bias] || null, z1 = st.H1.zone, live = z1 && !z1.broken;
+    const counter = !!(b4 && b4 === b1 && d.bias && b4 !== d.bias), side = {bull:"buy", bear:"sell"}[counter ? b4 : d.bias] || null, z1 = st.H1.zone, live = z1 && !z1.broken;
+    if (counter) say.push(`So the short-term trend is against the daily. I will read the short-term ${side}, and say clearly that it goes against the daily, which is the riskier side.`);
     if (live) say.push(`The working area is the one hour ${z1.kind} zone from ${f(z1.lo)} to ${f(z1.hi)}, and price is ${z1.lo <= px && px <= z1.hi ? "inside it" : px > z1.hi ? "above it" : "below it"} at ${f(px)}.`);
     else say.push(`There is no fresh one hour zone to work from. Price is at ${f(px)}.`);
     say.push(`On the fifteen minute, ${name} is between ${f(ctx.range_lo)} and ${f(ctx.range_hi)} with a ${ctx.cross} moving average cross` + (ctx.rejection ? ` and a rejection candle at the ${ctx.rejection}.` : "."));
     ann.M15.lines.push({price:ctx.range_hi, label:"range high"}, {price:ctx.range_lo, label:"range low"});
     if (live) ann.M15.zones.push({lo:z1.lo, hi:z1.hi, kind:z1.kind, time:null, label:"what I wait for"});
-    const out = {symbol:sym, name, price:px, digits:dg, side, structure:st, m15:ctx, verdict:"NO TRADE", setup:null, untested:true, desk:desk(closed, px, dg)}; let steps = [], marks = {};
+    const out = {symbol:sym, name, price:px, digits:dg, side, counter, structure:st, m15:ctx, verdict:"NO TRADE", setup:null, untested:true, desk:desk(closed, px, dg)}; let steps = [], marks = {};
     if (!side) say.push("With no daily direction there is nothing to check. No trade.");
-    else { const h1c = closed.H1, h1Time = st.H1.bos ? h1c[st.H1.bos.i][0] : h1c[h1c.length - 1][0]; [steps, marks] = checklist(side, st, closed.M15, h1Time);
+    else { const h1c = closed.H1, h1Time = st.H1.bos ? h1c[st.H1.bos.i][0] : h1c[h1c.length - 1][0]; [steps, marks] = checklist(side, st, closed.M15, h1Time); if (counter) steps[0] = {name:"Short-term trend is clear (against the daily)", done:true};
       const want = side === "buy" ? "bull" : "bear", planLine = () => { if (!live || st.H1.bias !== want) return "The timeframes do not line up yet, so there is no area to plan around.";
         const aa = atr(h1c), stop = side === "buy" ? z1.lo - .1 * aa[aa.length - 1] : z1.hi + .1 * aa[aa.length - 1]; out.plan = {side, lo:z1.lo, hi:z1.hi, stop};
         return `My plan: if price ${px > z1.hi || px < z1.lo ? "comes back to" : "holds in"} ${f(z1.lo)} to ${f(z1.hi)} and turns ${side === "buy" ? "up" : "down"} from there, that is where a ${side} would set up, with the stop just ${side === "buy" ? "below" : "above"} ${f(stop)}.`; };
@@ -93,8 +94,8 @@ const Kairo = (() => {
         say.push(`All seven steps completed at ${t} UTC, ${marks.confirm.age_bars} bars ago, and price has already moved, so I do not chase it.`, planLine()); }
       else if (done === steps.length) { const a1 = atr(h1c), atr1 = a1[a1.length - 1], s = side === "buy" ? 1 : -1, stop = side === "buy" ? z1.lo - .1 * atr1 : z1.hi + .1 * atr1, risk = Math.abs(px - stop), sw = side === "buy" ? st.H1.swing_high : st.H1.swing_low;
         const tgt = sw && Math.abs(sw[1] - px) >= 1.5 * risk && (sw[1] - px) * s > 0 ? sw[1] : px + s * 2 * risk;
-        out.setup = {side, entry:px, stop, target:tgt, rr:risk ? Math.round(Math.abs(tgt - px) / risk * 100) / 100 : null}; out.verdict = side.toUpperCase() + " SETUP (untested checklist)";
-        say.push(`All seven steps are done. That is a ${side} setup: entry near ${f(px)}, stop ${f(stop)}, target ${f(tgt)}.`, "This checklist was backtested and rejected, so treat it as a paper call only."); }
+        out.setup = {side, entry:px, stop, target:tgt, rr:risk ? Math.round(Math.abs(tgt - px) / risk * 100) / 100 : null}; out.verdict = side.toUpperCase() + (counter ? " SETUP against the daily (untested)" : " SETUP (untested checklist)");
+        say.push(`All seven steps are done. That is a ${side} setup: entry near ${f(px)}, stop ${f(stop)}, target ${f(tgt)}.`, (counter ? "It goes against the daily trend, and this short-term version has never been backtested. " : "This checklist was backtested and rejected, so ") + (counter ? "Paper call only." : "treat it as a paper call only.")); }
       else say.push(`${done} of ${steps.length} steps are done. Next I need: ${nxt.name}.`, planLine()); }
     return Object.assign(out, {steps, marks, speech:say, annotations:ann}); }
   return {analyse, structure, checklist, atr, desk, fmt, NAMES};

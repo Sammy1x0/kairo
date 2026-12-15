@@ -70,14 +70,15 @@ const KB = (() => {
     if (!asks) return null; return summary(d); }
   function summary(d) { const W = {D1:"daily", H4:"four hour", H1:"one hour"}, f = v => Kairo.fmt(v, d.digits), want = d.side === "buy" ? "bull" : d.side === "sell" ? "bear" : null, out = [];
     if (!want) return ["The daily chart has no clear trend on " + d.name + ", so I have no direction to look for and the checklist cannot start."];
-    out.push("The daily on " + d.name + " is " + want + "ish, so I am only looking for a " + d.side + ".");
-    for (const tf of ["H4", "H1"]) { const s = d.structure[tf], lvl = want === "bull" ? s.flip_up : s.flip_down;
+    if (d.counter) { out.push("The daily on " + d.name + " is " + d.structure.D1.bias + "ish, but the four hour and one hour are both " + want + "ish, so I am reading the short-term " + d.side + ", against the daily."); }
+    else out.push("The daily on " + d.name + " is " + want + "ish, so I am looking for a " + d.side + ".");
+    for (const tf of d.counter ? [] : ["H4", "H1"]) { const s = d.structure[tf], lvl = want === "bull" ? s.flip_up : s.flip_down;
       if (s.bias === want) out.push("The " + W[tf] + " agrees.");
       else out.push("The " + W[tf] + " is still " + (s.bias || "unclear") + (s.bos ? ", after breaking structure at " + f(s.bos.level) : "") + ". " + (lvl != null ? "It turns " + want + "ish when a " + W[tf] + " candle closes " + (want === "bull" ? "above " : "below ") + f(lvl) + "." : "It needs a fresh swing and then a close beyond it before it can turn.")); }
     const nxt = d.steps.find(s => !s.done), n = d.steps.filter(s => s.done).length, off = ["H4", "H1"].some(tf => d.structure[tf].bias !== want);
     if (d.stale) out.push("The setup already completed and ran, so I am not chasing it.");
     else if (nxt) out.push(n + " of " + d.steps.length + " steps are done, so it is no trade yet. The next thing I need is: " + nxt.name.toLowerCase() + "." + (off ? " A trend only turns when price closes beyond a swing point, and that can take many hours or even days." : ""));
     else out.push("All the steps are done.");
-    out.push("I checked at " + d.as_of_utc.slice(11, 16) + " UTC" + (d.every ? ", and while watching I check every " + (d.every > 60 ? "two minutes" : "fifteen seconds") : "") + ". Price is " + f(d.price) + "."); return out; }
+    out.push("I checked at " + d.as_of_utc.slice(11, 16) + " UTC" + (d.every ? ", and while watching " + (d.every > 200 ? "I get a fresh broker chart about every five minutes" : "I check every " + (d.every > 60 ? "two minutes" : "fifteen seconds")) : "") + ". Price is " + f(d.price) + "."); return out; }
   return {answer, status, summary, RULES, CONCEPTS};
 })();
