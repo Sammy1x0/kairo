@@ -70,7 +70,8 @@ for (const sym of LIST) {
     const r = Kairo.analyse(sym, fr, dg, null), done = r.steps.filter(s => s.done).length, n = r.steps.length || 7, prev = state.seen[sym] || {done:0, setup:0};
     const nxt = r.steps.find(s => !s.done), z = r.plan, nm = ({XAUUSD:"Gold", BTCUSD:"Bitcoin"}[sym] || sym), ctr = r.counter ? "\n\nHeads up: this one goes against the daily trend. It is the short-term read, the riskier side, and it did not make money when tested on past years." : "", goldNote = ctr + (bk ? "\n\n(Read from your broker's chart.)" : "") + (sym !== "XAUUSD" || bk ? "" : "\n\nNote: my gold price comes from the gold token, so confirm the levels on your MT5 chart.");
     console.log(`${sym}: ${done}/${n} ${r.verdict}${r.stale ? " (stale)" : ""}`);
-    lines.push(r.stale ? `${nm}: the last ${r.side || ""} setup already played out. Waiting for a fresh one.` : done >= 4 ? `${nm}: close. ${done} of ${n} steps in for a ${r.side}.` : `${nm}: nothing yet${r.side ? ", leaning " + r.side : ""}.`);
+    const o = r.ran && r.ran.long, um = o && (o.usd != null ? (o.usd < 0 ? "-$" : "+$") + Math.abs(o.usd).toFixed(2) + " at 0.01 lot" : o.r + "R");
+    lines.push(r.stale ? `${nm}: the last ${r.side || ""} setup already played out${o ? (o.open ? ", still open at " : o.r > 0 ? ", long target hit, " : ", stopped out, ") + um : ""}. Waiting for a fresh one.` : done >= 4 ? `${nm}: close. ${done} of ${n} steps in for a ${r.side}.` : `${nm}: nothing yet${r.side ? ", leaning " + r.side : ""}.`);
     if (!first) {
       const key = r.marks.confirm ? r.marks.confirm.time : 0;
       if (r.setup && key !== prev.setup) {

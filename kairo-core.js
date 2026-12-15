@@ -64,7 +64,9 @@ const Kairo = (() => {
     out.push({k:"Session", v:ses, say:`we are in the ${ses.toLowerCase().replace(" (thin)", "")} session`, ev:"Session and time-of-day rules: rejected."});
     return out; }
 
-  const LOT = {XAUUSD:1, EURUSD:1000, GBPUSD:1000};   // dollars per 1.0 of price move at 0.01 lot (contract sizes from config/broker_specs.json)
+  const LOT = {XAUUSD:1, BTCUSD:.01, EURUSD:1000, GBPUSD:1000, AUDUSD:1000, NZDUSD:1000};   // dollars per 1.0 of price move at 0.01 lot (contract sizes read from the broker)
+  const usdPer = (sym, px) => LOT[sym] || (/^USD/.test(sym) && px ? 1000 / px : null);      // USDJPY, USDCAD, USDCHF pay in the other currency, converted at the current price
+  const money = v => (v < 0 ? "minus " : "plus ") + Math.abs(v).toFixed(2) + " dollars";
   function analyse(sym, frames, dg, bid) { const closed = {}; for (const tf in frames) closed[tf] = frames[tf].slice(0, -1);
     const st = {}; for (const tf of ["D1", "H4", "H1"]) st[tf] = structure(closed[tf], K[tf]);
     const ctx = m15Context(closed.M15), m = frames.M15, px = bid || m[m.length - 1][4], f = v => fmt(v, dg), name = NAMES[sym] || sym, say = [], ann = {};
@@ -92,12 +94,21 @@ const Kairo = (() => {
         const sw0 = side === "buy" ? st.H1.swing_high : st.H1.swing_low, far = sw0 && (side === "buy" ? sw0[1] > z1.hi : sw0[1] < z1.lo) ? sw0[1] : null; out.plan.long_target = far;
         return `My plan: if price ${px > z1.hi || px < z1.lo ? "comes back to" : "holds in"} ${f(z1.lo)} to ${f(z1.hi)} and turns ${side === "buy" ? "up" : "down"} from there, that is where a ${side} would set up, with the stop just ${side === "buy" ? "below" : "above"} ${f(stop)}. The short target would be the same distance as the stop` + (far != null ? `, and the long target the one hour swing ${side === "buy" ? "high" : "low"} near ${f(far)}.` : ", and the long target twice that."); };
       const done = steps.filter(s => s.done).length, nxt = steps.find(s => !s.done), stale = done === steps.length && (marks.confirm?.age_bars || 0) > FRESH;
-      if (stale) { out.stale = true; const t = new Date(marks.confirm.time * 1000).toISOString().slice(11, 16);
-        say.push(`All seven steps completed at ${t} UTC, ${marks.confirm.age_bars} bars ago, and price has already moved, so I do not chase it.`, planLine()); }
+      if (stale) { out.stale = true; const cd = new Date(marks.confirm.time * 1000), t = typeof window !== "undefined" ? cd.toTimeString().slice(0, 5) + " your time" : cd.toISOString().slice(11, 16) + " UTC";
+        // what that setup did since: entry at the confirmation price, stop beyond the 1-hour zone as it stands now, stop counted first if one candle touches both
+        const a1 = atr(h1c), atr1 = a1[a1.length - 1], s = side === "buy" ? 1 : -1, e = marks.confirm.price, stop = side === "buy" ? z1.lo - .1 * atr1 : z1.hi + .1 * atr1, risk = (e - stop) * s, k = usdPer(sym, px);
+        if (Number.isFinite(e) && risk > 0) { const t1 = e + s * risk, t2 = e + s * 2 * risk; let r1 = null, r2 = null;
+          for (const b of m) { if (b[0] <= marks.confirm.time) continue; const hitS = s > 0 ? b[3] <= stop : b[2] >= stop, hit1 = s > 0 ? b[2] >= t1 : b[3] <= t1, hit2 = s > 0 ? b[2] >= t2 : b[3] <= t2;
+            if (hitS) { if (r1 == null) r1 = -1; if (r2 == null) r2 = -1; break; } if (hit1 && r1 == null) r1 = 1; if (hit2 && r2 == null) { r2 = 2; break; } }
+          const live = (px - e) * s / risk, R = v => Math.round(v * 100) / 100, usd = v => k ? R(v * risk * k) : null;
+          out.ran = {side, entry:e, stop, t1, target:t2, short:{open:r1 == null, r:R(r1 == null ? live : r1), usd:usd(r1 == null ? live : r1)}, long:{open:r2 == null, r:R(r2 == null ? live : r2), usd:usd(r2 == null ? live : r2)}};
+          const w = (o, nm, lvl) => o.open ? `The ${nm} target ${f(lvl)} has not been reached; that trade would still be open at ${o.usd != null ? money(o.usd) : o.r + " R"}.` : o.r > 0 ? `The ${nm} target ${f(lvl)} was hit${o.usd != null ? ": " + money(o.usd) : ""}.` : `It hit the stop ${f(stop)} before the ${nm} target${o.usd != null ? ": " + money(o.usd) : ""}.`;
+          say.push(`All seven steps completed at ${t}, ${marks.confirm.age_bars} bars ago, a ${side} from ${f(e)}. Here is what it did at 0.01 lot.`, ...(out.ran.short.r === -1 && out.ran.long.r === -1 ? [`It hit the stop ${f(stop)} first${out.ran.long.usd != null ? ": " + money(out.ran.long.usd) : ""}.`] : [w(out.ran.short, "short", t1), w(out.ran.long, "long", t2)]), "That is a paper result. I do not chase a move that already ran.", planLine()); }
+        else say.push(`All seven steps completed at ${t}, ${marks.confirm.age_bars} bars ago, and price has already moved, so I do not chase it.`, planLine()); }
       else if (done === steps.length) { const a1 = atr(h1c), atr1 = a1[a1.length - 1], s = side === "buy" ? 1 : -1, stop = side === "buy" ? z1.lo - .1 * atr1 : z1.hi + .1 * atr1, sw = side === "buy" ? st.H1.swing_high : st.H1.swing_low;
         const e = marks.confirm && Number.isFinite(marks.confirm.price) && (stop - marks.confirm.price) * s < 0 ? marks.confirm.price : px, risk = Math.abs(e - stop);   // levels are fixed at the confirmation candle, so they do not drift while the setup is live
         const tgt = sw && Math.abs(sw[1] - e) >= 1.5 * risk && (sw[1] - e) * s > 0 ? sw[1] : e + s * 2 * risk;
-        const t1 = e + s * risk, usd = LOT[sym] ? Math.round(risk * LOT[sym] * 100) / 100 : null, ran = risk ? (px - e) * s / risk : 0;
+        const t1 = e + s * risk, usd = usdPer(sym, px) ? Math.round(risk * usdPer(sym, px) * 100) / 100 : null, ran = risk ? (px - e) * s / risk : 0;
         out.setup = {side, entry:e, stop, t1, target:tgt, rr:risk ? Math.round(Math.abs(tgt - e) / risk * 100) / 100 : null, risk_usd:usd, ran:Math.round(ran * 100) / 100}; out.verdict = side.toUpperCase() + (counter ? " SETUP against the daily (untested)" : " SETUP (untested checklist)");
         const where = ran >= 1 ? `Price is at ${f(px)} and has already reached the short target, so the short trade is gone.` : ran >= .4 ? `Price is at ${f(px)}, already ${Math.round(ran * 100)} percent of the way to the short target, so entering now is a worse deal than the entry level.` : ran <= -.4 ? `Price is at ${f(px)}, back toward the stop, which is a better entry than the level but closer to being wrong.` : `Price is at ${f(px)}, still close to the entry.`;
         say.push(`All seven steps are done. That is a ${side} setup: entry ${f(e)}, stop loss ${f(stop)}.`, where, `Short target ${f(t1)}, the same distance as the stop. Long target ${f(tgt)}, about ${out.setup.rr} times the risk.`, ...(usd != null ? [`At the smallest lot, 0.01, that stop is about ${usd.toFixed(2)} dollars.`] : []), (counter ? "It goes against the daily trend, and trading the short-term direction without the daily did not make money when I tested it on past years. Paper trade only." : "This call is live and has not played out yet. The rule behind it did not make money when I tested it on past years, so take it as a paper trade and let the scorecard show how the live ones go.")); }
