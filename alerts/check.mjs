@@ -48,7 +48,8 @@ let BK = null; try { const j = await (await fetch("https://raw.githubusercontent
     if (now() - t < 1500) BK = j.symbols; } } catch (e) {}
 console.log(BK ? "broker feed: fresh" : "broker feed: not fresh, using the public feeds");
 const first = !state.started, lines = [];
-for (const sym of SYMBOLS) {
+const LIST = BK && !process.env.SYMBOLS ? [...new Set([...SYMBOLS, ...Object.keys(BK)])] : SYMBOLS;   // every market the broker feed carries
+for (const sym of LIST) {
   try {
     const bk = BK && BK[sym] && BK[sym].frames;
     if (!bk && !BIN[sym] && !TD) { console.log(sym + ": skipped (no TWELVE_KEY)"); continue; }

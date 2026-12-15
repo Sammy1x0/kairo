@@ -62,5 +62,14 @@ const KData = (() => {
     try { const d = await j('https://data-api.binance.vision/api/v3/ticker/24hr?symbols=%5B%22PAXGUSDT%22,%22BTCUSDT%22%5D');
       for (const x of d) { const s = x.symbol === "PAXGUSDT" ? "XAUUSD" : "BTCUSD"; quotes[s] = {symbol:s, price:+x.lastPrice, chg:+(+x.priceChangePercent).toFixed(2), digits:2}; } } catch (e) {}
     return Object.values(quotes); }
-  return {LOCAL, read, extra, tape, key, setKey, needsKey, digits, symbols};
+  /* one light checklist result per market, for the all-markets board. Uses the broker feed (one file for every market); on the PC it asks MT5, at most once a minute per market. */
+  const lc = {};
+  async function board() { const out = [];
+    for (const sym of Object.keys(Kairo.NAMES)) { try { let raw;
+        if (LOCAL) { const h = lc[sym]; if (h && Date.now() - h.t < 60000) raw = h.raw; else { raw = await local(sym); lc[sym] = {t:Date.now(), raw}; } } else raw = await broker(sym);
+        if (!raw) continue; const m = raw.frames.M15; if (Date.now() / 1000 - m[m.length - 1][0] > 2700) continue;   // market closed
+        const dg = digits(sym), r = Kairo.analyse(sym, raw.frames, dg, raw.bid);
+        out.push({symbol:sym, name:r.name, digits:dg, price:r.price, side:r.side, counter:r.counter, done:r.steps.filter(s => s.done).length, n:r.steps.length, setup:r.setup, stale:!!r.stale}); } catch (e) {} }
+    return out; }
+  return {LOCAL, read, extra, tape, key, setKey, needsKey, digits, symbols, board};
 })();

@@ -82,6 +82,9 @@
   #verdict { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:12px 14px; border-radius:14px; background:rgba(255,255,255,.04); border:1px solid var(--edge); }
   #verdict b { font-size:17px; letter-spacing:.04em; } #verdict small { font:11px var(--num); color:var(--dim); text-align:right; }
   #verdict.go { background:linear-gradient(135deg, rgba(61,220,151,.16), rgba(94,231,255,.08)); border-color:rgba(61,220,151,.45); } #verdict.go b { color:var(--up); }
+  #board { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:6px; margin-top:10px; }
+  #board button { display:flex; justify-content:space-between; gap:8px; padding:8px 10px; border-radius:10px; border:1px solid var(--edge); background:transparent; color:var(--dim); font:inherit; font-size:12px; cursor:pointer; text-align:left; }
+  #board button.cur { border-color:var(--a); color:var(--ink); } #board button.go { border-color:var(--gold); color:var(--gold); } #board b { font-weight:600; } #board .buy { color:var(--up); } #board .sell { color:var(--dn); }
   #watch { display:block; text-align:center; margin-top:10px; } #watch.on { color:#041018; background:linear-gradient(135deg,var(--a),var(--b)); border-color:transparent; font-weight:600; }
   #prog { height:4px; border-radius:9px; background:rgba(255,255,255,.07); margin:14px 2px 6px; overflow:hidden; } #prog i { display:block; height:100%; width:0; border-radius:9px; background:linear-gradient(90deg,var(--a),var(--b)); transition:width .9s cubic-bezier(.2,.8,.2,1); }
   #count { font:11px var(--num); color:var(--dim); letter-spacing:.12em; text-transform:uppercase; margin:0 2px 8px; display:flex; justify-content:space-between; }
@@ -152,7 +155,8 @@
     <div id="corebox" class="glass"><div id="state">sleeping</div><canvas id="core"></canvas><canvas id="face"></canvas><div id="caption"></div></div>
     <div id="panel" class="glass">
       <div id="verdict"><b>Standing by</b><small>no market loaded</small></div>
-      <button class="ghost" id="watch" hidden>Watch this market</button>
+      <button class="ghost" id="watch" hidden>Watch the markets</button>
+      <div id="board" hidden></div>
       <div id="prog"><i></i></div><div id="count"><span>Checklist</span><span id="cnum">0 / 7</span></div>
       <ol id="steps"></ol>
       <div id="bias"></div>
@@ -323,7 +327,7 @@ function tfFor(s) { const t = s.toLowerCase();
 function headline() { const d = data, t = tick[d.symbol]; $("sname").textContent = d.symbol + " · " + d.name; $("sprice").textContent = fmt(d.price, d.digits);
   const e = $("schg"); if (t) { e.className = t.chg >= 0 ? "up" : "dn"; e.textContent = (t.chg >= 0 ? "▲ " : "▼ ") + Math.abs(t.chg).toFixed(2) + "% today"; } else e.textContent = ""; }
 const vtext = d => d.setup ? "entry " + fmt(d.setup.entry, d.digits) + " · SL " + fmt(d.setup.stop, d.digits) + " · TP1 " + fmt(d.setup.t1, d.digits) + " · TP2 " + fmt(d.setup.target, d.digits) : (watchT ? "watching · " : "") + "checked " + new Date(d.as_of_utc.replace(" ", "T") + "Z").toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", second:"2-digit", hour12:false});
-function render() { const d = data; $("hero").classList.add("gone"); $("watch").hidden = false; headline();
+function render() { const d = data; $("hero").classList.add("gone"); $("watch").hidden = false; headline(); setTimeout(() => { boardT = 0; boardTick(false); }, 400);
   const v = $("verdict"); v.className = d.setup ? "go" : ""; v.firstElementChild.textContent = d.setup ? d.verdict.replace(" (untested checklist)", "") : (d.stale ? "No trade — move already ran" : "No trade");
   v.lastElementChild.textContent = vtext(d);
   const ol = $("steps"); ol.textContent = ""; const done = d.steps.filter(s => s.done).length, nxt = d.steps.findIndex(s => !s.done);
@@ -363,14 +367,24 @@ async function brainAsk(raw) { hush(); const id = runId; log("You", raw); setSta
   catch (e) { if (id !== runId) return; const fb = KB.answer(raw, data) || (data ? KB.summary(data) : null); await sayAll(["I could not reach my brain: " + e.message + ".", ...(fb ? ["Here is what I can tell you without it.", ...fb] : [])]); if (e.needKey) openFeed(); } }
 /* watch mode: recheck the market on screen and speak only when something changes */
 let watchT = 0, wake = null;
-async function watchTick() { if (!data || state === "speaking" || state === "thinking") return; const prev = data, sym = data.symbol;
+let boardPrev = {}, boardT = 0;
+async function boardTick(speak) { if (Date.now() - boardT < 25000) return; boardT = Date.now(); let rows; try { rows = await KData.board(); } catch (e) { return; }
+  const el = $("board"); el.hidden = rows.length < 2; el.textContent = ""; const calls = [];
+  for (const r of rows) { const bt = document.createElement("button"), a = document.createElement("b"), c = document.createElement("span"), p = boardPrev[r.symbol];
+    a.textContent = r.symbol; c.textContent = r.stale ? "ran" : r.side ? r.done + "/" + r.n + " " + r.side + (r.counter ? "*" : "") : "no trend"; if (r.side && !r.stale) c.className = r.side;
+    if (data && r.symbol === data.symbol) bt.className = "cur"; if (r.setup) bt.className = "go"; bt.append(a, c); bt.onclick = () => analyse(r.symbol); el.append(bt);
+    if (p && (!data || r.symbol !== data.symbol)) { if (r.setup && !p.setup) calls.push("Heads up: " + r.name + " just completed a " + r.side + " setup" + (r.counter ? ", against the daily" : "") + ". Tap it on the list to see the plan.");
+      else if (r.done > p.done && r.done >= 5 && !r.stale) calls.push(r.name + " is now at " + r.done + " of " + r.n + " for a " + r.side + "."); }
+    boardPrev[r.symbol] = r; }
+  if (speak && calls.length && state !== "speaking" && state !== "thinking") sayAll(calls.slice(0, 3)); }
+async function watchTick() { if (!data || state === "speaking" || state === "thinking") return; const prev = data, sym = data.symbol; boardTick(true);
   try { const r = await KData.read(sym); if (!data || data.symbol !== sym || state === "speaking") return; const a = prev.steps.filter(s => s.done).length, b = r.steps.filter(s => s.done).length, keep = tf; data = r; if (b !== a || !!r.setup !== !!prev.setup || !!r.stale !== !!prev.stale) render(); else { headline(); $("verdict").lastElementChild.textContent = vtext(r); } if (keep === "M5" || keep === "M1") tf = "M15"; setTf(keep);
     if (r.setup && !prev.setup) sayAll(["Heads up on " + r.name + ".", ...r.speech.slice(-2)], () => setTf("M15", "What I wait for"));
     else if (b > a) sayAll(["Update on " + r.name + ": " + b + " of " + r.steps.length + " steps are now done.", ...r.speech.slice(-1)], () => setTf("M15", "What I wait for"));
     else if (b < a) sayAll(["Update on " + r.name + ": the setup reset. " + b + " of " + r.steps.length + " steps are done."]); } catch (e) {} }
-$("watch").onclick = async () => { const w = $("watch"); if (watchT) { clearInterval(watchT); watchT = 0; try { localStorage.removeItem("kairo_watch"); } catch (e) {} w.classList.remove("on"); setState(state); w.textContent = "Watch this market"; try { wake && wake.release(); } catch (e) {} wake = null; return; }
+$("watch").onclick = async () => { const w = $("watch"); if (watchT) { clearInterval(watchT); watchT = 0; try { localStorage.removeItem("kairo_watch"); } catch (e) {} w.classList.remove("on"); setState(state); w.textContent = "Watch the markets"; try { wake && wake.release(); } catch (e) {} wake = null; return; }
   watchT = setInterval(watchTick, 15000); try { localStorage.setItem("kairo_watch", "1"); } catch (e) {} w.classList.add("on"); w.textContent = "Watching · tap to stop"; try { wake = await navigator.wakeLock.request("screen"); } catch (e) {}
-  sayAll(["I'm watching " + (data ? data.name : "the market") + ", checking every " + (data && data.broker ? (data.every > 200 ? "five minutes" : "minute") + ", on your broker's chart" : data && data.every > 60 ? "two minutes" : "fifteen seconds") + ". Keep me open and I'll speak up when something changes."]); };
+  sayAll(["I'm watching " + (data ? data.name : "the market") + (Object.keys(boardPrev).length > 1 ? " and the other markets on the list" : "") + ", checking every " + (data && data.broker ? (data.every > 200 ? "five minutes" : "minute") + ", on your broker's chart" : data && data.every > 60 ? "two minutes" : "fifteen seconds") + ". Keep me open and I'll speak up when something changes."]); };
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") { if (state === "speaking" && saying) { const p = {lines:saying.lines.slice(saying.i), pick:saying.pick}; hush(); paused = p; } }
   else { try { speechSynthesis.cancel(); } catch (e) {} KVoice.resume().then(() => { if (paused) { const p = paused; paused = null; sayAll(p.lines, p.pick); } }); } });
 document.addEventListener("visibilitychange", async () => { if (watchT && document.visibilityState === "visible") { try { wake = await navigator.wakeLock.request("screen"); } catch (e) {} watchTick(); } });
