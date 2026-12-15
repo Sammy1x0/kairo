@@ -61,15 +61,16 @@ const KGoogle = (() => {
   const walk = (o, type, field, out = []) => { if (Array.isArray(o)) o.forEach(x => walk(x, type, field, out)); else if (o && typeof o === "object") { if (o.type === type && typeof o[field] === "string") out.push(o[field]); else Object.values(o).forEach(x => walk(x, type, field, out)); } return out; };
   async function post(path, body, ms) { const r = await KNet(BASE + path, {method:"POST", headers:{"content-type":"application/json", "x-goog-api-key":key()}, body:JSON.stringify(body)}, ms || 22000); const j = await r.json().catch(() => null); return {ok:r.ok && !!j, status:r.status, j, m:JSON.stringify(j || "").slice(0, 400)}; }
   const hard = r => /API_KEY_INVALID|API key not valid|PERMISSION_DENIED/.test(r.m) || r.status === 429;
-  function fail(r) { const e = new Error(/API_KEY_INVALID|API key not valid/.test(r.m) ? "the Google key was not accepted" : r.status === 429 ? "the free Google limit is reached for now" : "Google did not answer"); e.needKey = /API_KEY/.test(r.m); e.status = r.status; e.detail = r.m; return e; }
+  function fail(r) { const e = new Error(/API_KEY_INVALID|API key not valid/.test(r.m) ? "the Google key was not accepted" : r.status === 429 ? "the free Google limit is reached for now" : r.status === 503 || r.status === 500 ? "Google's free service is overloaded right now" : r.status ? "Google refused the request (" + r.status + ")" : "Google did not answer in time"); e.needKey = /API_KEY/.test(r.m); e.status = r.status; e.detail = r.m; return e; }
   const parts = r => (r.j && r.j.candidates && r.j.candidates[0] && r.j.candidates[0].content && r.j.candidates[0].content.parts) || [];
   /* text: the generateContent route shown in AI Studio first, the Interactions route as a backup */
-  async function text(system, input, search) { const body = {system_instruction:{parts:[{text:system}]}, contents:[{role:"user", parts:[{text:input}]}]}; if (search) body.tools = [{google_search:{}}];
-    let r; try { r = await post("models/gemini-flash-latest:generateContent", body, search ? 14000 : 22000); } catch (e) { if (!search) throw e; r = {ok:false, status:0, m:""}; }   // slow search: answer without it
-    if (!r.ok && search && !hard(r)) { delete body.tools; r = await post("models/gemini-flash-latest:generateContent", body); }
-    if (r.ok) { const t = parts(r).filter(p => !p.thought && p.text).map(p => p.text).join(" ").trim(); if (t) return t; }
-    if (hard(r)) throw fail(r);
-    const r2 = await post("interactions", {model:"gemini-3.8-flash", system_instruction:system, input}); if (!r2.ok) throw fail(r.ok ? r2 : r);
+  async function text(system, input, search) { const body = {system_instruction:{parts:[{text:system}]}, contents:[{role:"user", parts:[{text:input}]}]}, pick = r => parts(r).filter(p => !p.thought && p.text).map(p => p.text).join(" ").trim();
+    const tryGen = async (model, ms, withSearch) => { const b = withSearch ? {...body, tools:[{google_search:{}}]} : body; try { return await post("models/" + model + ":generateContent", b, ms); } catch (e) { return {ok:false, status:0, m:e.message}; } };
+    let last = null;   // Google's free tier often answers "overloaded": try the main model (with search if asked), again without search, a lighter model, then the other route
+    for (const [model, ms, ws] of [["gemini-flash-latest", search ? 14000 : 18000, search], ["gemini-flash-latest", 14000, false], ["gemini-flash-lite-latest", 12000, false]]) {
+      const r = await tryGen(model, ms, ws); if (r.ok) { const t = pick(r); if (t) return t; } if (hard(r)) throw fail(r); last = r; if (r.status >= 500) await new Promise(z => setTimeout(z, 900)); }
+    let r2; try { r2 = await post("interactions", {model:"gemini-3.8-flash", system_instruction:system, input}, 14000); } catch (e) { r2 = {ok:false, status:0, m:e.message}; }
+    if (!r2.ok) throw fail(r2.status ? r2 : last);
     const steps = (r2.j.steps || []).filter(x => x.type === "model_output"); return (walk(steps.length ? steps : r2.j, "text", "text").join(" ") || r2.j.output_text || "").trim(); }
   /* speech: try the known routes once, remember the one that works. Returns {bytes, mime} or null */
   const bytes = b64 => { const bin = atob(b64), buf = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i); return buf; };

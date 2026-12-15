@@ -64,5 +64,20 @@ const KB = (() => {
     if (rule && (/work|test|good|profit|edge|result|reliable|use|trade|about|did|does/.test(t) || !con)) return [rule[0].say, "Verdict: " + rule[0].r + "."];
     if (con) return rule ? [con[1], rule[0].say] : [con[1]];
     return null; }
-  return {answer, RULES, CONCEPTS};
+  /* Plain answers about the checklist, built from the chart read itself. Works with no AI at all. */
+  function status(raw, d) { if (!d || !d.structure) return null; const t = " " + raw.toLowerCase().replace(/[?!.,']/g, " ") + " ";
+    const asks = /(trend|bias|4 ?h(r|our)?|four hour|1 ?h(r|our)?|one hour|daily|step|checklist).*(agree|not|why|when|flip|change|turn|need|still|stuck|yet)|(agree|why|when|flip|change|need|still|stuck).*(trend|bias|4 ?h|four hour|1 ?h|one hour|daily|step|checklist)|why (no|not|isn t there a) trade|waiting for|what s missing|what is missing|what do you need|were you watching|was it watching|are you watching|still watching/.test(t);
+    if (!asks) return null; return summary(d); }
+  function summary(d) { const W = {D1:"daily", H4:"four hour", H1:"one hour"}, f = v => Kairo.fmt(v, d.digits), want = d.side === "buy" ? "bull" : d.side === "sell" ? "bear" : null, out = [];
+    if (!want) return ["The daily chart has no clear trend on " + d.name + ", so I have no direction to look for and the checklist cannot start."];
+    out.push("The daily on " + d.name + " is " + want + "ish, so I am only looking for a " + d.side + ".");
+    for (const tf of ["H4", "H1"]) { const s = d.structure[tf], lvl = want === "bull" ? s.flip_up : s.flip_down;
+      if (s.bias === want) out.push("The " + W[tf] + " agrees.");
+      else out.push("The " + W[tf] + " is still " + (s.bias || "unclear") + (s.bos ? ", after breaking structure at " + f(s.bos.level) : "") + ". " + (lvl != null ? "It turns " + want + "ish when a " + W[tf] + " candle closes " + (want === "bull" ? "above " : "below ") + f(lvl) + "." : "It needs a fresh swing and then a close beyond it before it can turn.")); }
+    const nxt = d.steps.find(s => !s.done), n = d.steps.filter(s => s.done).length, off = ["H4", "H1"].some(tf => d.structure[tf].bias !== want);
+    if (d.stale) out.push("The setup already completed and ran, so I am not chasing it.");
+    else if (nxt) out.push(n + " of " + d.steps.length + " steps are done, so it is no trade yet. The next thing I need is: " + nxt.name.toLowerCase() + "." + (off ? " A trend only turns when price closes beyond a swing point, and that can take many hours or even days." : ""));
+    else out.push("All the steps are done.");
+    out.push("I checked at " + d.as_of_utc.slice(11, 16) + " UTC" + (d.every ? ", and while watching I check every " + (d.every > 60 ? "two minutes" : "fifteen seconds") : "") + ". Price is " + f(d.price) + "."); return out; }
+  return {answer, status, summary, RULES, CONCEPTS};
 })();

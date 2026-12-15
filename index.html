@@ -204,7 +204,7 @@ function setState(s) { state = s; const e = $("state"); e.textContent = s === "s
 
 /* ---------- price tape ---------- */
 async function tape() {
-  try { const t = await KData.tape(); if (!t.length) throw 0; const el = $("tape").firstElementChild; el.textContent = "";
+  try { const t = await KData.tape(); if (!t.length) throw 0; if (data) for (const r of t) if (r.symbol === data.symbol) r.price = data.price;   // one price for the market on screen const el = $("tape").firstElementChild; el.textContent = "";
     for (let pass = 0; pass < 2; pass++) for (const r of t) { tick[r.symbol] = r; const sp = document.createElement("span"), b = document.createElement("b"), c = document.createElement("span");
       b.textContent = r.symbol; c.className = r.chg >= 0 ? "up" : "dn"; c.textContent = "  " + (r.chg >= 0 ? "▲ " : "▼ ") + Math.abs(r.chg).toFixed(2) + "%"; sp.append(b, fmt(r.price, r.digits), c); el.appendChild(sp); }
     $("live").className = "ok"; $("live").lastElementChild.textContent = KData.LOCAL ? "MT5 live" : "Feed live"; if (data) headline();
@@ -348,7 +348,7 @@ function handle(raw) { const t = raw.toLowerCase().trim(); if (!t) return;
   if (/wait|next|missing|need/.test(t) && data) { const n = data.steps.find(s => !s.done); return sayAll([n ? "I am waiting for this: " + n.name + "." : "Every step is done. " + data.speech[data.speech.length - 1]], () => setTf("M15", "What I wait for")); }
   if (/analy[sz]e|look at|check|again|update|refresh/.test(t)) return analyse($("sym").value);
   if (/how are you|hello|\bhi\b|\bhey\b|good (morning|afternoon|evening)/.test(t)) return sayAll(["I'm here and ready. Tell me which market to look at."]);
-  const any = KB.answer(raw, data); if (any) { log("You", raw); return sayAll(any); }
+  const any = KB.answer(raw, data) || KB.status(raw, data); if (any) { log("You", raw); return sayAll(any); }
   sayAll(["I can analyse a market, tell you what I am waiting for, or answer from what has been tested. Try: analyse gold, or, what works?"]); }
 for (const m in KBrain.MODELS) { const o = document.createElement("option"); o.value = m; o.textContent = KBrain.MODELS[m]; $("brainmodel").appendChild(o); }
 function openFeed() { $("feedkey").value = KData.key(); $("brainkey").value = KBrain.key(); $("brainmodel").value = KBrain.model(); $("googlekey").value = KGoogle.key(); pickVoice(); $("voiceinfo").textContent = KVoice.status(); [["st_feed", KData.key()], ["st_google", KGoogle.key()], ["st_brain", KBrain.key()]].forEach(([id, v]) => { $(id).textContent = v ? "On" : "Not set"; $(id).className = v ? "ok" : ""; }); $("feedbox").showModal(); }
@@ -358,8 +358,9 @@ $("feed").onclick = openFeed;
 $("feedsave").onclick = () => { KData.setKey($("feedkey").value); KBrain.setKey($("brainkey").value); KBrain.setModel($("brainmodel").value); KGoogle.setKey($("googlekey").value); try { localStorage.setItem("kairo_voice", $("voicesel").value); } catch (e) {} pickVoice(); KBrain.reset(); $("feedbox").close(); caption(KBrain.on() ? "Saved. The AI brain is on." : "Saved on this device."); };
 let clearArm = 0; $("feedclear").onclick = () => { const bt = $("feedclear"); if (!clearArm) { bt.textContent = "Tap again to remove"; bt.style.color = "var(--dn)"; bt.style.borderColor = "var(--dn)"; clearArm = setTimeout(() => { clearArm = 0; bt.textContent = "Remove all keys"; bt.style.color = bt.style.borderColor = ""; }, 4000); return; } clearTimeout(clearArm); clearArm = 0; bt.textContent = "Remove all keys"; bt.style.color = bt.style.borderColor = ""; KData.setKey(""); KBrain.setKey(""); KGoogle.setKey(""); $("feedbox").close(); caption("Keys removed from this device."); };
 async function brainAsk(raw) { hush(); const id = runId; log("You", raw); setState("thinking"); caption("…");
+  const st = KB.status(raw, data); if (st) return sayAll(st);
   try { const lines = await KBrain.ask(raw, data); if (id !== runId) return; return sayAll(lines || KB.answer(raw, data) || ["I would rather not answer that one. Ask me about the chart or about what has been tested."]); }
-  catch (e) { if (id !== runId) return; const fb = KB.answer(raw, data); await sayAll(["I could not reach my brain: " + e.message + ".", ...(fb ? ["Here is my built-in answer.", ...fb] : [])]); if (e.needKey) openFeed(); } }
+  catch (e) { if (id !== runId) return; const fb = KB.answer(raw, data) || (data ? KB.summary(data) : null); await sayAll(["I could not reach my brain: " + e.message + ".", ...(fb ? ["Here is what I can tell you without it.", ...fb] : [])]); if (e.needKey) openFeed(); } }
 /* watch mode: recheck the market on screen and speak only when something changes */
 let watchT = 0, wake = null;
 async function watchTick() { if (!data || state === "speaking" || state === "thinking") return; const prev = data, sym = data.symbol;

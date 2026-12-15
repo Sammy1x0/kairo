@@ -21,7 +21,7 @@ const Kairo = (() => {
       else if (sl && c < sl[1]) { let j = sl[0]; for (let i = sl[0]; i <= t; i++) if (b[i][2] > b[j][2]) j = i; const x = b[j];
         bias = "bear"; bos = {i:t, level:sl[1]}; zone = {lo:Math.max(Math.min(Math.min(x[1], x[4]), x[2] - .3 * w), x[2] - 1.5 * w), hi:x[2], i:j, kind:"supply"}; sl = null; }
       if (zone && ((zone.kind === "demand" && c < zone.lo) || (zone.kind === "supply" && c > zone.hi))) zone = {...zone, broken:true}; }
-    return {bias, bos, zone, swing_high:lastH, swing_low:lastL}; }
+    return {bias, bos, zone, swing_high:lastH, swing_low:lastL, flip_up:sh ? sh[1] : null, flip_down:sl ? sl[1] : null}; }
   function ema(v, span) { const al = 2 / (span + 1), out = [v[0]]; for (let i = 1; i < v.length; i++) out.push(al * v[i] + (1 - al) * out[i-1]); return out; }
   function m15Context(b) { const c = b.map(x => x[4]), e9 = ema(c, 9), e21 = ema(c, 21), d = c.map((_, i) => e9[i] - e21[i]), n = d.length; let since = 0;
     for (let i = n - 1; i > 0; i--) { if ((d[i] > 0) !== (d[n-1] > 0)) break; since++; }
