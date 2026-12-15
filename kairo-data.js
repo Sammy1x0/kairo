@@ -72,5 +72,7 @@ const KData = (() => {
         const cl = m.slice(-15, -1), ar = cl.reduce((a, b) => a + b[2] - b[3], 0) / (cl.length || 1), mv = r.price - m[m.length - 1][1];
         out.push({spike:ar > 0 ? mv / ar : 0, move:mv, bar:m[m.length - 1][0], symbol:sym, name:r.name, digits:dg, price:r.price, side:r.side, counter:r.counter, done:r.steps.filter(s => s.done).length, n:r.steps.length, setup:r.setup, stale:!!r.stale, ran:r.ran || null}); } catch (e) {} }
     return out; }
-  return {LOCAL, read, extra, tape, key, setKey, needsKey, digits, symbols, board};
+  /* high-importance news in the next 24 hours, from the broker feed: [{t, cur, name}] soonest first */
+  const news = () => (lv && Array.isArray(lv.news) ? lv.news : []).filter(n => Array.isArray(n) && n[0] * 1000 > Date.now() - 60000).map(n => ({t:n[0], cur:String(n[1]), name:String(n[2])})).sort((a, b) => a.t - b.t);
+  return {LOCAL, read, extra, tape, key, setKey, needsKey, digits, symbols, board, news};
 })();

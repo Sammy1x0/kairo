@@ -1,11 +1,11 @@
 name: Kairo sudden move
 on:
   repository_dispatch:
-    types: [spike]
+    types: [spike, news]
 permissions:
   contents: read
 concurrency:
-  group: spike-${{ github.event.client_payload.symbol }}-${{ github.event.client_payload.bar }}
+  group: ${{ github.event.action }}-${{ github.event.client_payload.symbol }}-${{ github.event.client_payload.bar }}
   cancel-in-progress: false
 jobs:
   tell:
@@ -17,10 +17,11 @@ jobs:
         uses: actions/cache@v4
         with:
           path: alerts/.spike
-          key: spike-${{ github.event.client_payload.symbol }}-${{ github.event.client_payload.bar }}
+          key: ${{ github.event.action }}-${{ github.event.client_payload.symbol }}-${{ github.event.client_payload.bar }}
       - if: steps.seen.outputs.cache-hit != 'true'
         run: mkdir -p alerts/.spike && date > alerts/.spike/sent && node alerts/spike.mjs
         env:
+          EVENT: ${{ github.event.action }}
           PAYLOAD: ${{ toJSON(github.event.client_payload) }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

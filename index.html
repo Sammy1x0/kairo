@@ -367,7 +367,7 @@ async function brainAsk(raw) { hush(); const id = runId; log("You", raw); setSta
   catch (e) { if (id !== runId) return; const fb = KB.answer(raw, data) || (data ? KB.summary(data) : null); await sayAll(["I could not reach my brain: " + e.message + ".", ...(fb ? ["Here is what I can tell you without it.", ...fb] : [])]); if (e.needKey) openFeed(); } }
 /* watch mode: recheck the market on screen and speak only when something changes */
 let watchT = 0, wake = null;
-let boardPrev = {}, boardT = 0, spikeSaid = {};
+let boardPrev = {}, boardT = 0, spikeSaid = {}, newsSaid = {};
 const moveSize = r => r.symbol === "XAUUSD" || r.symbol === "BTCUSD" ? Math.abs(r.move).toFixed(r.symbol === "BTCUSD" ? 0 : 2) + " dollars" : Math.round(Math.abs(r.move) / (/JPY/.test(r.symbol) ? .01 : .0001)) + " pips";
 async function boardTick(speak) { if (Date.now() - boardT < 25000) return; boardT = Date.now(); let rows; try { rows = await KData.board(); } catch (e) { return; }
   const el = $("board"); el.hidden = rows.length < 2; el.textContent = ""; const calls = [];
@@ -378,6 +378,8 @@ async function boardTick(speak) { if (Date.now() - boardT < 25000) return; board
       else if (r.done > p.done && r.done >= 5 && !r.stale) calls.push(r.name + " is now at " + r.done + " of " + r.n + " for a " + r.side + "."); }
     if (Math.abs(r.spike) >= 1.5 && spikeSaid[r.symbol] !== r.bar) { spikeSaid[r.symbol] = r.bar; calls.unshift("Sudden move: " + r.name + " just " + (r.move < 0 ? "dropped " : "jumped ") + moveSize(r) + " inside this 15 minute candle. Probably news. Careful, the spread is wide right now."); }
     boardPrev[r.symbol] = r; }
+  const nw = KData.news(); if (nw.length) { const n = nw[0], d = document.createElement("small"); d.style.cssText = "grid-column:1/-1;color:var(--dim);font-size:11px;padding:2px 2px 0"; d.textContent = "Next big news: " + n.cur + " at " + new Date(n.t * 1000).toTimeString().slice(0, 5) + " · " + n.name; el.append(d); el.hidden = false; }
+  for (const n of nw) { const left = n.t * 1000 - Date.now(), k = n.cur + n.t; if (left > 0 && left <= 15 * 60000 && !newsSaid[k]) { newsSaid[k] = 1; calls.unshift("Big " + n.cur + " news in about " + Math.max(1, Math.round(left / 60000)) + " minutes: " + n.name + ". Expect a sudden move and a wide spread."); } }
   if (speak && calls.length && state !== "speaking" && state !== "thinking") sayAll(calls.slice(0, 3)); }
 async function watchTick() { if (!data || state === "speaking" || state === "thinking") return; const prev = data, sym = data.symbol; boardTick(true);
   try { const r = await KData.read(sym); if (!data || data.symbol !== sym || state === "speaking") return; const a = prev.steps.filter(s => s.done).length, b = r.steps.filter(s => s.done).length, keep = tf; data = r; if (b !== a || !!r.setup !== !!prev.setup || !!r.stale !== !!prev.stale) render(); else { headline(); $("verdict").lastElementChild.textContent = vtext(r); } if (keep === "M5" || keep === "M1") tf = "M15"; setTf(keep);
