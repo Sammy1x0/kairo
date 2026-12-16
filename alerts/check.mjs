@@ -15,7 +15,7 @@ const srcOf = name => [path.join(here, "..", name), path.join(here, "..", "stati
 vm.runInContext(fs.readFileSync(srcOf("kairo-core.js"), "utf8") + ";globalThis.Kairo = Kairo;", ctx);
 const Kairo = ctx.Kairo;
 const optional = (file, name) => { try { vm.runInContext(fs.readFileSync(srcOf(file), "utf8") + `;globalThis.${name} = ${name};`, ctx); return ctx[name] || null; } catch (e) { console.log(`${file}: not loaded (${e.message.slice(0, 80)})`); return null; } };
-const KEngine = optional("kairo-engine.js", "KEngine"), KRisk = optional("kairo-risk.js", "KRisk");
+const KEngine = optional("kairo-engine.js", "KEngine"), KRisk = optional("kairo-risk.js", "KRisk"), KNews = optional("kairo-news.js", "KNews");
 
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN || "", CHAT = process.env.TELEGRAM_CHAT_ID || "", TD = process.env.TWELVE_KEY || "";
 const SYMBOLS = (process.env.SYMBOLS || "XAUUSD,BTCUSD,EURUSD,GBPUSD").split(",").map(s => s.trim().toUpperCase()).filter(Boolean);
@@ -134,6 +134,7 @@ async function followPaper(id, frames) { const op = state.kopen[id], bars = fram
   await send(`Kairo here. The ${nm} ${op.hz} ${op.side} from ${f(op.entry)} ${what}\n\n${tallyLine(op.hz)}\n\nPaper results from a rule that failed its backtest, counted from the price I messaged, not from a real fill. Nothing was traded.`); }
 
 if (BK && KEngine) { const tNow = now(), news = LV && Array.isArray(LV.news) ? LV.news.filter(n => Array.isArray(n)).map(n => ({t:n[0], cur:n[1], name:n[2]})) : [], seenFrames = {};
+  const released = LV && Array.isArray(LV.released) ? LV.released.filter(n => Array.isArray(n) && n.length >= 6).map(n => ({t:n[0], cur:String(n[1]), id:String(n[2]), actual:n[3], forecast:n[4], name:String(n[5])})) : [];   // releases with actual and forecast, for the news read
   for (const sym of LIST) { try { const d = BK[sym]; if (!d || !d.frames) continue;
       const dg = d.digits != null ? d.digits : digits(sym), f = v => KEngine.fmt(v, dg), nm = ({XAUUSD:"Gold", BTCUSD:"Bitcoin"}[sym] || sym), q = quote(sym);
       const m15 = d.frames.M15, lastQ = q ? q.bid : Number.isFinite(d.bid) ? d.bid : null, cl15 = m15.slice(-15, -1), ar15 = cl15.reduce((a, b) => a + b[2] - b[3], 0) / (cl15.length || 1);
@@ -151,6 +152,7 @@ if (BK && KEngine) { const tNow = now(), news = LV && Array.isArray(LV.news) ? L
         const k = usdPer(sym, s.entry), loss = rk && rk.lossAtMinLotUsd != null ? rk.lossAtMinLotUsd : k ? Math.round(k * s.risk * 100) / 100 : null;
         const left = Math.max(0, KEngine.CFG.fresh - s.ageBars), mins = Math.max(1, Math.round(s.ageSec / 60));
         const moveNote = Math.abs(moveX) >= 1.5 ? `\n\nThis came during a sudden move: the current 15-minute candle has ${moveX < 0 ? "dropped" : "risen"} ${Math.abs(moveX).toFixed(1)} times a normal candle's range. The spread is often wide right after a move like that; check it before anything else.` : "";
+        let newsNote = ""; try { const nr = KNews ? KNews.read(sym, released, tNow) : null; if (nr) newsNote = "\n\nNews read: " + KNews.say(nr, sym, tNow, s.side).join(" "); } catch (e) { console.log(sym + ": news read error " + e.message); }   // context only
         const scalpNote = hz === "scalp" ? "\n\nAbout scalp alerts: I look at most once per five-minute candle and a scalp entry stays open for about three minutes, so I miss most of them and say nothing about those. This one was still open when I looked. By the time you read this it has probably gone: check the live price against the limit above first." : "";
         if (!loud) console.log(`${sym} ${hz}: entry confirmed (${s.side} ${s.entry}), followed on paper, not sent (rule not validated; PAPER_ALERTS is off)`);
         else await send(`Kairo here. ${nm}: ENTRY CONFIRMED on the ${hz} read, a ${s.side}${s.trendFollowing ? " with" : " against"} the ${say[H.ctx]} trend, from the ${s.where}. PAPER ONLY.\n\n` +
@@ -160,7 +162,7 @@ if (BK && KEngine) { const tNow = now(), news = LV && Array.isArray(LV.news) ? L
           `Confirmed about ${mins} minute${mins === 1 ? "" : "s"} ago at ${hhmm(s.confirmedT)}. ${left > 0 ? `It stays enterable for about ${left} more ${say[H.trg]} candle${left === 1 ? "" : "s"}` : `This is the last ${say[H.trg]} candle it is enterable on`}, and only while price is no worse than ${f(s.entryMax)}. Past that, leave it.\n` +
           `It is finished if price ${s.dir > 0 ? "falls to" : "rises to"} the stop, or if the first target is not reached within ${s.timeStopBars} ${say[H.trg]} candles (${hhmm(s.expiresT)}).\n\n` +
           `For it: ${s.reasonsFor.join("; ")}.` + (s.against.length ? `\nAgainst it: ${s.against.join("; ")}.` : "") +
-          `\n\n${FAILED} Demo or paper only. I never place trades.` + moveNote + scalpNote +
+          `\n\n${FAILED} Demo or paper only. I never place trades.` + newsNote + moveNote + scalpNote +
           `\n\nI will follow it on paper and message you when it reaches the first target, the stop or the time limit.\n\n(Read from your broker's chart. Engine ${read.version}, ${read.config}.)`);
         state.kseen.push(s.id); if (state.kseen.length > 400) state.kseen.splice(0, state.kseen.length - 400);
         state.kopen[s.id] = {sym, hz, side:s.side, dir:s.dir, dg, trg:H.trg, entry:s.entry, stop:s.stop, stopChart:s.stopChart, t1:s.t1, t1Chart:s.t1Chart, rr1:s.rr1, risk:s.risk, spread:s.spread, t:s.confirmedT, expiresT:s.expiresT, timeStop:s.timeStopBars, quiet:!loud}; }

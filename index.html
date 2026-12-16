@@ -219,7 +219,7 @@
   <h4>By kind of setup</h4><div id="histstats"></div>
   <h4>Entries</h4><div id="histlist"></div>
   <div class="row" style="margin-top:14px"><button class="ghost" id="histclear">Clear history</button><button class="go" id="histexport">Export</button></div></dialog>
-<script src="kairo-core.js"></script><script src="kairo-engine.js"></script><script src="kairo-risk.js"></script><script src="kairo-journal.js"></script><script src="kairo-knowledge.js"></script><script src="kairo-data.js"></script><script src="kairo-brain.js"></script>
+<script src="kairo-core.js"></script><script src="kairo-engine.js"></script><script src="kairo-risk.js"></script><script src="kairo-journal.js"></script><script src="kairo-news.js"></script><script src="kairo-knowledge.js"></script><script src="kairo-data.js"></script><script src="kairo-brain.js"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -449,6 +449,7 @@ function card(hz) { const d = data, m = d.mtf, o = m.horizons[hz], H = KEngine.C
   if (o.blocks.length) line("Engine blocks it", o.blocks.map(b => b.text).join("; ") + ".");
   if (s) { line("For", s.reasonsFor.join("; ") + "."); if (s.against.length) line("Against", s.against.join("; ") + "."); line("Invalid if", s.invalidIf.join("; or ") + "."); }
   if (!s && o.plan) { const ev = KB.evidence(hz, d.symbol); if (ev) line("Tested record", cap(ev) + "."); }   /* a plan is shown with the horizon's measured record too, not only a full setup */
+  if (d.newsRead) line("News read", KB.newsSay(d, s ? s.side : o.candidate ? o.candidate.side : null).join(" "));   /* context from the tested news rule; it changes no status */
   if (p) line("Paper journal", KB.paperSay(o, m.digits));
   if (s) { const gb = el("div", "gate"), min = g && g.lossAtMinLotUsd != null && !g.blocks.some(x => x.code === "NO_BALANCE") ? ` At 0.01 lot the stop loses ${usd(g.lossAtMinLotUsd)}.` : "";
     if (p && p.taken && p.id === s.id) { gb.classList.add("ok"); gb.textContent = `Risk gate: taken on paper · ${p.lots} lots · loses ${usd(p.lossUsd)} at the stop.` + (p.lossAtMinLotUsd != null ? ` At 0.01 lot the stop loses ${usd(p.lossAtMinLotUsd)}.` : ""); }
@@ -551,6 +552,7 @@ async function boardTick(speak) { if (Date.now() - boardT < 25000) return; board
 async function watchTick() { if (!data || state === "speaking" || state === "thinking") return; const prev = data, sym = data.symbol; boardTick(true);
   try { const r = await KData.read(sym); if (!data || data !== prev || state === "speaking") return; const calls = process(r);
     if (prev.viewOnly) for (const t in prev.viewOnly) if (!r.candles[t]) { r.candles[t] = prev.candles[t]; (r.viewOnly || (r.viewOnly = {}))[t] = true; }   // keep a view-only chart on screen; it is refreshed below
+    const nr = r.newsRead; if (nr && nr.side && !nr.pending && mark("news|" + sym + "|" + nr.t)) calls.push(...KB.newsSay(r, null));   // a new news lean on this market, said once
     data = r; if (sig(r) !== lastSig) render(); else { r.hz = hzNow(); headline(); $("verdict").lastElementChild.textContent = vtext(r); }
     if (r.viewOnly && r.viewOnly[tf]) KData.extra(sym, tf).then(b => { if (data === r) { r.candles[tf] = b; draw(); } }).catch(() => {});
     setTf(tf); if (calls.length) sayAll(calls.slice(0, 5), () => {}); } catch (e) {} }

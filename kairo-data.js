@@ -62,6 +62,7 @@ const KData = (() => {
     const dg = digits(sym), r = Kairo.analyse(sym, raw.frames, dg, raw.bid), show = {D1:160, H4:160, H1:160, M15:192, M5:192, M1:192}, m = raw.frames.M15, d = raw.frames.D1;
     r.candles = {}; for (const tf in raw.frames) r.candles[tf] = raw.frames[tf].slice(-show[tf]);
     r.frames = raw.frames; r.feedT = raw.feedT || sec(); Object.assign(r, engine(sym, raw)); try { r.move = moveOf(raw); } catch (e) { r.move = null; }
+    try { r.newsRead = typeof KNews !== "undefined" ? KNews.read(sym, released(), sec()) : null; } catch (e) { r.newsRead = null; }   // context only: no status changes
     r.as_of_utc = new Date().toISOString().slice(0, 19).replace("T", " "); r.every = raw.broker ? (raw.live ? 60 : 300) : fast ? 15 : 120; r.broker = !!raw.broker; r.source = raw.source; r.data_age_min = Math.round((Date.now() / 1000 - m[m.length - 1][0]) / 60);
     if (r.data_age_min > 45) { r.verdict = "NO TRADE"; r.setup = null; r.speech.push("The last price bar is old, so the market is closed or the data is stale. No trade."); }
     if (d.length > 1) quotes[sym] = {symbol:sym, price:r.price, chg:Math.round((r.price / d[d.length - 2][4] - 1) * 10000) / 100, digits:dg};
@@ -100,7 +101,9 @@ const KData = (() => {
         const mo = moveOf(raw);
         out.push({spike:mo.x, move:mo.move, bar:mo.bar, symbol:sym, name:Kairo.NAMES[sym], digits:dg, price:px, horizon:mtf ? mtf.auto : null, status:o ? o.status : null, id:o ? o.id : null, side, mtf, frames:raw.frames, feedT:raw.feedT || sec()}); } catch (e) {} }
     return out; }
+  /* high-importance releases of the last nine hours with actual and forecast, from the broker feed (KNews reads them) */
+  const released = () => (lv && Array.isArray(lv.released) ? lv.released : []).filter(n => Array.isArray(n) && n.length >= 6).map(n => ({t:n[0], cur:String(n[1]), id:String(n[2]), actual:n[3], forecast:n[4], name:String(n[5])}));
   /* high-importance news in the next 24 hours, from the broker feed: [{t, cur, name}] soonest first */
   const news = () => (lv && Array.isArray(lv.news) ? lv.news : []).filter(n => Array.isArray(n) && n[0] * 1000 > Date.now() - 60000).map(n => ({t:n[0], cur:String(n[1]), name:String(n[2])})).sort((a, b) => a.t - b.t);
-  return {LOCAL, read, extra, tape, key, setKey, needsKey, digits, symbols, board, news, TYPICAL};
+  return {LOCAL, read, extra, tape, key, setKey, needsKey, digits, symbols, board, news, released, TYPICAL};
 })();

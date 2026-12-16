@@ -69,8 +69,12 @@ const KB = (() => {
     if (!p.outcome) return `The ${what} is open on paper: a ${p.side} from ${f(p.entry)}, stop ${f(p.stop)}, target ${f(p.t1)}.`;
     return `The ${what} is finished on paper: ${p.outcome.reason === "target" ? "it reached the target" : p.outcome.reason === "stop" ? "it hit the stop" : "it ran out of time"}, ${p.outcome.r >= 0 ? "plus" : "minus"} ${Math.abs(p.outcome.r)} R.`; }
   /* the full spoken read of one horizon: KEngine's own sentences, then the journal, the risk gate and the paper-only reminder */
+  /* the news read in plain words (KNews), with whether a setup's side goes with it; context only */
+  const newsSay = (d, side) => { try { return typeof KNews !== "undefined" && d && d.newsRead ? KNews.say(d.newsRead, d.symbol, Math.floor(Date.now() / 1000), side || null) : []; } catch (e) { return []; } };
+  const sideOf = o => o.setup ? o.setup.side : o.candidate ? o.candidate.side : null;
   function read(d, hz) { const m = d && d.mtf; if (!m) return ["I could not compute the multi-timeframe read for " + (d ? d.name : "this market") + "."]; hz = m.horizons[hz] ? hz : cur(d).hz; const o = m.horizons[hz], out = KEngine.say(m, hz, d.name);
     if (o.setup) { const ev = evidence(o.setup.evidenceKey, m.symbol); out.splice(Math.min(2, out.length), 0, "Before the levels, the record: " + (ev || "this way of reading did not pass its backtest") + ". So this is paper only, not a trade."); }   // the record comes before any entry line
+    out.push(...newsSay(d, sideOf(o)));
     const p = paperSay(o, m.digits); if (p) out.push(p); const g = o.status === KEngine.STATUS.ENTRY ? gateSay(o) : null; if (g) out.push(g);
     if (o.setup) out.push("I do not place trades.");
     return out; }
@@ -103,7 +107,8 @@ const KB = (() => {
     if (o.plan && !o.setup) out.push(o.plan); if (o.paper) out.push(paperSay(o, m.digits));
     if (o.setup) { const ev = evidence(o.setup.evidenceKey, m.symbol); out.push("Before the levels, the record: " + (ev || "this way of reading did not pass its backtest") + ". So this is paper only, not a trade.", ...KEngine.say(m, hz, d.name).slice(2)); }
     else if (o.next) out.push("What I am waiting for: " + o.next + ".");
+    out.push(...newsSay(d, sideOf(o)));
     const g = o.status === KEngine.STATUS.ENTRY ? gateSay(o) : null; if (g) out.push(g);
     out.push("I checked at " + new Date(d.as_of_utc.replace(" ", "T") + "Z").toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", hour12:false}) + " your time" + (d.every ? ", and while watching " + (d.broker ? "I get your broker's chart about every " + (d.every > 200 ? "five minutes" : "minute") : "I check every " + (d.every > 60 ? "two minutes" : "fifteen seconds")) : "") + ". Price is " + f(m.price) + "."); return out.filter(Boolean); }
-  return {answer, status, summary, read, gateSay, paperSay, evidence, EVIDENCE, cur, RULES, CONCEPTS};
+  return {answer, status, summary, read, gateSay, paperSay, newsSay, evidence, EVIDENCE, cur, RULES, CONCEPTS};
 })();
