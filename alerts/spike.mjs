@@ -5,8 +5,14 @@ import { readFileSync } from "node:fs";
 // The payload is read from the event file, not passed through the workflow env, so it is not printed in the public run log.
 let p; try { p = process.env.PAYLOAD ? JSON.parse(process.env.PAYLOAD) : (JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8")).client_payload || {}); } catch (e) { p = {}; }
 const QUIET = process.env.EVENT === "note" && !process.env.DRY;   // position notes are private: never print them in the run log
+async function post(url, body) {   // up to 3 tries, so a brief network or Telegram hiccup does not lose an alert
+  for (let i = 0; ; i++) {
+    try { const r = await fetch(url, {method:"POST", headers:{"content-type":"application/json"}, body});
+          if (r.ok || i >= 2 || (r.status < 500 && r.status !== 429)) return r; }
+    catch (e) { if (i >= 2) throw e; }
+    await new Promise(z => setTimeout(z, 5000 * (i + 1))); } }
 async function send(text) { if (!QUIET) console.log(text); const tok = process.env.TELEGRAM_BOT_TOKEN, chat = process.env.TELEGRAM_CHAT_ID; if (process.env.DRY || !tok || !chat) return;
-  const r = await fetch(`https://api.telegram.org/bot${tok}/sendMessage`, {method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify({chat_id:chat, text})}); console.log("telegram:", r.status); if (!r.ok) process.exit(1); }
+  const r = await post(`https://api.telegram.org/bot${tok}/sendMessage`, JSON.stringify({chat_id:chat, text})); console.log("telegram:", r.status); if (!r.ok) process.exit(1); }
 if (process.env.EVENT === "note") {   // plain status note from the laptop position watcher (read-only)
   const t = String(p.text || "").replace(/[^\w .,:;%/()+\-₦$\n']/g, "").slice(0, 600); if (t) await send("Kairo here. " + t); process.exit(0); }
 if (process.env.EVENT === "news") {   // heads-up before scheduled high-importance news

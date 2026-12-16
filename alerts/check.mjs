@@ -50,9 +50,15 @@ async function twelve(sym) { const fr = {}, s = sym.slice(0, 3) + "/" + sym.slic
     fr[tf] = d.values.map(v => [Date.parse(v.datetime.replace(" ", "T") + (v.datetime.length > 10 ? "Z" : "T00:00:00Z")) / 1000, +v.open, +v.high, +v.low, +v.close]);
     if (ttl) state.bars[ck] = {t:now(), v:fr[tf]}; }
   return fr; }
+async function post(url, body) {   // up to 3 tries, so a brief network or Telegram hiccup does not lose an alert
+  for (let i = 0; ; i++) {
+    try { const r = await fetch(url, {method:"POST", headers:{"content-type":"application/json"}, body});
+          if (r.ok || i >= 2 || (r.status < 500 && r.status !== 429)) return r; }
+    catch (e) { if (i >= 2) throw e; }
+    await new Promise(z => setTimeout(z, 5000 * (i + 1))); } }
 async function send(text) { console.log("---\n" + text);
   if (!TOKEN || !CHAT) { console.log("(Telegram secrets not set: printed only)"); return; }
-  const r = await fetch(`https://api.telegram.org/bot${TOKEN}/sendMessage`, {method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify({chat_id:CHAT, text, disable_web_page_preview:true})});
+  const r = await post(`https://api.telegram.org/bot${TOKEN}/sendMessage`, JSON.stringify({chat_id:CHAT, text, disable_web_page_preview:true}));
   if (!r.ok) console.log("telegram send failed: HTTP " + r.status); }
 
 /* the broker's own candles, published by the laptop while MT5 is open; used first when fresh */
