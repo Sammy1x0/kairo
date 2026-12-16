@@ -24,3 +24,4 @@ jobs:
           EVENT: ${{ github.event.action }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          MOVE_ALERT_X: ${{ vars.MOVE_ALERT_X }}      # moves smaller than this many normal candles go to Kairo's check only (default 2.5)

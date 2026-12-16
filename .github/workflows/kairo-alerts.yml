@@ -4,7 +4,7 @@ on:
     - cron: "*/15 * * * *"
   workflow_dispatch:
   repository_dispatch:
-    types: [bar]          # sent by KairoFeed after each new five-minute bar, because the schedule above rarely fires
+    types: [bar, spike]   # KairoFeed: each new five-minute bar (the schedule above rarely fires), and each sudden move, so Kairo re-reads at once
 permissions:
   contents: read
 concurrency:

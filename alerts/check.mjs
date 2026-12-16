@@ -95,12 +95,7 @@ for (const sym of LIST) {
     lines.push(r.stale ? `${nm}: the last ${r.side || ""} setup already played out${o ? (o.open ? ", still open at " : o.r > 0 ? ", long target hit, " : ", stopped out, ") + um : ""}. Waiting for a fresh one.` : done >= 4 ? `${nm}: close. ${done} of ${n} steps in for a ${r.side}.` : `${nm}: nothing yet${r.side ? ", leaning " + r.side : ""}.`);
     if (!first) {
       const key = r.marks.confirm ? r.marks.confirm.time : 0;
-      if (r.setup && key !== prev.setup && !PAPER) console.log(`${sym}: full checklist setup, not sent (the checklist was rejected in testing; PAPER_ALERTS is off)`);
-      else if (r.setup && key !== prev.setup) {
-        await send(`Kairo here. ${nm} just gave me a full ${r.setup.side} setup, all 7 steps, at ${f(r.price)}.\n\nThe plan: ${r.setup.side} around ${f(r.setup.entry)}, stop loss ${f(r.setup.stop)}.\nShort target: ${f(r.setup.t1)} (same distance as the stop).\nLong target: ${f(r.setup.target)} (about ${r.setup.rr}x the risk).${r.setup.risk_usd != null ? "\nAt 0.01 lot the stop is about $" + r.setup.risk_usd.toFixed(2) + "." : ""}\n\nWhat to do: open ${sym} on MT5 and check price is still near that entry. If it has already run away, leave it, we don't chase. This call is live and has not played out yet, but the rule behind it did not make money on past years of data, so take this one on demo or paper only. I'll follow it and message you when it hits the short target, the long target or the stop.${goldNote}`);
-        if (!state.open[sym]) state.open[sym] = {side:r.setup.side, entry:r.setup.entry, stop:r.setup.stop, t1:r.setup.t1, target:r.setup.target, t:key}; }
-      else if (PAPER && !r.setup && !r.stale && done > prev.done && done >= 4 && r.steps.slice(0, 3).every(s => s.done))   // only when all three trends agree
-        await send(`Kairo here. ${nm} is getting interesting at ${f(r.price)}.\n\n${r.counter ? "Four hour and one hour both point " + (r.side === "buy" ? "up" : "down") + ", against the daily" : "Daily, four hour and one hour all point " + (r.side === "buy" ? "up" : "down")}, and ${done} of ${n} steps are in for a ${r.side}. What I still need: ${nxt ? nxt.name : "the last step"}.\n\nWhat to do: ` + (z ? `open the chart and keep an eye on ${f(z.lo)} to ${f(z.hi)}. Don't enter yet. If price turns ${r.side === "buy" ? "up" : "down"} from there, the stop would sit just ${z.side === "buy" ? "below" : "above"} ${f(z.stop)}.` : `nothing yet, just know it's close.`) + ` I'll message you the moment it completes.${goldNote}`);
+      if (r.setup && key !== prev.setup) console.log(`${sym}: full checklist setup, not sent (the old checklist is replaced by the multi-timeframe engine, whose calls go out when PAPER_ALERTS is on)`);
       state.seen[sym] = {done, setup:r.setup ? key : prev.setup};
     } else state.seen[sym] = {done, setup:r.marks.confirm ? r.marks.confirm.time : 0};
   } catch (e) { console.log(sym + ": error " + e.message); }
@@ -141,6 +136,8 @@ async function followPaper(id, frames) { const op = state.kopen[id], bars = fram
 if (BK && KEngine) { const tNow = now(), news = LV && Array.isArray(LV.news) ? LV.news.filter(n => Array.isArray(n)).map(n => ({t:n[0], cur:n[1], name:n[2]})) : [], seenFrames = {};
   for (const sym of LIST) { try { const d = BK[sym]; if (!d || !d.frames) continue;
       const dg = d.digits != null ? d.digits : digits(sym), f = v => KEngine.fmt(v, dg), nm = ({XAUUSD:"Gold", BTCUSD:"Bitcoin"}[sym] || sym), q = quote(sym);
+      const m15 = d.frames.M15, lastQ = q ? q.bid : Number.isFinite(d.bid) ? d.bid : null, cl15 = m15.slice(-15, -1), ar15 = cl15.reduce((a, b) => a + b[2] - b[3], 0) / (cl15.length || 1);
+      const moveX = ar15 > 0 && lastQ != null ? (lastQ - m15[m15.length - 1][1]) / ar15 : 0;   // the same measure as the feed's sudden-move check
       const frames = {D1:d.frames.D1, H4:d.frames.H4, H1:d.frames.H1, M15:d.frames.M15}; for (const tf of ["M5", "M1"]) { const b = shortBars(sym, tf); if (b) frames[tf] = b; }
       seenFrames[sym] = frames;
       const read = KEngine.read(sym, frames, Object.assign({digits:dg, now:tNow, news}, q ? {bid:q.bid, ask:q.ask} : Number.isFinite(d.bid) ? {bid:d.bid} : {}));
@@ -153,6 +150,7 @@ if (BK && KEngine) { const tNow = now(), news = LV && Array.isArray(LV.news) ? L
         const H = KEngine.CFG.horizons[hz], say = KEngine.TF_SAY, rk = KRisk ? KRisk.evaluate(s, {settings:{}, symbol:sym, now:tNow, spread:read.spread, spreadKnown:true, dataAgeSec:q ? tNow - q.t : null, news, journal:{}}) : null;
         const k = usdPer(sym, s.entry), loss = rk && rk.lossAtMinLotUsd != null ? rk.lossAtMinLotUsd : k ? Math.round(k * s.risk * 100) / 100 : null;
         const left = Math.max(0, KEngine.CFG.fresh - s.ageBars), mins = Math.max(1, Math.round(s.ageSec / 60));
+        const moveNote = Math.abs(moveX) >= 1.5 ? `\n\nThis came during a sudden move: the current 15-minute candle has ${moveX < 0 ? "dropped" : "risen"} ${Math.abs(moveX).toFixed(1)} times a normal candle's range. The spread is often wide right after a move like that; check it before anything else.` : "";
         const scalpNote = hz === "scalp" ? "\n\nAbout scalp alerts: I look at most once per five-minute candle and a scalp entry stays open for about three minutes, so I miss most of them and say nothing about those. This one was still open when I looked. By the time you read this it has probably gone: check the live price against the limit above first." : "";
         if (!loud) console.log(`${sym} ${hz}: entry confirmed (${s.side} ${s.entry}), followed on paper, not sent (rule not validated; PAPER_ALERTS is off)`);
         else await send(`Kairo here. ${nm}: ENTRY CONFIRMED on the ${hz} read, a ${s.side}${s.trendFollowing ? " with" : " against"} the ${say[H.ctx]} trend, from the ${s.where}. PAPER ONLY.\n\n` +
@@ -162,7 +160,7 @@ if (BK && KEngine) { const tNow = now(), news = LV && Array.isArray(LV.news) ? L
           `Confirmed about ${mins} minute${mins === 1 ? "" : "s"} ago at ${hhmm(s.confirmedT)}. ${left > 0 ? `It stays enterable for about ${left} more ${say[H.trg]} candle${left === 1 ? "" : "s"}` : `This is the last ${say[H.trg]} candle it is enterable on`}, and only while price is no worse than ${f(s.entryMax)}. Past that, leave it.\n` +
           `It is finished if price ${s.dir > 0 ? "falls to" : "rises to"} the stop, or if the first target is not reached within ${s.timeStopBars} ${say[H.trg]} candles (${hhmm(s.expiresT)}).\n\n` +
           `For it: ${s.reasonsFor.join("; ")}.` + (s.against.length ? `\nAgainst it: ${s.against.join("; ")}.` : "") +
-          `\n\n${FAILED} Demo or paper only. I never place trades.` + scalpNote +
+          `\n\n${FAILED} Demo or paper only. I never place trades.` + moveNote + scalpNote +
           `\n\nI will follow it on paper and message you when it reaches the first target, the stop or the time limit.\n\n(Read from your broker's chart. Engine ${read.version}, ${read.config}.)`);
         state.kseen.push(s.id); if (state.kseen.length > 400) state.kseen.splice(0, state.kseen.length - 400);
         state.kopen[s.id] = {sym, hz, side:s.side, dir:s.dir, dg, trg:H.trg, entry:s.entry, stop:s.stop, stopChart:s.stopChart, t1:s.t1, t1Chart:s.t1Chart, rr1:s.rr1, risk:s.risk, spread:s.spread, t:s.confirmedT, expiresT:s.expiresT, timeStop:s.timeStopBars, quiet:!loud}; }

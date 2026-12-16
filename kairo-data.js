@@ -61,7 +61,7 @@ const KData = (() => {
       else raw = await (BIN[sym] ? binance(sym) : twelve(sym)); cache[sym] = {t:Date.now(), raw}; }
     const dg = digits(sym), r = Kairo.analyse(sym, raw.frames, dg, raw.bid), show = {D1:160, H4:160, H1:160, M15:192, M5:192, M1:192}, m = raw.frames.M15, d = raw.frames.D1;
     r.candles = {}; for (const tf in raw.frames) r.candles[tf] = raw.frames[tf].slice(-show[tf]);
-    r.frames = raw.frames; r.feedT = raw.feedT || sec(); Object.assign(r, engine(sym, raw));
+    r.frames = raw.frames; r.feedT = raw.feedT || sec(); Object.assign(r, engine(sym, raw)); try { r.move = moveOf(raw); } catch (e) { r.move = null; }
     r.as_of_utc = new Date().toISOString().slice(0, 19).replace("T", " "); r.every = raw.broker ? (raw.live ? 60 : 300) : fast ? 15 : 120; r.broker = !!raw.broker; r.source = raw.source; r.data_age_min = Math.round((Date.now() / 1000 - m[m.length - 1][0]) / 60);
     if (r.data_age_min > 45) { r.verdict = "NO TRADE"; r.setup = null; r.speech.push("The last price bar is old, so the market is closed or the data is stale. No trade."); }
     if (d.length > 1) quotes[sym] = {symbol:sym, price:r.price, chg:Math.round((r.price / d[d.length - 2][4] - 1) * 10000) / 100, digits:dg};
@@ -89,13 +89,16 @@ const KData = (() => {
     return Object.values(quotes); }
   /* one multi-timeframe read per market (its best horizon), for the all-markets board. Uses the broker feed (one file for every market); on the PC it asks MT5, at most once a minute per market. */
   const lc = {};
+  /* how far price has come inside the current 15-minute candle, in normal candle ranges (mean range of the last 14 closed candles): the feed's sudden-move measure */
+  const moveOf = raw => { const m = raw.frames.M15, last = m[m.length - 1], px = Number.isFinite(raw.bid) ? raw.bid : last[4], cl = m.slice(-15, -1), ar = cl.reduce((a, b) => a + b[2] - b[3], 0) / (cl.length || 1), mv = px - last[1];
+    return {x:ar > 0 ? mv / ar : 0, move:mv, from:last[1], to:px, bar:last[0]}; };
   async function board() { const out = [];
     for (const sym of Object.keys(Kairo.NAMES)) { try { let raw;
         if (LOCAL) { const h = lc[sym]; if (h && Date.now() - h.t < 60000) raw = h.raw; else { raw = await local(sym); lc[sym] = {t:Date.now(), raw}; } } else raw = await broker(sym);
         if (!raw) continue; const m = raw.frames.M15; if (Date.now() / 1000 - m[m.length - 1][0] > 2700) continue;   // market closed
         const dg = digits(sym), mtf = engine(sym, raw).mtf, px = Number.isFinite(raw.bid) ? raw.bid : m[m.length - 1][4], o = mtf ? mtf.horizons[mtf.auto] : null, side = o ? (o.setup ? o.setup.side : o.candidate ? o.candidate.side : null) : null;
-        const cl = m.slice(-15, -1), ar = cl.reduce((a, b) => a + b[2] - b[3], 0) / (cl.length || 1), mv = px - m[m.length - 1][1];
-        out.push({spike:ar > 0 ? mv / ar : 0, move:mv, bar:m[m.length - 1][0], symbol:sym, name:Kairo.NAMES[sym], digits:dg, price:px, horizon:mtf ? mtf.auto : null, status:o ? o.status : null, id:o ? o.id : null, side, mtf, frames:raw.frames, feedT:raw.feedT || sec()}); } catch (e) {} }
+        const mo = moveOf(raw);
+        out.push({spike:mo.x, move:mo.move, bar:mo.bar, symbol:sym, name:Kairo.NAMES[sym], digits:dg, price:px, horizon:mtf ? mtf.auto : null, status:o ? o.status : null, id:o ? o.id : null, side, mtf, frames:raw.frames, feedT:raw.feedT || sec()}); } catch (e) {} }
     return out; }
   /* high-importance news in the next 24 hours, from the broker feed: [{t, cur, name}] soonest first */
   const news = () => (lv && Array.isArray(lv.news) ? lv.news : []).filter(n => Array.isArray(n) && n[0] * 1000 > Date.now() - 60000).map(n => ({t:n[0], cur:String(n[1]), name:String(n[2])})).sort((a, b) => a.t - b.t);

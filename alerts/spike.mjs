@@ -19,8 +19,13 @@ if (process.env.EVENT === "news") {   // heads-up before scheduled high-importan
 const sym = String(p.symbol || ""), from = Number(p.from), to = Number(p.to), atr = Number(p.atr), secs = Number(p.secs), dg = Math.min(5, Math.max(0, Number(p.digits) || 0));
 if (!NAMES[sym] || ![from, to, atr].every(v => Number.isFinite(v) && v > 0)) { console.log("ignored: bad payload"); process.exit(0); }
 const mv = to - from, dollars = sym === "XAUUSD" || sym === "BTCUSD", pip = /JPY/.test(sym) ? .01 : .0001;
+/* Most moves go to Kairo, not to the phone: the same event starts the Kairo alerts check, which re-reads every market and sends a setup call
+   only if one confirms. Telegram gets the move itself only when it is very large (MOVE_ALERT_X times a normal 15-minute candle, default 2.5;
+   on 15-16 December 2026, 2 of 73 moves reached 2x and 1 reached 2.5x). */
+const LIMIT = Number(process.env.MOVE_ALERT_X) > 0 ? Number(process.env.MOVE_ALERT_X) : 2.5, times = Math.abs(mv) / atr;
+if (!p.test && times < LIMIT) { console.log(`${sym}: move of ${times.toFixed(1)} times a normal candle, below ${LIMIT}: left to Kairo's check, no message`); process.exit(0); }
 const size = dollars ? "$" + Math.abs(mv).toFixed(sym === "BTCUSD" ? 0 : 2) : Math.round(Math.abs(mv) / pip) + " pips";
 const mins = Number.isFinite(secs) && secs >= 0 ? Math.max(1, Math.round(secs / 60)) : null;
 const text = `${p.test ? "TEST of the sudden-move alert (the numbers are from this morning). " : ""}Kairo here. ${NAMES[sym]} just ${mv < 0 ? "dropped" : "jumped"} ${size}${mins ? " in about " + mins + " minute" + (mins > 1 ? "s" : "") : ""} (${from.toFixed(dg)} to ${to.toFixed(dg)}).\n\n` +
-  `That is ${(Math.abs(mv) / atr).toFixed(1)} times a normal 15-minute candle. Moves this sudden are usually news.\n\nThis is a heads-up, not a trade call. Right after a spike the spread is wide and price often snaps back.`;
+  `That is ${times.toFixed(1)} times a normal 15-minute candle, a rare size.\n\nThis is a heads-up, not a trade call. I am re-reading the markets now and will only message again if a setup confirms. Right after a move like this the spread is usually wide.`;
 await send(text);

@@ -22,6 +22,7 @@ const KBrain = (() => {
     "- Never tell the user to place a real-money trade, never suggest martingale, averaging down, bigger size or more leverage. You are not a licensed adviser and you do not give personal financial advice.",
     "- Never invent numbers. No probabilities, win rates, confidence levels or percentages of confidence, price targets or performance figures unless they appear in the test record or the chart read. If something is not in the material, say you do not know or that it was not tested here.",
     "- Prices and levels come only from the chart read. You cannot see anything newer than it and you cannot place trades.",
+    "- If sudden_move is not null, start with it: the direction, its size in normal candles, and then what each horizon's status is after it. A sudden move is not an entry and changes no status; only a confirmed entry in the chart read is one. Say the spread is usually wide right after a move.",
     "- Before you give any entry, stop or target for a horizon, say that horizon's tested_record from the chart read, in plain words, and that the setup is paper only.",
     "- You may explain general trading ideas from your own knowledge, but say it is general knowledge that this project has not tested.",
     "- If web search results are available to you, use them only for news and scheduled economic events. Say it comes from a web search and may be incomplete or late, give times in UTC if you give any, and never turn news into a trade instruction.",
@@ -41,6 +42,7 @@ const KBrain = (() => {
         paper_position:p ? {status:p.status, side:p.side, entry:p.entry, stop:p.stop, first_target:p.t1, counted_by_risk_gate:p.taken, lots:p.lots, outcome:p.outcome} : null}; }
     const tfs = {}; for (const tf in m.tf) if (m.tf[tf]) tfs[tf] = w(m.tf[tf].trend);
     return JSON.stringify({market:d.symbol, name:d.name, price:m.price, spread:m.spread, spread_source:d.spreadNote, read_time_utc:d.as_of_utc, price_source:d.source, engine:m.version, config:m.config, paper_only:true,
+      sudden_move:d.move && Math.abs(d.move.x) >= 1.5 ? {direction:d.move.move < 0 ? "down" : "up", times_a_normal_15_minute_candle:Math.round(Math.abs(d.move.x) * 10) / 10, from:d.move.from, to:d.move.to} : null,
       daily_bias:{trend:w(m.daily.trend), since_break_at:m.daily.level, break_kind:m.daily.kind}, timeframe_trends:tfs, selected_horizon:d.hz || m.auto, best_horizon_now:m.auto, horizons:hzs,
       other_readings:(d.desk || []).map(x => ({reading:x.k, value:x.v, tested_record:x.ev}))}); }
   const lines = text => text.replace(/[*_#`]/g, "").replace(/\s+/g, " ").trim().replace(/([.!?])\s+(?=[A-Z"'])/g, "$1\n").split("\n").filter(Boolean);
