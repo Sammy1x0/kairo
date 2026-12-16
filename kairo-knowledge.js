@@ -1,5 +1,6 @@
 /* What Kairo knows: every rule this project has tested (with its result) and plain definitions of the usual
-   trading ideas. Answers are looked up, not invented. Source: Research_Reports/STRATEGY_VERDICTS.md (to 2026-12-14).
+   trading ideas, plus plain spoken answers built from the multi-timeframe read on screen (KEngine: six timeframes,
+   three horizons). Answers are looked up, not invented. Source: Research_Reports/STRATEGY_VERDICTS.md (to 2026-12-14).
    R = result in units of the amount risked per trade, after costs, out of sample. */
 "use strict";
 const KB = (() => {
@@ -21,11 +22,12 @@ const KB = (() => {
     {n:"Index long-only", fam:"indices", k:["index", "indices", "nasdaq", "us30", "s&p", "stocks"], r:"not a signal", say:"Simply holding stock indices long was positive, but that is buy and hold, not a trading signal, and the data only starts in late 2023. Trend rules on indices were rejected."},
     {n:"Macro and machine-learning filters", fam:"model", k:["machine learning", "model", "ai model", "macro filter", "blackout"], r:"rejected", say:"Rate filters, a news blackout filter and a machine learning model on top of the rules did not beat simple baselines."},
     {n:"Gold Hunter rule", fam:"gold", k:["hunter"], r:"rejected", say:"The reconstructed gold Hunter rule was negative in the holdout in all eight versions. Its alerts are for watching only."},
-    {n:"Kairo 7-step checklist", fam:"structure", k:["checklist", "seven step", "7 step", "your method", "your rule", "top down", "your strategy"], r:"rejected", say:"My own seven step checklist was tested on fifteen minute data. Gold plus 0.12 R on 57 trades, which is not distinguishable from zero, euro dollar minus 0.03 and pound dollar minus 0.28. All three lost in the 2026 holdout. So what I tell you is a chart read, not a signal."},
+    {n:"Kairo 7-step checklist", fam:"structure", k:["checklist", "seven step", "7 step", "your method", "your rule", "top down", "your strategy"], r:"rejected", say:"My old seven step checklist was tested on fifteen minute data. Gold plus 0.12 R on 57 trades, which is not distinguishable from zero, euro dollar minus 0.03 and pound dollar minus 0.28. All three lost in the 2026 holdout. I no longer read the chart with it."},
+    {n:"Kairo multi-timeframe engine", fam:"structure", k:["multi timeframe", "multi-timeframe", "engine", "horizon", "scalp", "intraday", "swing", "three reads", "new method", "how do you read"], r:"rejected", say:"I now read six timeframes, from the daily down to the one minute, as three separate reads: a scalp from the fifteen, five and one minute, an intraday from the one hour, fifteen and five minute, and a swing from the daily, four hour and one hour. Each takes its entry, stop and targets from its own timeframes only. Its rules were written down before testing. The backtest on gold, euro dollar and pound dollar did not pass on any of the nine horizon and market combinations: six were rejected and three had too few trades to judge, and the average result after costs was negative in eight of the nine. So every opportunity is paper only."},
   ];
   const CONCEPTS = [
-    [["break of structure", "bos", "structure break"], "A break of structure is a candle closing beyond the last confirmed swing high or low. I use it to set the bias on each timeframe."],
-    [["change of character", "choch"], "A change of character is the first break of structure against the prevailing trend."],
+    [["break of structure", "bos", "structure break"], "A break of structure is a candle closing beyond the last confirmed swing high or low, in the direction of the trend. I use it to set the trend on each of my six timeframes, from the daily to the one minute."],
+    [["change of character", "choch"], "A change of character is a close beyond the last swing against the prevailing trend. It flips that timeframe's trend."],
     [["supply zone", "demand zone", "supply and demand", "order block", "zone"], "A demand zone is the candle a strong rally started from, a supply zone the candle a strong drop started from. Traders watch for price to return there. As a tested rule it showed no edge here."],
     [["pin bar", "rejection candle", "wick"], "A pin bar is a candle with a long wick and a small body, showing price was pushed back from a level."],
     [["atr", "average true range", "volatility"], "ATR is the average range of recent candles. I use it to size stops and judge whether a move is large for the market."],
@@ -46,16 +48,41 @@ const KB = (() => {
     [["session", "london", "new york", "asia"], "The trading day has three main sessions: Asia, London and New York. Movement is usually largest when London and New York overlap."],
   ];
   const has = (t, words) => words.some(w => t.includes(w));
-  const tested = RULES.length, passed = RULES.filter(r => r.r === "validated").length;
+  const tested = RULES.filter(r => !r.pending).length, passed = RULES.filter(r => r.r === "validated").length;
+  /* Measured record of each horizon on each tested market, keyed "horizon|SYMBOL": the pre-registered walk-forward test
+     (Research_Reports/KAIRO_MTF_RESULTS.md, 2026-12-16), out of sample and after costs, and the holdout used once. Written by
+     scripts/kairo_evidence.py from the results files; never typed in by hand. Markets not listed were not tested. */
+  /* EVIDENCE:BEGIN (generated by scripts/kairo_evidence.py) */
+  const EVIDENCE = {"intraday|EURUSD":{"n":72,"avgR":-0.269,"p":0.047,"holdN":35,"holdR":-0.316,"verdict":"INCONCLUSIVE"},"intraday|GBPUSD":{"n":111,"avgR":-0.209,"p":0.055,"holdN":48,"holdR":-0.048,"verdict":"REJECTED"},"intraday|XAUUSD":{"n":190,"avgR":-0.051,"p":0.528,"holdN":40,"holdR":0.023,"verdict":"REJECTED"},"scalp|EURUSD":{"n":36,"avgR":-0.247,"p":0.107,"holdN":30,"holdR":-0.245,"verdict":"INCONCLUSIVE"},"scalp|GBPUSD":{"n":25,"avgR":-0.077,"p":0.704,"holdN":23,"holdR":-0.023,"verdict":"INCONCLUSIVE"},"scalp|XAUUSD":{"n":190,"avgR":-0.033,"p":0.677,"holdN":129,"holdR":-0.062,"verdict":"REJECTED"},"swing|EURUSD":{"n":275,"avgR":-0.04,"p":0.53,"holdN":43,"holdR":0.248,"verdict":"REJECTED"},"swing|GBPUSD":{"n":268,"avgR":-0.071,"p":0.27,"holdN":26,"holdR":-0.129,"verdict":"REJECTED"},"swing|XAUUSD":{"n":198,"avgR":0.003,"p":0.975,"holdN":26,"holdR":0.262,"verdict":"REJECTED"}};
+  /* EVIDENCE:END */
+  const evidence = (key, sym) => { const hz = String(key || "").split("|")[0], s = String(sym || "").replace(/\..*$/, ""), e = EVIDENCE[hz + "|" + s];
+    if (!e) return hz && s ? `the ${hz} read was not tested on ${s}, so there is no record either way` : null;
+    return `in the backtest the ${hz} read on ${s} averaged ${e.avgR >= 0 ? "plus" : "minus"} ${Math.abs(e.avgR)} R a trade after costs over ${e.n} out-of-sample trades, and ${e.holdR >= 0 ? "plus" : "minus"} ${Math.abs(e.holdR)} R over ${e.holdN} trades in the final holdout. Verdict: ${e.verdict === "INCONCLUSIVE" ? "too few trades to judge, and negative" : e.verdict.toLowerCase()}`; };
+  /* the horizon on screen, with what the page attached to it: risk (the KRisk result), paper (a journal entry), shown (status after the journal) */
+  const cur = d => { const m = d && d.mtf; if (!m) return null; const hz = d.hz && m.horizons[d.hz] ? d.hz : m.auto; return {hz, o:m.horizons[hz], H:KEngine.CFG.horizons[hz]}; };
+  const dollars = v => (Math.round(v * 100) / 100).toFixed(2) + " dollars";
+  function gateSay(o) { const g = o && o.risk; if (!g || !o.setup) return null;
+    if (g.ok) return `The risk gate allows ${g.lots} lots on paper. At the stop that loses about ${dollars(g.lossUsd)}` + (g.lossAtMinLotUsd != null && g.lots !== 0.01 ? `, or ${dollars(g.lossAtMinLotUsd)} at 0.01 lot.` : ".");
+    const b = g.blocks.filter(x => x.code !== "STATUS"); if (!b.length) return null;
+    return "The risk gate blocks it: " + b.slice(0, 3).map(x => x.text).join("; ") + "." + (g.lossAtMinLotUsd != null && !b.some(x => x.code === "NO_BALANCE" || x.code === "MIN_LOT") ? ` At 0.01 lot the stop would cost about ${dollars(g.lossAtMinLotUsd)}.` : ""); }
+  function paperSay(o, dg) { const p = o && o.paper; if (!p) return null; const f = v => KEngine.fmt(v, dg), what = p.taken ? "paper trade" : "setup I logged, which the risk gate did not allow,";
+    if (!p.outcome) return `The ${what} is open on paper: a ${p.side} from ${f(p.entry)}, stop ${f(p.stop)}, target ${f(p.t1)}.`;
+    return `The ${what} is finished on paper: ${p.outcome.reason === "target" ? "it reached the target" : p.outcome.reason === "stop" ? "it hit the stop" : "it ran out of time"}, ${p.outcome.r >= 0 ? "plus" : "minus"} ${Math.abs(p.outcome.r)} R.`; }
+  /* the full spoken read of one horizon: KEngine's own sentences, then the journal, the risk gate and the paper-only reminder */
+  function read(d, hz) { const m = d && d.mtf; if (!m) return ["I could not compute the multi-timeframe read for " + (d ? d.name : "this market") + "."]; hz = m.horizons[hz] ? hz : cur(d).hz; const o = m.horizons[hz], out = KEngine.say(m, hz, d.name);
+    if (o.setup) { const ev = evidence(o.setup.evidenceKey, m.symbol); out.splice(Math.min(2, out.length), 0, "Before the levels, the record: " + (ev || "this way of reading did not pass its backtest") + ". So this is paper only, not a trade."); }   // the record comes before any entry line
+    const p = paperSay(o, m.digits); if (p) out.push(p); const g = o.status === KEngine.STATUS.ENTRY ? gateSay(o) : null; if (g) out.push(g);
+    if (o.setup) out.push("I do not place trades.");
+    return out; }
   function answer(raw, data) { const t = " " + raw.toLowerCase().replace(/[?!.,]/g, " ") + " ";
     if (/should i (take|enter|buy|sell|trade)|take (this|the|that) trade|can i (buy|sell|enter)|is it (safe|good) to (buy|sell)/.test(t))
-      return ["My answer comes from the tests, not from the chart. No rule has passed validation, so the answer is no trade.", data ? "What you see on " + data.name + " is a chart read for paper trading. " + data.speech[data.speech.length - 1] : "Ask me to analyse a market and I will show you what I see, as a paper call."];
+      return ["My answer comes from the tests, not from the chart. No rule has passed validation, so the answer is no trade.", data && cur(data) ? "What you see on " + data.name + " is a chart read for paper trading. On the " + cur(data).H.say + " read the status is " + (cur(data).o.shown || cur(data).o.status).toLowerCase() + "." : "Ask me to analyse a market and I will show you what I see, as a paper call."];
     if (/what works|anything work|which (rule|strategy|method|one)|best (strategy|rule|method|setup)|worthy|worth (using|trading)|profitable|what do you trust|what should i use/.test(t))
       return [`I hold ${tested} families of rules that were tested on real broker data after costs. None passed.`, "The nearest leads are these. News surprise direction, which beat its placebo but only breaks even after costs. Carry, which works before the broker's swap markup and not after. And discretionary chart calls, which are still being graded.", "So I use everything as context and I trust nothing as a signal yet. What would change that is new information, like positioning or real volume, or a larger account so costs stop dominating."];
     if (/what (have|did) (you|we) test|everything.*test|list.*(rules|strateg|tests)|how many (rules|strateg|tests)|what do you know/.test(t))
       return [`I know ${tested} tested rule families and ${CONCEPTS.length} core ideas.`, "Tested: " + RULES.map(r => r.n).join(", ") + ".", "Ask me about any of them, for example: did RSI work on gold?"];
-    if (/why (no|not|is there no|are you not)|why.*no trade/.test(t) && data) { const n = data.steps.find(s => !s.done);
-      return [n ? `On ${data.name} I am still waiting for this step: ${n.name}.` : data.speech[data.speech.length - 2] || "Every step is done.", "And even a complete checklist is only a paper call, because the checklist itself failed its backtest."]; }
+    if (/why (no|not|is there no|are you not)|why.*no trade/.test(t) && cur(data)) { const {o, H} = cur(data), b = o.blocks && o.blocks[0];
+      return [b ? `On the ${H.say} read of ${data.name}: ${b.text}.` : o.next ? `On the ${H.say} read of ${data.name} the status is ${(o.shown || o.status).toLowerCase()}. I am waiting for ${o.next}.` : `On the ${H.say} read of ${data.name} the status is ${(o.shown || o.status).toLowerCase()}.`, "And even a confirmed entry is only a paper call, because this way of reading the chart did not pass its backtest."]; }
     if (/what else|full read|other read|everything you see|the desk|more detail|context/.test(t) && data)
       return [`Here is the rest of what I see on ${data.name}: ` + data.desk.map(d => d.say).join(", ") + ".", "None of those readings comes from a rule that passed testing, so they are context only."];
     if (/how much.*risk|risk per trade|how much should i/.test(t)) return ["Risk a small fixed fraction of the account on each trade, around one percent, and size the position from the stop distance.", "If the smallest lot the broker allows already risks more than that, the honest size is zero. Every rule I tested hit that wall on a small account."];
@@ -64,21 +91,19 @@ const KB = (() => {
     if (rule && (/work|test|good|profit|edge|result|reliable|use|trade|about|did|does/.test(t) || !con)) return [rule[0].say, "Verdict: " + rule[0].r + "."];
     if (con) return rule ? [con[1], rule[0].say] : [con[1]];
     return null; }
-  /* Plain answers about the checklist, built from the chart read itself. Works with no AI at all. */
-  function status(raw, d) { if (!d || !d.structure) return null; const t = " " + raw.toLowerCase().replace(/[?!.,']/g, " ") + " ";
-    const asks = /(trend|bias|4 ?h(r|our)?|four hour|1 ?h(r|our)?|one hour|daily|step|checklist).*(agree|not|why|when|flip|change|turn|need|still|stuck|yet)|(agree|why|when|flip|change|need|still|stuck).*(trend|bias|4 ?h|four hour|1 ?h|one hour|daily|step|checklist)|why (no|not|isn t there a) trade|waiting for|what s missing|what is missing|what do you need|were you watching|was it watching|are you watching|still watching/.test(t);
+  /* Plain answers about the read on screen, built from the read itself. Works with no AI at all. */
+  function status(raw, d) { if (!d || !d.mtf) return null; const t = " " + raw.toLowerCase().replace(/[?!.,']/g, " ") + " ";
+    const asks = /(trend|bias|4 ?h(r|our)?|four hour|1 ?h(r|our)?|one hour|daily|minute|step|checklist|scalp|intraday|swing|setup|entry|status).*(agree|not|why|when|flip|change|turn|need|still|stuck|yet)|(agree|why|when|flip|change|need|still|stuck).*(trend|bias|4 ?h|four hour|1 ?h|one hour|daily|minute|step|checklist|scalp|intraday|swing|setup|entry|status)|why (no|not|isn t there a) trade|waiting for|what s missing|what is missing|what do you need|were you watching|was it watching|are you watching|still watching/.test(t);
     if (!asks) return null; return summary(d); }
-  function summary(d) { const W = {D1:"daily", H4:"four hour", H1:"one hour"}, f = v => Kairo.fmt(v, d.digits), want = d.side === "buy" ? "bull" : d.side === "sell" ? "bear" : null, out = [];
-    if (!want) return ["The daily chart has no clear trend on " + d.name + ", so I have no direction to look for and the checklist cannot start."];
-    if (d.counter) { out.push("The daily on " + d.name + " is " + d.structure.D1.bias + "ish, but the four hour and one hour are both " + want + "ish, so I am reading the short-term " + d.side + ", against the daily."); }
-    else out.push("The daily on " + d.name + " is " + want + "ish, so I am looking for a " + d.side + ".");
-    for (const tf of d.counter ? [] : ["H4", "H1"]) { const s = d.structure[tf], lvl = want === "bull" ? s.flip_up : s.flip_down;
-      if (s.bias === want) out.push("The " + W[tf] + " agrees.");
-      else out.push("The " + W[tf] + " is still " + (s.bias || "unclear") + (s.bos ? ", after breaking structure at " + f(s.bos.level) : "") + ". " + (lvl != null ? "It turns " + want + "ish when a " + W[tf] + " candle closes " + (want === "bull" ? "above " : "below ") + f(lvl) + "." : "It needs a fresh swing and then a close beyond it before it can turn.")); }
-    const nxt = d.steps.find(s => !s.done), n = d.steps.filter(s => s.done).length, off = ["H4", "H1"].some(tf => d.structure[tf].bias !== want);
-    if (d.stale) out.push("The setup already completed and ran, so I am not chasing it.");
-    else if (nxt) out.push(n + " of " + d.steps.length + " steps are done, so it is no trade yet. The next thing I need is: " + nxt.name.toLowerCase() + "." + (off ? " A trend only turns when price closes beyond a swing point, and that can take many hours or even days." : ""));
-    else out.push("All the steps are done.");
-    out.push("I checked at " + new Date(d.as_of_utc.replace(" ", "T") + "Z").toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", hour12:false}) + " your time" + (d.every ? ", and while watching " + (d.broker ? "I get your broker's chart about every " + (d.every > 200 ? "five minutes" : "minute") : "I check every " + (d.every > 60 ? "two minutes" : "fifteen seconds")) : "") + ". Price is " + f(d.price) + "."); return out; }
-  return {answer, status, summary, RULES, CONCEPTS};
+  function summary(d) { const c = cur(d); if (!c) return null; const m = d.mtf, {hz, o, H} = c, f = v => KEngine.fmt(v, m.digits), w = x => x === "bull" ? "up" : x === "bear" ? "down" : "unclear", out = [];
+    out.push(`On the ${H.say} read of ${d.name} the status is ${(o.shown || o.status).toLowerCase()}.`);
+    if (o.blocks && o.blocks.length && !o.setup) out.push(o.blocks[0].text.charAt(0).toUpperCase() + o.blocks[0].text.slice(1) + ".");
+    for (const tf of [H.ctx, H.set, H.trg]) { const S = m.tf[tf]; if (!S) continue; const nm = KEngine.TF_SAY[tf], to = S.trend === "bull" ? S.flipDown : S.trend === "bear" ? S.flipUp : null;
+      out.push(`The ${nm} trend is ${w(S.trend)}.` + (to != null ? ` It turns ${S.trend === "bull" ? "down" : "up"} when a ${nm} candle closes ${S.trend === "bull" ? "below" : "above"} ${f(to)}.` : S.trend ? " It needs a fresh swing, then a close beyond it, before it can turn." : "")); }
+    if (o.plan && !o.setup) out.push(o.plan); if (o.paper) out.push(paperSay(o, m.digits));
+    if (o.setup) { const ev = evidence(o.setup.evidenceKey, m.symbol); out.push("Before the levels, the record: " + (ev || "this way of reading did not pass its backtest") + ". So this is paper only, not a trade.", ...KEngine.say(m, hz, d.name).slice(2)); }
+    else if (o.next) out.push("What I am waiting for: " + o.next + ".");
+    const g = o.status === KEngine.STATUS.ENTRY ? gateSay(o) : null; if (g) out.push(g);
+    out.push("I checked at " + new Date(d.as_of_utc.replace(" ", "T") + "Z").toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", hour12:false}) + " your time" + (d.every ? ", and while watching " + (d.broker ? "I get your broker's chart about every " + (d.every > 200 ? "five minutes" : "minute") : "I check every " + (d.every > 60 ? "two minutes" : "fifteen seconds")) : "") + ". Price is " + f(m.price) + "."); return out.filter(Boolean); }
+  return {answer, status, summary, read, gateSay, paperSay, evidence, EVIDENCE, cur, RULES, CONCEPTS};
 })();

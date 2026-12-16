@@ -3,6 +3,8 @@ on:
   schedule:
     - cron: "*/15 * * * *"
   workflow_dispatch:
+  repository_dispatch:
+    types: [bar]          # sent by KairoFeed after each new five-minute bar, because the schedule above rarely fires
 permissions:
   contents: read
 concurrency:
@@ -25,6 +27,8 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TWELVE_KEY: ${{ secrets.TWELVE_KEY }}
           SYMBOLS: ${{ vars.SYMBOLS }}
+          PAPER_ALERTS: ${{ vars.PAPER_ALERTS }}      # "1" sends setup messages of rules that failed testing, for a demo forward test
+          GH_TOKEN: ${{ github.token }}   # read-only (contents: read): fetches the feed files without the public mirror's delay of a few minutes
       - uses: actions/cache/save@v4
         if: always()
         with:

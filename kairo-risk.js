@@ -1,0 +1,90 @@
+/* Kairo risk gate. Separate from the engine: it can only BLOCK a setup or size it DOWN.
+   It never widens a stop, never rounds a size up to the minimum lot and never raises size after losses.
+   Nothing here places a trade; the result is a paper size and a list of plain-English reasons.
+
+   KRisk.evaluate(setup, state) is pure: the same inputs always give the same answer.
+     setup = a KEngine setup (horizons[hz].setup): id, side, dir, horizon, entry, stop, stopChart, risk, riskChart, spread, status
+     state = {settings, symbol, now, spread, spreadKnown, dataAgeSec, news:[{cur,t,name}],
+              journal:{todayLossUsd, peakBalanceUsd, lastLossT, open:[{symbol, side, lossUsd}], ids:[...], equityUsd?}}
+     dataAgeSec = seconds since the price feed last updated (not the age of the bar in progress).
+   Sizing mirrors Risk_Engine/risk.py: floor to the 0.01 step; below 0.01 the setup is REJECTED. */
+"use strict";
+const KRisk = (() => {
+  const KEY = "kairo_risk";
+  const defaults = Object.freeze({balanceUsd:null, riskPct:1, dailyLossPct:3, maxDrawdownPct:20, cooldownMin:30, maxOpen:1, kill:false});
+  /* the ceilings of config/risk_policy.json (1% a trade, 2% open in total, 3% a day, 20% drawdown halt). Settings on the device can only
+     tighten them; loosening a limit is a deliberate change to that file, recorded in RESEARCH_STATUS.md, not a field in the app. */
+  const CAP = Object.freeze({riskPct:1, dailyLossPct:3, maxDrawdownPct:20, maxOpen:2});
+  /* dollars per 1.0 of price move at 0.01 lot: the same table as LOT in kairo-core.js */
+  const LOT = Object.freeze({XAUUSD:1, BTCUSD:.01, EURUSD:1000, GBPUSD:1000, AUDUSD:1000, NZDUSD:1000});
+  const GROUPS = [["EURUSD", "GBPUSD", "AUDUSD", "NZDUSD"], ["USDCHF", "USDCAD", "USDJPY"]];
+  const STALE = Object.freeze({scalp:150, intraday:480, swing:2700});   // seconds; the same limits as KEngine.CFG.horizons[*].staleSec
+  const MIN_LOT = 0.01, NEWS_SEC = 1800, MIN_STOP_SPREADS = 3;
+  const fin = Number.isFinite, r2 = v => Math.round(v * 100) / 100;
+  const norm = s => String(s || "").toUpperCase().replace(/[^A-Z].*$/, "");                // EURUSD.m -> EURUSD
+  /* USDJPY, USDCAD, USDCHF pay in the other currency, converted at the current price */
+  const usdPer = (sym, px) => { const s = norm(sym); return LOT[s] || (/^USD/.test(s) && px > 0 ? 1000 / px : null); };
+  const groupOf = sym => { const s = norm(sym); return GROUPS.find(g => g.includes(s)) || null; };
+  const money = v => (Math.round(v * 100) / 100).toFixed(2);
+
+  function clean(o) { o = o || {}; const d = defaults, pos = (v, def) => fin(Number(v)) && v !== null && v !== "" && Number(v) > 0 ? Number(v) : def;
+    return {balanceUsd:pos(o.balanceUsd, null), riskPct:Math.min(CAP.riskPct, pos(o.riskPct, d.riskPct)), dailyLossPct:Math.min(CAP.dailyLossPct, pos(o.dailyLossPct, d.dailyLossPct)), maxDrawdownPct:Math.min(CAP.maxDrawdownPct, pos(o.maxDrawdownPct, d.maxDrawdownPct)),
+      cooldownMin:fin(Number(o.cooldownMin)) && o.cooldownMin !== null && o.cooldownMin !== "" && Number(o.cooldownMin) >= 0 ? Number(o.cooldownMin) : d.cooldownMin,
+      maxOpen:Math.min(CAP.maxOpen, Math.max(1, Math.floor(pos(o.maxOpen, d.maxOpen)))), kill:o.kill === true}; }
+  const store = () => { try { return typeof localStorage !== "undefined" ? localStorage : null; } catch (e) { return null; } };
+  function settings() { const s = store(); let raw = null; try { raw = s ? JSON.parse(s.getItem(KEY) || "null") : null; } catch (e) { raw = null; } return clean(Object.assign({}, defaults, raw || {})); }
+  function save(obj) { const out = clean(Object.assign({}, settings(), obj || {})), s = store(); try { if (s) s.setItem(KEY, JSON.stringify(out)); } catch (e) { /* storage full or blocked: the settings still apply to this call */ } return out; }
+
+  function evaluate(setup, state) { state = state || {}; const st = clean(Object.assign({}, defaults, state.settings || {})), j = state.journal || {}, blocks = [], notes = [];
+    const out = {ok:false, blocks, notes, lots:null, lossUsd:null, lossPct:null, lossAtMinLotUsd:null, lossAtMinLotPct:null, usdPerUnit:null};
+    const block = (code, text) => blocks.push({code, text});
+    if (!setup) { block("NO_SETUP", "there is no confirmed setup to size"); return out; }
+    const sym = norm(state.symbol || String(setup.id || "").split("|")[0]), now = fin(state.now) ? state.now : null, dir = setup.dir > 0 || setup.side === "buy" ? 1 : -1;
+    if (st.kill) block("KILL", "the kill switch is on, so nothing is allowed until you turn it off");
+    if (setup.status && setup.status !== "ENTRY CONFIRMED") block("STATUS", `the engine does not show a confirmed entry here (${String(setup.status).toLowerCase()})`);
+    /* data */
+    const limit = STALE[setup.horizon] || STALE.scalp;
+    if (!fin(state.dataAgeSec)) block("STALE", "I cannot tell how old the price data is");
+    else if (state.dataAgeSec > limit) block("STALE", `the price data is ${Math.round(state.dataAgeSec / 60)} minutes old; the ${setup.horizon || "scalp"} read allows ${Math.round(limit / 60 * 10) / 10}`);
+    if (now == null) block("CLOCK", "the current time is missing, so the time limits cannot be checked");
+    const priceOk = fin(setup.entry) && fin(setup.stop) && (!("price" in state) || fin(state.price));
+    if (!priceOk) block("PRICE", "the price, entry or stop is not a real number");
+    /* distance: the engine's risk already includes the spread; never use anything smaller than entry to stop */
+    const raw = priceOk ? Math.abs(setup.entry - setup.stop) : NaN, dist = priceOk ? Math.max(raw, fin(setup.risk) ? setup.risk : 0) : NaN;
+    if (priceOk && !(dist > 0 && dir * (setup.entry - setup.stop) > 0)) block("STOP", "the stop is not on the losing side of the entry");
+    /* spread */
+    const spread = fin(state.spread) && state.spread >= 0 ? state.spread : fin(setup.spread) ? setup.spread : NaN;
+    if (!state.spreadKnown) notes.push({code:"SPREAD_UNKNOWN", text:"the live spread is not known, so the usual spread is assumed"});
+    const chart = fin(setup.riskChart) ? setup.riskChart : fin(setup.stopChart) && fin(setup.entry) ? Math.abs(setup.entry - setup.stopChart) : raw;
+    if (spread > 0 && fin(chart) && chart < MIN_STOP_SPREADS * spread) block("SPREAD", `the stop is only ${r2(chart / spread)} spreads away; under ${MIN_STOP_SPREADS} the cost eats the trade`);
+    /* news */
+    if (now != null) for (const n of state.news || []) { if (!n || !fin(n.t) || !n.cur || !sym.includes(String(n.cur).toUpperCase()) || Math.abs(n.t - now) > NEWS_SEC) continue;
+      const m = Math.round(Math.abs(n.t - now) / 60); block("NEWS", `big ${n.cur} news ${n.t > now ? "in " + Math.max(1, m) + " minutes" : m + " minutes ago"}${n.name ? ": " + n.name : ""}`); break; }
+    /* money */
+    const k = priceOk ? usdPer(sym, setup.entry) : null; out.usdPerUnit = k;
+    if (priceOk && !k) block("SYMBOL", `I do not know what one lot of ${sym || "this symbol"} is worth in dollars, so I cannot size it`);
+    if (k && dist > 0) out.lossAtMinLotUsd = r2(k * dist);
+    const bal = st.balanceUsd, equity = fin(j.equityUsd) && bal != null ? Math.min(j.equityUsd, bal) : bal;
+    if (bal == null) block("NO_BALANCE", out.lossAtMinLotUsd != null ? `no account balance entered, so I cannot size this; at 0.01 lot the stop would cost about ${money(out.lossAtMinLotUsd)} dollars` : "no account balance entered, so I cannot size this");
+    else { if (out.lossAtMinLotUsd != null) out.lossAtMinLotPct = r2(100 * out.lossAtMinLotUsd / equity);
+      const dayLimit = bal * st.dailyLossPct / 100, lostToday = fin(j.todayLossUsd) ? Math.max(0, j.todayLossUsd) : 0;
+      if (lostToday >= dayLimit) block("DAILY_LOSS", `today's paper loss is ${money(lostToday)} dollars, at the daily limit of ${money(dayLimit)}; stop for today`);
+      if (fin(j.peakBalanceUsd) && j.peakBalanceUsd > 0) { const dd = 100 * (j.peakBalanceUsd - equity) / j.peakBalanceUsd;
+        if (dd >= st.maxDrawdownPct) block("DRAWDOWN", `the account is ${r2(dd)} percent below its peak; the limit is ${st.maxDrawdownPct}`); }
+      if (k && dist > 0) { const budget = Math.max(0, Math.min(equity * st.riskPct / 100, dayLimit - lostToday));          // only ever smaller, never larger
+        const steps = Math.floor(Math.round(budget / (dist * k) * 1e9) / 1e9), lots = Math.round(steps) / 100;
+        if (lots < MIN_LOT) block("MIN_LOT", `the smallest lot, 0.01, would risk ${money(k * dist)} dollars; the limit for this trade is ${money(budget)}, and I never round a size up`);
+        else { out.lots = lots; out.lossUsd = r2(steps * k * dist); out.lossPct = r2(100 * out.lossUsd / equity); } } }
+    /* behaviour */
+    if (now != null && fin(j.lastLossT) && st.cooldownMin > 0) { const left = st.cooldownMin * 60 - (now - j.lastLossT);
+      if (left > 0) block("COOLDOWN", `the last paper trade lost; wait ${Math.max(1, Math.ceil(left / 60))} more minutes before the next one`); }
+    const open = Array.isArray(j.open) ? j.open : [], g = groupOf(sym), clash = open.find(p => norm(p.symbol) === sym) || (g ? open.find(p => g.includes(norm(p.symbol))) : null);
+    if (clash) block("CORRELATED", norm(clash.symbol) === sym ? `there is already an open paper position on ${sym}` : `there is already an open paper position on ${norm(clash.symbol)}, which moves with ${sym}`);
+    else if (open.length >= st.maxOpen) block("MAX_OPEN", `${open.length} paper position${open.length === 1 ? " is" : "s are"} already open; the limit is ${st.maxOpen}`);
+    if (setup.id && Array.isArray(j.ids) && j.ids.includes(setup.id)) block("DUPLICATE", "this exact setup has already been taken");
+    out.ok = !blocks.length; if (!out.ok) { out.lots = null; out.lossUsd = null; out.lossPct = null; }
+    return out; }
+
+  return {KEY, defaults, LOT, GROUPS, STALE, MIN_LOT, settings, save, evaluate, usdPer, groupOf, norm};
+})();
+if (typeof module !== "undefined" && module.exports) module.exports = KRisk;

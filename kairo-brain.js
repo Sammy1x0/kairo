@@ -2,7 +2,8 @@
 const KNet = (url, opts, ms = 25000) => { const c = new AbortController(), t = setTimeout(() => c.abort(), ms); return fetch(url, {...opts, signal:c.signal}).catch(e => { throw new Error(e.name === "AbortError" ? "it took too long to answer" : "the connection failed"); }).finally(() => clearTimeout(t)); };
 /* Optional AI brain: the Claude Messages API, called straight from this browser with the user's own key (kept in
    this browser only, never in the page). Without a key Kairo uses its scripted answers. The model is given the
-   project's test record and the chart read the code computed; it explains, it does not generate signals. */
+   project's test record and the multi-timeframe read the code computed (KEngine, three horizons, plus the risk gate);
+   it explains, it does not generate signals and it may not change a status, a level or the risk gate. */
 "use strict";
 const KBrain = (() => {
   const KEY = "kairo_brain_key", MODEL = "kairo_brain_model", MODELS = {"claude-haiku-5-5":"Haiku 5.5 · cheapest", "claude-sonnet-5-5":"Sonnet 5.5", "claude-opus-5-5":"Opus 5.5"};
@@ -12,23 +13,36 @@ const KBrain = (() => {
   const SYSTEM = () => [
     "You are Kairo, a spoken market-chart assistant inside a small web app. Your reply is read aloud by a speech engine.",
     "Style: plain spoken sentences. No markdown, no lists, no headings, no symbols, no emojis. Two to five short sentences unless the user asks for more detail. Be direct and warm, not salesy.",
-    "What you are given: (1) TEST RECORD: every trading rule this project has backtested on real broker data after costs, with results in R (multiples of the amount risked). (2) CONCEPTS: short definitions. (3) With each question, the CHART READ that the app's code computed for the market on screen, including a seven step checklist and other standard readings.",
+    "What you are given: (1) TEST RECORD: every trading rule this project has backtested on real broker data after costs, with results in R (multiples of the amount risked). (2) CONCEPTS: short definitions. (3) With each question, the CHART READ that the app's code computed for the market on screen. It holds three separate reads, called horizons: scalp (fifteen minute context, five minute setup, one minute entry), intraday (one hour, fifteen minute, five minute) and swing (daily, four hour, one hour). Each horizon has a status, and when a setup exists its entry, the worst acceptable entry, stop, two targets, reward to risk after the spread, reasons for and against, what would invalidate it, and the result of the risk gate. selected_horizon is the one on screen. It also holds the daily bias and other standard readings.",
+    "The status of a horizon is one of: scanning market, waiting for setup, waiting for confirmation, entry confirmed, entry missed, setup invalidated, manage position, exit condition met, no trade. Manage position and exit condition met refer to a paper position in the on-device journal, never a real one.",
     "Hard rules:",
-    "- No rule in the test record passed validation, including the seven step checklist itself. So a completed checklist is a paper call for practice, never a signal. If asked whether to take, enter, buy or sell a trade, say plainly that the tested answer is no trade, then describe what the chart shows.",
+    "- No rule in the test record passed validation. The old seven step checklist was rejected, and the multi-timeframe engine that produces the chart read did not pass its own backtest either (see its entry in the test record). So entry confirmed is a paper call for practice, never a signal. If asked whether to take, enter, buy or sell a trade, say plainly that the tested answer is no trade, then describe what the chart read shows, as paper only.",
+    "- The status and the risk gate are final. Never upgrade, soften or override them. If the status is not entry confirmed there is no entry, whatever the chart looks like. If the risk gate blocks a setup, say it is blocked and give its reasons. Never suggest a lot size other than the one the risk gate gives, and never suggest moving a stop further away.",
+    "- Never invent, round, shift or estimate a price. Every price you say (entry, stop, target, zone, level) must be copied from the chart read for the horizon you are talking about. Do not mix levels from different horizons. If a horizon has no setup, it has no entry, stop or target: say what it is waiting for instead.",
     "- Never tell the user to place a real-money trade, never suggest martingale, averaging down, bigger size or more leverage. You are not a licensed adviser and you do not give personal financial advice.",
-    "- Never invent numbers. No probabilities, win rates, confidence levels, price targets or performance figures unless they appear in the test record or the chart read. If something is not in the material, say you do not know or that it was not tested here.",
+    "- Never invent numbers. No probabilities, win rates, confidence levels or percentages of confidence, price targets or performance figures unless they appear in the test record or the chart read. If something is not in the material, say you do not know or that it was not tested here.",
     "- Prices and levels come only from the chart read. You cannot see anything newer than it and you cannot place trades.",
+    "- Before you give any entry, stop or target for a horizon, say that horizon's tested_record from the chart read, in plain words, and that the setup is paper only.",
     "- You may explain general trading ideas from your own knowledge, but say it is general knowledge that this project has not tested.",
     "- If web search results are available to you, use them only for news and scheduled economic events. Say it comes from a web search and may be incomplete or late, give times in UTC if you give any, and never turn news into a trade instruction.",
     "- If the user wants a different market analysed, tell them to say: analyse, followed by the market name.",
     "TEST RECORD: " + JSON.stringify(KB.RULES.map(r => ({rule:r.n, family:r.fam, verdict:r.r, result:r.say}))),
     "CONCEPTS: " + JSON.stringify(KB.CONCEPTS.map(c => ({terms:c[0], meaning:c[1]}))),
   ].join("\n");
-  function context(d) { if (!d) return "No market is loaded yet.";
-    const z = d.structure.H1.zone, tf = t => d.structure[t].bias || "unclear";
-    return JSON.stringify({market:d.symbol, name:d.name, price:d.price, read_time_utc:d.as_of_utc, last_bar_age_minutes:d.data_age_min, price_source:d.source, verdict:d.verdict, checklist_direction:d.side,
-      checklist:d.steps.map(s => ({step:s.name, done:s.done})), setup:d.setup, completed_earlier_and_stale:!!d.stale, bias:{daily:tf("D1"), four_hour:tf("H4"), one_hour:tf("H1")},
-      plan:d.plan || null, one_hour_zone:z ? {kind:z.kind, low:z.lo, high:z.hi, broken:!!z.broken} : null, fifteen_minute:d.m15, other_readings:d.desk.map(x => ({reading:x.k, value:x.v, tested_record:x.ev})), what_kairo_said:d.speech}); }
+  function context(d) { if (!d) return "No market is loaded yet."; const m = d.mtf; if (!m) return JSON.stringify({market:d.symbol, name:d.name, note:"the multi-timeframe read is not available, so there are no levels to quote"});
+    const hzs = {}, w = t => t === "bull" ? "up" : t === "bear" ? "down" : "unclear";
+    for (const hz in m.horizons) { const o = m.horizons[hz], s = o.setup, g = o.risk, p = o.paper;
+      hzs[hz] = {timeframes:o.tfs, status:o.shown || o.status, engine_status:o.status, trend:o.trend ? {daily:w(o.trend.daily), context:w(o.trend.context), setup:w(o.trend.setup), trigger:w(o.trend.trigger)} : null,
+        tested_record:KB.evidence(hz, d.symbol), waiting_for:o.next, plan:o.plan, wait_for_area:o.candidate || null, blocks:(o.blocks || []).map(b => b.text), steps:(o.steps || []).map(x => ({step:x.name, done:x.done})),
+        setup:s ? {id:s.id, side:s.side, type:s.type, with_trend:s.trendFollowing, from:s.where, entry:s.entry, enter_no_worse_than:s.entryMax, stop:s.stop, first_target:s.t1, first_target_is:s.t1Name, second_target:s.t2, second_target_is:s.t2Name,
+          reward_to_risk_after_spread:{first_target:s.rr1, second_target:s.rr2}, expected_hold_minutes:s.holdMin, time_stop:s.timeStopBars + " " + s.triggerTf + " candles", reasons_for:s.reasonsFor, reasons_against:s.against, invalid_if:s.invalidIf,
+          tested_record:KB.evidence(s.evidenceKey, d.symbol) || "none in its favour: the engine did not pass its backtest"} : null,
+        risk_gate:g ? {allowed:g.ok, lots:g.lots, money_lost_at_stop_usd:g.lossUsd, money_lost_at_stop_at_0_01_lot_usd:g.lossAtMinLotUsd, blocks:(g.blocks || []).map(b => b.text)} : null,
+        paper_position:p ? {status:p.status, side:p.side, entry:p.entry, stop:p.stop, first_target:p.t1, counted_by_risk_gate:p.taken, lots:p.lots, outcome:p.outcome} : null}; }
+    const tfs = {}; for (const tf in m.tf) if (m.tf[tf]) tfs[tf] = w(m.tf[tf].trend);
+    return JSON.stringify({market:d.symbol, name:d.name, price:m.price, spread:m.spread, spread_source:d.spreadNote, read_time_utc:d.as_of_utc, price_source:d.source, engine:m.version, config:m.config, paper_only:true,
+      daily_bias:{trend:w(m.daily.trend), since_break_at:m.daily.level, break_kind:m.daily.kind}, timeframe_trends:tfs, selected_horizon:d.hz || m.auto, best_horizon_now:m.auto, horizons:hzs,
+      other_readings:(d.desk || []).map(x => ({reading:x.k, value:x.v, tested_record:x.ev}))}); }
   const lines = text => text.replace(/[*_#`]/g, "").replace(/\s+/g, " ").trim().replace(/([.!?])\s+(?=[A-Z"'])/g, "$1\n").split("\n").filter(Boolean);
   async function ask(question, data) {
     const user = "CHART READ: " + context(data) + "\n\nQUESTION: " + question;
