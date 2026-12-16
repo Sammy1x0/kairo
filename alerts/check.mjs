@@ -65,12 +65,25 @@ async function send(text) { console.log("---\n" + text);
 async function feed(name) {
   if (GH) { try { const r = await fetch("https://api.github.com/repos/Sammy1x0/kairo/contents/" + name + "?ref=feed", {headers:{accept:"application/vnd.github.raw+json", authorization:"Bearer " + GH, "user-agent":"kairo-alerts"}}); if (r.ok) return await r.json(); } catch (e) {} }
   return await (await fetch("https://raw.githubusercontent.com/Sammy1x0/kairo/feed/" + name)).json(); }
-let BK = null, LV = null, FAST = null; try { const j = await feed("mt5.json"); if (j && j.symbols) { let t = j.t;
+let BK = null, LV = null, FAST = null, FEED_T = 0; try { const j = await feed("mt5.json"); if (j && j.symbols) { let t = j.t;
     try { const l = await feed("live.json");     // newest bars of each timeframe, sent every minute by the VPS program
       if (l && l.symbols) LV = l;
       if (l && l.symbols && l.t >= j.t) { t = l.t; for (const s in l.symbols) { const d = j.symbols[s]; if (!d) continue; for (const tf in d.frames) { const out = d.frames[tf]; for (const b of l.symbols[s][tf] || []) { while (out.length && out[out.length - 1][0] >= b[0]) out.pop(); out.push(b); } } } } } catch (e) {}
-    if (now() - t < 1500) BK = j.symbols; } } catch (e) {}
+    FEED_T = t; if (now() - t < 1500) BK = j.symbols; } } catch (e) {}
 console.log(BK ? "broker feed: fresh" : "broker feed: not fresh, using the public feeds");
+{ /* Feed watchdog. The VPS stamps the feed every minute, weekends included. If the stamp is over 2 hours old on a weekday,
+     warn once on Telegram (VPS stopped or unpaid, GitHub token kairo-feed expired, or a sync removed the program); say so
+     again when it is back. Weekends are skipped so a broker maintenance break does not raise a false alarm. A feed that
+     cannot be read at all (GitHub outage) raises nothing. */
+  const d = new Date(now() * 1000), wd = d.getUTCDay(), weekday = wd >= 1 && wd <= 5 && !(wd === 5 && d.getUTCHours() >= 21);
+  const age = FEED_T ? now() - FEED_T : 0, at = new Date(FEED_T * 1000).toLocaleString("en-GB", {timeZone:"Africa/Lagos", weekday:"short", hour:"2-digit", minute:"2-digit"});
+  if (FEED_T && age > 7200 && weekday && !state.feedDown) {
+    state.feedDown = now();
+    await send("Kairo here. Warning: the VPS feed has stopped. Its last update was " + at + " (Lagos time), " + Math.round(age / 3600) + " hours ago. " +
+      "Until it is back I use public prices only, and your position notes and fast alerts are off. Check that the MetaTrader VPS is still paid and " +
+      "started, and that the GitHub token kairo-feed has not expired. HANDOVER.md has the steps under \"If Telegram goes quiet\".");
+  } else if (FEED_T && age < 1500 && state.feedDown) { delete state.feedDown; await send("Kairo here. The VPS feed is back and updating again."); }
+  else if (state.feedDown) console.log("feed watchdog: still down, already warned"); }
 /* the short timeframes (300 M5 and 300 M1 bars, bid and ask), sent on every new M5 bar. Absent or old: the scalp and intraday reads are skipped. */
 if (BK && KEngine) { try { const j = await feed("fast.json"); if (j && j.symbols && now() - j.t < 900) FAST = j; } catch (e) {}
   console.log(FAST ? "fast feed (M5, M1): fresh" : "fast feed (M5, M1): absent or old, so no scalp or intraday read this run"); }
