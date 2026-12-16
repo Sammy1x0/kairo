@@ -278,8 +278,10 @@ requestAnimationFrame(drawCore);
 const cv = $("chart"), c = cv.getContext("2d"); let prog = 1, anim = 0, hover = null, geo = null;
 function kick() { prog = 0; cancelAnimationFrame(anim); const t0 = performance.now(); const step = now => { prog = Math.min(1, (now - t0) / 900); draw(); if (prog < 1) anim = requestAnimationFrame(step); }; anim = requestAnimationFrame(step); }
 const ease = p => 1 - Math.pow(1 - p, 3);
-function pill(text, x, y, col, align) { c.font = "600 11px " + getComputedStyle(document.body).fontFamily; const w = c.measureText(text).width + 14, x0 = align === "right" ? x - w : x;
-  c.fillStyle = "rgba(6,9,14,.86)"; c.strokeStyle = col; c.lineWidth = 1; c.beginPath(); c.roundRect(x0, y - 10, w, 20, 10); c.fill(); c.stroke(); c.fillStyle = col; c.fillText(text, x0 + 7, y + 4); return w; }
+const shortTf = t => String(t).replace(/fifteen minute/i, "15m").replace(/five minute/i, "5m").replace(/one minute/i, "1m").replace(/one hour/i, "1h").replace(/four hour/i, "4h");
+// ta: fade only the border and text, so a dimmed pill still hides the candles and marks behind it
+function pill(text, x, y, col, align, ta = 1) { c.font = "600 11px " + getComputedStyle(document.body).fontFamily; const w = c.measureText(text).width + 14, x0 = align === "right" ? x - w : x, a0 = c.globalAlpha;
+  c.fillStyle = "rgba(6,9,14,.94)"; c.beginPath(); c.roundRect(x0, y - 10, w, 20, 10); c.fill(); c.globalAlpha = a0 * ta; c.strokeStyle = col; c.lineWidth = 1; c.stroke(); c.fillStyle = col; c.fillText(text, x0 + 7, y + 4); c.globalAlpha = a0; return w; }
 const NO_OVERLAY = {swings:[], breaks:[], sweeps:[], zones:[], levels:[], box:null, notes:[]};
 const overlayFor = t => data && data.mtf && data.mtf.tf[t] && !(data.viewOnly && data.viewOnly[t]) ? KEngine.overlay(data.mtf, t) : NO_OVERLAY;
 /* what the selected horizon adds to tab t: the wait-for area and the trade levels. null on tabs that are not one of its three timeframes. */
@@ -312,10 +314,11 @@ function draw() {
     c.globalAlpha = zf; c.fillStyle = "rgba(138,123,255,.09)"; c.fillRect(xs, top, xe - xs, hgt); c.strokeStyle = "rgba(138,123,255,.7)"; c.setLineDash([5, 4]); c.strokeRect(xs, top, xe - xs, hgt); c.setLineDash([]);
     c.fillStyle = "rgba(170,160,255,.95)"; c.font = "600 10px " + SANS; c.fillText("RANGE" + (b.out === "up" ? " · BROKE UP" : b.out === "down" ? " · BROKE DOWN" : b.out === "expired" ? " · ENDED" : ""), xs + 5, top + 12); c.globalAlpha = 1; }
   /* live supply and demand zones of this timeframe */
+  const zpills = [], taken = [];   // zone labels wait until the trade-level pills are placed, then go where they are clear
   for (const z of ov.zones) { const xs = Math.max(0, x(Math.max(0, ix(z.time))) - step / 2), col = z.kind === "demand" ? "61,220,151" : "255,93,115", xe = xs + (W - xs) * zf, top = y(z.hi), hgt = Math.max(3, y(z.lo) - top);
     const g = c.createLinearGradient(xs, 0, W, 0); g.addColorStop(0, `rgba(${col},.30)`); g.addColorStop(1, `rgba(${col},.07)`); c.fillStyle = g; c.fillRect(xs, top, xe - xs, hgt);
     c.strokeStyle = `rgba(${col},.75)`; c.beginPath(); c.moveTo(xs, top); c.lineTo(xe, top); c.moveTo(xs, top + hgt); c.lineTo(xe, top + hgt); c.stroke();
-    if (za > .6) { c.globalAlpha = (za - .6) / .4; const zl = z.label.toUpperCase() + "  " + fmt(z.lo, dg) + " – " + fmt(z.hi, dg); pill(zl, Math.max(4, Math.min(xs + 8, W - zl.length * 7.2 - 20)), top - 14 < padT + 10 ? top + hgt + 14 : top - 14, `rgb(${col})`); c.globalAlpha = 1; } }
+    if (za > .6) { const zl = shortTf(z.label).toUpperCase() + "  " + fmt(z.lo, dg) + " – " + fmt(z.hi, dg), above = top - 14, below = top + hgt + 14; zpills.push({text:zl, x:xs + 8, ys:above < padT + 10 ? [below, above] : [above, below], col:`rgb(${col})`, a:(za - .6) / .4}); } }
   /* levels touched more than once */
   if (za > 0) { c.globalAlpha = zf; c.setLineDash([1, 5]); c.font = "10px " + NUM; for (const l of ov.levels) { if (!inY(l.price)) continue; const yy = y(l.price); c.strokeStyle = "rgba(255,255,255,.38)"; c.beginPath(); c.moveTo(0, yy); c.lineTo(W, yy); c.stroke(); c.fillStyle = "rgba(200,210,225,.6)"; c.fillText("×" + l.touches, 4, yy - 3); } c.setLineDash([]); c.globalAlpha = 1; }
   /* candles */
@@ -347,8 +350,13 @@ function draw() {
     for (const l of opp.lines) { if (!Number.isFinite(l.price) || !inY(l.price)) continue; const yy = y(l.price); c.globalAlpha = al; c.strokeStyle = l.col; c.setLineDash(l.label === "ENTRY" || l.label === "PAPER ENTRY" ? [] : [6, 5]); c.beginPath(); c.moveTo(W - (W - xs * .35) * zf, yy); c.lineTo(W, yy); c.stroke(); labels.push({y:yy, text:l.label + "  " + fmt(l.price, dg), col:l.col}); }
     c.setLineDash([]);
     if (za > .7) { labels.sort((p, q) => p.y - q.y); for (let i = 1; i < labels.length; i++) if (labels[i].y - labels[i-1].y < 21) labels[i].y = labels[i-1].y + 21; const over = labels.length ? labels[labels.length - 1].y - (padT + H - 10) : 0; if (over > 0) for (let i = labels.length - 1; i >= 0; i--) { labels[i].y = Math.min(labels[i].y, (i < labels.length - 1 ? labels[i+1].y - 21 : padT + H - 10)); }
-      c.globalAlpha = al; for (const l of labels) pill(l.text, W - 8, l.y, l.col, "right"); }
+      c.globalAlpha = zf; for (const l of labels) { pill(l.text, W - 8, l.y, l.col, "right", opp.dim ? .5 : 1); const w = c.measureText(l.text).width + 14; taken.push({x0:W - 8 - w, x1:W - 8, y:l.y}); } }
     c.globalAlpha = 1; }
+  /* zone labels: at the zone if clear, else just left of the pill in the way, else on the zone's other side; left out if there is no clear spot (the shaded zone stays) */
+  for (const z of zpills) { c.font = "600 11px " + getComputedStyle(document.body).fontFamily; const w = c.measureText(z.text).width + 14, hit = (xx, yy) => taken.some(t => Math.abs(t.y - yy) < 21 && xx < t.x1 + 4 && xx + w > t.x0 - 4); let spot = null;
+    for (const yy of z.ys) { if (yy < padT + 10 || yy > padT + H - 10) continue; const xd = Math.max(4, Math.min(z.x, W - w - 8)); if (!hit(xd, yy)) { spot = [xd, yy]; break; }
+      const xl = taken.filter(t => Math.abs(t.y - yy) < 21).reduce((m, t) => Math.min(m, t.x0), W) - 8 - w; if (xl >= 4 && !hit(xl, yy)) { spot = [xl, yy]; break; } }
+    if (!spot) continue; c.globalAlpha = z.a; pill(z.text, spot[0], spot[1], z.col); c.globalAlpha = 1; taken.push({x0:spot[0], x1:spot[0] + w, y:spot[1]}); }
   if (prog >= 1 && Number.isFinite(px)) { const py = y(px), last = x(k.length - 1); c.strokeStyle = "rgba(94,231,255,.55)"; c.setLineDash([2, 4]); c.beginPath(); c.moveTo(0, py); c.lineTo(W, py); c.stroke(); c.setLineDash([]);
     const g = c.createRadialGradient(last, py, 0, last, py, 16); g.addColorStop(0, "rgba(94,231,255,.9)"); g.addColorStop(1, "rgba(94,231,255,0)"); c.fillStyle = g; c.beginPath(); c.arc(last, py, 16, 0, 7); c.fill();
     c.fillStyle = "#5ee7ff"; c.beginPath(); c.roundRect(W + 4, py - 11, padR - 8, 22, 7); c.fill(); c.fillStyle = "#041018"; c.font = "600 11.5px " + NUM; c.fillText(fmt(px, dg), W + 10, py + 4); }
@@ -541,7 +549,8 @@ const moveSize = r => r.symbol === "XAUUSD" || r.symbol === "BTCUSD" ? Math.abs(
 async function boardTick(speak) { if (Date.now() - boardT < 25000) return; boardT = Date.now(); let rows; try { rows = await KData.board(); } catch (e) { return; }
   const bd = $("board"); bd.hidden = rows.length < 2; bd.textContent = ""; const calls = []; let openSyms = []; try { openSyms = J ? J.list().filter(e => !e.outcome).map(e => e.symbol) : []; } catch (e) {}
   for (const r of rows) { const bt = document.createElement("button"), a = document.createElement("b"), c2 = document.createElement("span"), other = !data || r.symbol !== data.symbol;
-    a.textContent = r.symbol; c2.textContent = r.status ? (SHORT[r.status] || "") + (r.side ? " " + r.side : "") + (r.horizon && r.status !== ST.NONE && r.status !== ST.SCAN ? " · " + r.horizon : "") : "no read"; if (r.side) c2.className = r.side;
+    const oh = r.mtf && r.mtf.horizons ? r.mtf.horizons[r.mtf.auto] : null, sn = oh && Array.isArray(oh.steps) && oh.steps.length ? oh.steps.filter(q => q.done).length + "/" + oh.steps.length : "";
+    a.textContent = r.symbol; c2.textContent = r.status ? (SHORT[r.status] || "") + (r.side ? " " + r.side : "") + (r.horizon && r.status !== ST.NONE && r.status !== ST.SCAN ? " · " + r.horizon : "") + (sn ? " · " + sn : "") : "no read"; if (r.side) c2.className = r.side;
     if (!other) bt.className = "cur"; if (r.status === ST.ENTRY) bt.className = "go"; bt.append(a, c2); bt.onclick = () => analyse(r.symbol); bd.append(bt);
     if (other && J && r.mtf && openSyms.includes(r.symbol)) { let ch = []; try { ch = J.update(r.symbol, r.mtf, r.frames) || []; } catch (e) {} calls.push(...exitCalls(ch, r.name, r.digits)); }   // paper trades on the other markets are settled here too
     if (other && r.status === ST.ENTRY && r.id && mark(r.id + "|entry")) calls.push("Heads up: " + r.name + " has a confirmed " + r.horizon + " " + r.side + " entry. Tap it on the list to see the plan. Paper only.");
