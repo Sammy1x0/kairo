@@ -141,6 +141,29 @@
     #corebox, #stage, #panel { background:none; border:0; box-shadow:none; backdrop-filter:none; border-radius:0; } #corebox { padding:0 8px 6px; } #core { height:296px; } #face { height:290px; } #state { top:6px; left:8px; } #caption { font-size:17px; min-height:52px; }
     #head { padding:8px 6px 4px; } #panel { padding:8px 6px 16px; } main { gap:6px; padding:6px 12px 4px; } #stage { overflow:visible; }
     #bias button { padding:8px 3px; } #bias small { letter-spacing:.08em; } dialog { width:100vw; max-width:100vw; margin:auto 0 0; border-radius:24px 24px 0 0; border-bottom:0; padding:20px 18px calc(20px + env(safe-area-inset-bottom)); max-height:90vh; } }
+  /* market tiles */
+  #board { gap:8px; }
+  #board button { position:relative; flex-direction:column; justify-content:flex-start; align-items:stretch; gap:6px; padding:10px 12px 10px 14px; border-radius:14px; background:linear-gradient(160deg, rgba(255,255,255,.045), rgba(255,255,255,.012)); overflow:hidden; transition:border-color .2s, transform .15s; }
+  #board button::before { content:""; position:absolute; left:0; top:10px; bottom:10px; width:3px; border-radius:0 3px 3px 0; background:var(--faint); }
+  #board button.buy::before { background:var(--up); box-shadow:0 0 10px rgba(61,220,151,.6); } #board button.sell::before { background:var(--dn); box-shadow:0 0 10px rgba(255,93,115,.55); }
+  #board button:active { transform:scale(.98); }
+  #board .t1 { display:flex; align-items:center; justify-content:space-between; gap:8px; } #board .t1 b { color:var(--ink); font-size:13px; letter-spacing:.04em; }
+  #board button > span:last-child { font-size:11.5px; line-height:1.3; }
+  #board .seg { display:flex; align-items:center; gap:3px; } #board .seg s { width:7px; height:7px; border-radius:2px; background:rgba(255,255,255,.1); }
+  #board .seg s.on { background:linear-gradient(135deg,var(--a),var(--b)); box-shadow:0 0 6px rgba(94,231,255,.45); }
+  #board .seg small { font:10px var(--num); color:var(--faint); margin-left:4px; }
+  #board button.go { box-shadow:0 0 0 1px var(--gold), 0 0 22px -6px rgba(255,207,107,.6); }
+  @media (max-width:1040px) {
+    /* frosted header that stays on top, so the page never scrolls under the phone's clock */
+    header { position:sticky; top:0; z-index:30; background:rgba(5,7,11,.72); -webkit-backdrop-filter:blur(16px) saturate(1.4); backdrop-filter:blur(16px) saturate(1.4); }
+    /* once a market is on screen the face steps back, so price and chart sit near the top */
+    #core, #face { transition:height .6s cubic-bezier(.2,.8,.2,1); }
+    main:has(#hero.gone) #core { height:168px; } main:has(#hero.gone) #face { height:172px; }
+    main:has(#hero.gone) #caption { font-size:15.5px; min-height:44px; margin-top:-4px; }
+    /* before a market is chosen the timeframe tabs have nothing to show */
+    main:has(#hero:not(.gone)) #head { visibility:hidden; height:0; padding:0; overflow:hidden; }
+    #board { grid-template-columns:1fr 1fr; }
+  }
   @media (prefers-reduced-motion:reduce) { * { animation-duration:.01s !important; } }
 </style>
 </head>
@@ -252,7 +275,7 @@ let hueNow = 232, ampNow = .05, spdNow = .4, spin = 0, lastTs = 0;
 function drawCore(ts) {
   const dt = Math.min(.05, (ts - lastTs) / 1000 || 0); lastTs = ts; const t = ts / 1000;
   const r = core.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1);
-  if (core.width !== Math.round(r.width * dpr)) { core.width = Math.round(r.width * dpr); core.height = Math.round(r.height * dpr); }
+  if (core.width !== Math.round(r.width * dpr) || core.height !== Math.round(r.height * dpr)) { core.width = Math.round(r.width * dpr); core.height = Math.round(r.height * dpr); }
   const W = core.width, H = core.height, cx = W / 2, cy = H / 2, R = Math.min(W, H) * .33;
   const tgt = {sleeping:[.035,.25], listening:[.09,.7], thinking:[.13,2.2], speaking:[.10,1.1]}[state];
   hueNow += (HUE[state][0] - hueNow) * .05; ampNow += (tgt[0] - ampNow) * .06; spdNow += (tgt[1] - spdNow) * .05; energy *= .92; spin += dt * spdNow * .6;
@@ -550,8 +573,11 @@ async function boardTick(speak) { if (Date.now() - boardT < 25000) return; board
   const bd = $("board"); bd.hidden = rows.length < 2; bd.textContent = ""; const calls = []; let openSyms = []; try { openSyms = J ? J.list().filter(e => !e.outcome).map(e => e.symbol) : []; } catch (e) {}
   for (const r of rows) { const bt = document.createElement("button"), a = document.createElement("b"), c2 = document.createElement("span"), other = !data || r.symbol !== data.symbol;
     const oh = r.mtf && r.mtf.horizons ? r.mtf.horizons[r.mtf.auto] : null, sn = oh && Array.isArray(oh.steps) && oh.steps.length ? oh.steps.filter(q => q.done).length + "/" + oh.steps.length : "";
-    a.textContent = r.symbol; c2.textContent = r.status ? (SHORT[r.status] || "") + (r.side ? " " + r.side : "") + (r.horizon && r.status !== ST.NONE && r.status !== ST.SCAN ? " · " + r.horizon : "") + (sn ? " · " + sn : "") : "no read"; if (r.side) c2.className = r.side;
-    if (!other) bt.className = "cur"; if (r.status === ST.ENTRY) bt.className = "go"; bt.append(a, c2); bt.onclick = () => analyse(r.symbol); bd.append(bt);
+    a.textContent = r.symbol; c2.textContent = r.status ? (SHORT[r.status] || "") + (r.side ? " " + r.side : "") + (r.horizon && r.status !== ST.NONE && r.status !== ST.SCAN ? " · " + r.horizon : "") : "no read";
+    const top = document.createElement("span"), seg = document.createElement("i"); top.className = "t1"; seg.className = "seg";
+    if (sn) { const [dn, tot] = sn.split("/").map(Number); for (let q = 0; q < tot; q++) { const u = document.createElement("s"); if (q < dn) u.className = "on"; seg.append(u); } seg.title = sn + " steps"; seg.setAttribute("aria-label", dn + " of " + tot + " steps done"); const nn = document.createElement("small"); nn.textContent = sn; seg.append(nn); }
+    top.append(a, seg); if (r.side) c2.className = r.side;
+    bt.className = (r.side || "") + (!other ? " cur" : "") + (r.status === ST.ENTRY ? " go" : ""); bt.append(top, c2); bt.onclick = () => analyse(r.symbol); bd.append(bt);
     if (other && J && r.mtf && openSyms.includes(r.symbol)) { let ch = []; try { ch = J.update(r.symbol, r.mtf, r.frames) || []; } catch (e) {} calls.push(...exitCalls(ch, r.name, r.digits)); }   // paper trades on the other markets are settled here too
     if (other && r.status === ST.ENTRY && r.id && mark(r.id + "|entry")) calls.push("Heads up: " + r.name + " has a confirmed " + r.horizon + " " + r.side + " entry. Tap it on the list to see the plan. Paper only.");
     if (Math.abs(r.spike) >= 1.5 && spikeSaid[r.symbol] !== r.bar) { spikeSaid[r.symbol] = r.bar; calls.unshift(moveSay(r)); } }
