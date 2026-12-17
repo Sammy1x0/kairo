@@ -14,7 +14,7 @@ async function post(url, body) {   // up to 3 tries, so a brief network or Teleg
 async function send(text) { if (!QUIET) console.log(text); const tok = process.env.TELEGRAM_BOT_TOKEN, chat = process.env.TELEGRAM_CHAT_ID; if (process.env.DRY || !tok || !chat) return;
   const r = await post(`https://api.telegram.org/bot${tok}/sendMessage`, JSON.stringify({chat_id:chat, text})); console.log("telegram:", r.status); if (!r.ok) process.exit(1); }
 if (process.env.EVENT === "note") {   // plain status note from the laptop position watcher (read-only)
-  const t = String(p.text || "").replace(/[^\w .,:;%/()+\-₦$\n']/g, "").slice(0, 600); if (t) await send("Kairo here. " + t); process.exit(0); }
+  const t = String(p.text || "").replace(/[^\w .,:;%/()+\-₦$\n']/g, "").slice(0, 1600); if (t) await send("Kairo here. " + t); process.exit(0); }
 if (process.env.EVENT === "news") {   // heads-up before scheduled high-importance news
   const cur = String(p.symbol || ""), when = Number(p.bar), name = String(p.name || "").replace(/[^\w %/().;:,'&+-]/g, "").slice(0, 200);
   if (!/^(USD|EUR|GBP|JPY|AUD|NZD|CAD|CHF)$/.test(cur) || !Number.isFinite(when) || !name) { console.log("ignored: bad payload"); process.exit(0); }
