@@ -164,6 +164,17 @@
     main:has(#hero:not(.gone)) #head { visibility:hidden; height:0; padding:0; overflow:hidden; }
     #board { grid-template-columns:1fr 1fr; }
   }
+  /* API keys */
+  #keylist .krow { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 14px; margin-bottom:8px; border:1px solid var(--edge); border-radius:14px; background:rgba(255,255,255,.03); }
+  #keylist .krow b { display:block; font-size:15px; font-weight:600; } #keylist .krow small { display:block; color:var(--faint); font-size:12px; line-height:1.35; margin-top:2px; }
+  #keylist .krow small.kmask { font:12px var(--num); color:var(--dim); margin-top:6px; }
+  #keylist em { font:11px var(--num); font-style:normal; padding:2px 8px; border-radius:99px; border:1px solid var(--edge); color:var(--faint); margin-left:6px; white-space:nowrap; }
+  #keylist em.ok { color:var(--up); border-color:rgba(61,220,151,.4); } #keylist em.bad { color:var(--dn); border-color:rgba(255,93,115,.4); }
+  #keylist .ghost { flex:none; }
+  #keyadd { display:block; width:100%; box-sizing:border-box; text-align:center; padding:13px; font-size:14px; color:var(--ink); border-style:dashed; border-color:rgba(94,231,255,.45); margin-bottom:8px; }
+  #keyform { border:1px solid rgba(94,231,255,.35); border-radius:14px; padding:14px; margin-bottom:8px; background:rgba(94,231,255,.04); }
+  #keyform p { font-size:12.5px; margin:0 0 10px; }
+  #keyval { width:100%; box-sizing:border-box; padding:12px 14px; border-radius:12px; border:1px solid var(--edge); background:#05070b; color:var(--ink); font:14px var(--sans); margin-bottom:12px; }
   @media (prefers-reduced-motion:reduce) { * { animation-duration:.01s !important; } }
 </style>
 </head>
@@ -223,18 +234,17 @@
   <div class="set"><span>Daily loss limit, percent (3 at most)</span><input id="r_day" type="number" inputmode="decimal" min="0" max="3" step="any" placeholder="3" autocomplete="off"></div>
   <div class="set"><span>Kill switch</span><button class="ghost" id="r_kill">Off</button></div>
   <p class="note" id="r_note">The risk gate can only block a setup or make its size smaller. It never rounds a size up. With no balance entered nothing is sized. Stored only in this browser on this device.</p>
-  <h4>Keys</h4>
-  <details class="key"><summary>Price feed <em id="st_feed"></em></summary>
-    <p>Gold and bitcoin need no key. For forex pairs, paste a free Twelve Data API key from twelvedata.com.</p>
-    <input id="feedkey" type="password" placeholder="Twelve Data key" autocomplete="off" autocapitalize="off" spellcheck="false"></details>
-  <details class="key"><summary>Google AI · brain and voices <em id="st_google"></em></summary>
-    <p>Free key from aistudio.google.com. Gives Kairo a brain, news search and natural voices. On the free tier Google may use what you send to improve its products.</p>
-    <input id="googlekey" type="password" placeholder="Google AI key" autocomplete="off" autocapitalize="off" spellcheck="false"></details>
-  <details class="key"><summary>Claude · optional brain <em id="st_brain"></em></summary>
-    <p>Paid, per question, with an Anthropic API key from console.anthropic.com. Used instead of Google when set.</p>
-    <input id="brainkey" type="password" placeholder="Anthropic API key" autocomplete="off" autocapitalize="off" spellcheck="false">
-    <select id="brainmodel"></select></details>
-  <p class="note">Keys are stored only in this browser on this device.</p>
+  <h4>API keys</h4>
+  <div id="keylist"></div>
+  <button class="ghost" id="keyadd" type="button">+ Add API key</button>
+  <div id="keyform" hidden>
+    <select id="keysvc" title="Service"></select>
+    <p id="keyhelp"></p>
+    <input id="keyval" type="password" placeholder="Paste the key here" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div class="row"><button class="ghost" id="keycancel" type="button">Cancel</button><button class="go" id="keysave" type="button">Add key</button></div>
+  </div>
+  <div class="set" id="brainrow" hidden><span>Claude model</span><select id="brainmodel"></select></div>
+  <p class="note">Keys are stored only in this browser on this device, and are sent only to their own service. Kairo can use keys for the services in the list; a service that is not listed would need new code before a key for it does anything.</p>
   <div class="row"><button class="ghost" id="feedclear">Remove all keys</button><button class="go" id="feedsave">Save</button></div></dialog>
 <dialog id="histbox">
   <div class="sh"><h3>Paper history</h3><button class="ghost" id="histx">Close</button></div>
@@ -530,7 +540,39 @@ function handle(raw) { const t = raw.toLowerCase().trim(); if (!t) return;
   const any = KB.answer(raw, data) || KB.status(raw, data); if (any) { log("You", raw); return sayAll(any); }
   sayAll(["I can analyse a market, switch between the scalp, intraday and swing reads, tell you what I am waiting for, or answer from what has been tested. Try: analyse gold, or, what works?"]); }
 for (const m in KBrain.MODELS) { const o = document.createElement("option"); o.value = m; o.textContent = KBrain.MODELS[m]; $("brainmodel").appendChild(o); }
-function openFeed() { $("feedkey").value = KData.key(); $("brainkey").value = KBrain.key(); $("brainmodel").value = KBrain.model(); $("googlekey").value = KGoogle.key(); pickVoice(); $("voiceinfo").textContent = KVoice.status(); [["st_feed", KData.key()], ["st_google", KGoogle.key()], ["st_brain", KBrain.key()]].forEach(([id, v]) => { $(id).textContent = v ? "On" : "Not set"; $(id).className = v ? "ok" : ""; }); riskFill(); $("feedbox").showModal(); }
+function openFeed() { $("brainmodel").value = KBrain.model(); pickVoice(); $("voiceinfo").textContent = KVoice.status(); keyFormShow(false); renderKeys(); riskFill(); $("feedbox").showModal(); }
+/* API keys: one list; "Add API key" picks the service. Each key stays in this browser and is sent only to its own service. */
+const KEYS = [
+  {id:"google", name:"Google AI", use:"Kairo's brain, news search and natural voices", help:"Free key from aistudio.google.com (Get API key). On the free tier Google may use what you send to improve its products.", get:() => KGoogle.key(), set:v => KGoogle.setKey(v),
+   check:async k => (await KNet("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1", {headers:{"x-goog-api-key":k}}, 12000)).status},
+  {id:"claude", name:"Anthropic Claude", use:"optional brain, used instead of Google when added", help:"Paid per question. Key from console.anthropic.com (API keys).", get:() => KBrain.key(), set:v => KBrain.setKey(v),
+   check:async k => (await KNet("https://api.anthropic.com/v1/models?limit=1", {headers:{"x-api-key":k, "anthropic-version":"2023-06-01", "anthropic-dangerous-direct-browser-access":"true"}}, 12000)).status},
+  {id:"twelve", name:"Twelve Data", use:"forex prices when the broker feed is not available", help:"Free key from twelvedata.com (Dashboard, API keys). Gold and bitcoin need no key.", get:() => KData.key(), set:v => KData.setKey(v),
+   check:async k => { const r = await KNet("https://api.twelvedata.com/api_usage?apikey=" + encodeURIComponent(k), {}, 12000); const j = await r.json().catch(() => ({})); return j.status === "error" ? 401 : r.status; }}];
+const keyState = {};   // this visit only: "checking", "ok", "bad", "unknown"
+const keyMask = k => "••••" + (k.length > 8 ? k.slice(-4) : "");
+function renderKeys() { const box = $("keylist"); box.textContent = ""; let n = 0;
+  for (const svc of KEYS) { const k = svc.get(); if (!k) continue; n++;
+    const row = document.createElement("div"), info = document.createElement("div"), name = document.createElement("b"), use = document.createElement("small"), tag = document.createElement("small"), st = document.createElement("em"), rm = document.createElement("button");
+    row.className = "krow"; name.textContent = svc.name; use.textContent = svc.use; tag.className = "kmask"; tag.textContent = keyMask(k);
+    const ks = keyState[svc.id]; st.textContent = ks === "ok" ? "works" : ks === "bad" ? "rejected by " + svc.name : ks === "checking" ? "checking…" : ks === "unknown" ? "could not check" : "added"; st.className = ks === "ok" ? "ok" : ks === "bad" ? "bad" : "";
+    tag.append(" ", st); info.append(name, use, tag);
+    rm.className = "ghost"; rm.type = "button"; rm.textContent = "Remove"; let arm = 0;
+    rm.onclick = () => { if (!arm) { rm.textContent = "Tap again"; rm.style.color = "var(--dn)"; arm = setTimeout(() => { arm = 0; rm.textContent = "Remove"; rm.style.color = ""; }, 4000); return; } clearTimeout(arm); svc.set(""); delete keyState[svc.id]; if (svc.id === "claude") KBrain.reset(); renderKeys(); caption(svc.name + " key removed from this device."); };
+    row.append(info, rm); box.append(row); }
+  if (!n) { const e = document.createElement("p"); e.className = "note"; e.textContent = "No keys added yet. Without one, Kairo still reads the charts and answers from what it knows; Google AI adds the brain and voices."; box.append(e); }
+  $("brainrow").hidden = !KBrain.key(); }
+function keyFormShow(on) { $("keyform").hidden = !on; $("keyadd").hidden = on; $("keyval").value = "";
+  if (on) { const sel = $("keysvc"); sel.textContent = ""; for (const svc of KEYS) { const o = document.createElement("option"); o.value = svc.id; o.textContent = svc.name + (svc.get() ? " (replace the saved key)" : "") + " · " + svc.use; sel.append(o); } keyHelp(); setTimeout(() => $("keyval").focus(), 50); } }
+function keyHelp() { const svc = KEYS.find(x => x.id === $("keysvc").value); $("keyhelp").textContent = svc ? svc.help : ""; $("keyhelp").style.color = ""; }
+$("keyadd").onclick = () => keyFormShow(true); $("keycancel").onclick = () => keyFormShow(false); $("keysvc").onchange = keyHelp;
+$("keysave").onclick = async () => { const svc = KEYS.find(x => x.id === $("keysvc").value), k = $("keyval").value.trim();
+  if (!svc) return; if (!k) { $("keyhelp").textContent = "Paste a key first."; $("keyhelp").style.color = "var(--dn)"; return; }
+  svc.set(k); if (svc.id === "claude") KBrain.reset(); keyState[svc.id] = "checking"; keyFormShow(false); renderKeys(); caption(svc.name + " key saved on this device. Checking it with " + svc.name + "…");
+  let code = 0; try { code = await svc.check(k); } catch (e) { code = 0; }
+  if (svc.get() !== k) return;   // removed or replaced meanwhile
+  keyState[svc.id] = code >= 200 && code < 300 ? "ok" : code === 400 || code === 401 || code === 403 ? "bad" : "unknown"; renderKeys();
+  caption(keyState[svc.id] === "ok" ? svc.name + " accepted the key. It is ready." : keyState[svc.id] === "bad" ? svc.name + " rejected that key. Check it was copied in full, or make a new one." : "I saved the key but could not reach " + svc.name + " to check it. It will be tried when it is needed."); };
 /* risk settings: kept by KRisk in this browser only */
 function riskFill() { const on = RISK, s = on ? KRisk.settings() : null; for (const id of ["r_bal", "r_pct", "r_day", "r_kill"]) $(id).disabled = !on; if (!on) { $("r_note").textContent = "The risk gate did not load, so nothing is sized. Reload the app to try again."; return; }
   $("r_bal").value = s.balanceUsd == null ? "" : s.balanceUsd; $("r_pct").value = s.riskPct; $("r_day").value = s.dailyLossPct; const k = $("r_kill"); k.textContent = s.kill ? "ON · everything blocked" : "Off"; k.classList.toggle("on", s.kill); }
@@ -553,10 +595,10 @@ let histArm = 0; $("histclear").onclick = () => { const bt = $("histclear"); if 
 $("feedx").onclick = () => $("feedbox").close();
 $("reload").onclick = async () => { $("reload").textContent = "Reloading…"; try { await Promise.all(["./", "kairo-core.js", "kairo-engine.js", "kairo-risk.js", "kairo-journal.js", "kairo-knowledge.js", "kairo-data.js", "kairo-brain.js"].map(u => fetch(u, {cache:"reload"}))); } catch (e) {} location.reload(); };
 $("feed").onclick = openFeed;
-$("feedsave").onclick = () => { KData.setKey($("feedkey").value); KBrain.setKey($("brainkey").value); KBrain.setModel($("brainmodel").value); KGoogle.setKey($("googlekey").value); try { localStorage.setItem("kairo_voice", $("voicesel").value); } catch (e) {} pickVoice(); KBrain.reset();
+$("feedsave").onclick = () => { KBrain.setModel($("brainmodel").value); try { localStorage.setItem("kairo_voice", $("voicesel").value); } catch (e) {} pickVoice(); KBrain.reset();
   if (RISK) { const num = id => { const v = parseFloat($(id).value); return Number.isFinite(v) && v > 0 ? v : null; }; KRisk.save({balanceUsd:num("r_bal"), riskPct:num("r_pct"), dailyLossPct:num("r_day")}); regate(); }
   $("feedbox").close(); caption(KBrain.on() ? "Saved. The AI brain is on." : "Saved on this device."); };
-let clearArm = 0; $("feedclear").onclick = () => { const bt = $("feedclear"); if (!clearArm) { bt.textContent = "Tap again to remove"; bt.style.color = "var(--dn)"; bt.style.borderColor = "var(--dn)"; clearArm = setTimeout(() => { clearArm = 0; bt.textContent = "Remove all keys"; bt.style.color = bt.style.borderColor = ""; }, 4000); return; } clearTimeout(clearArm); clearArm = 0; bt.textContent = "Remove all keys"; bt.style.color = bt.style.borderColor = ""; KData.setKey(""); KBrain.setKey(""); KGoogle.setKey(""); $("feedbox").close(); caption("Keys removed from this device."); };
+let clearArm = 0; $("feedclear").onclick = () => { const bt = $("feedclear"); if (!clearArm) { bt.textContent = "Tap again to remove"; bt.style.color = "var(--dn)"; bt.style.borderColor = "var(--dn)"; clearArm = setTimeout(() => { clearArm = 0; bt.textContent = "Remove all keys"; bt.style.color = bt.style.borderColor = ""; }, 4000); return; } clearTimeout(clearArm); clearArm = 0; bt.textContent = "Remove all keys"; bt.style.color = bt.style.borderColor = ""; KData.setKey(""); KBrain.setKey(""); KGoogle.setKey(""); for (const k in keyState) delete keyState[k]; KBrain.reset(); $("feedbox").close(); caption("Keys removed from this device."); };
 async function brainAsk(raw) { hush(); const id = runId; log("You", raw); setState("thinking"); caption("…");
   const st = KB.status(raw, data); if (st) return sayAll(st);
   try { const lines = await KBrain.ask(raw, data); if (id !== runId) return; return sayAll(lines || KB.answer(raw, data) || ["I would rather not answer that one. Ask me about the chart or about what has been tested."]); }
