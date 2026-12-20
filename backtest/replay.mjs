@@ -72,6 +72,11 @@ function summarizeTrades(trades) {
   const sd = Math.sqrt(variance);
   const sharpeR = sd > 0 ? (avgR / sd) * Math.sqrt(n) : 0;
   const r2 = (v) => Math.round(v * 100) / 100;
+  const sub = (arr) => {
+    if (!arr.length) return { n: 0, wins: 0, avgR: 0, totalR: 0 };
+    const tot = arr.reduce((s, t) => s + t.r, 0);
+    return { n: arr.length, wins: arr.filter((t) => t.r > 0).length, avgR: r2(tot / arr.length), totalR: r2(tot) };
+  };
   return {
     n,
     wins,
@@ -83,6 +88,10 @@ function summarizeTrades(trades) {
     sharpeR: r2(sharpeR),
     avgMae: r2(maeSum / n),
     avgMfe: r2(mfeSum / n),
+    byHtfAlignment: {
+      withTrend: sub(trades.filter((t) => t.trendFollowing === true)),
+      counterTrend: sub(trades.filter((t) => t.trendFollowing === false)),
+    },
   };
 }
 
@@ -173,8 +182,7 @@ export function runReplay({
       if (exitReason) {
         let r = (tr.dir * (exitPrice - tr.entry) - tr.costRPrice) / tr.risk;
         if (tr.t1Hit && exitReason !== "target1") {
-          const rRem = exitReason === "breakeven" ? 0 : r;
-          r = 0.5 * tr.t1Hit.r + 0.5 * rRem;
+          r = 0.5 * tr.t1Hit.r + 0.5 * r;
         }
         trades.push({
           id: tr.id,
@@ -182,6 +190,8 @@ export function runReplay({
           horizon,
           type: tr.type,
           side: tr.side,
+          trendFollowing: tr.trendFollowing,
+          htfTrend: tr.htfTrend,
           entryT: tr.confirmedT,
           exitT: closeT,
           entry: tr.entry,
@@ -222,6 +232,8 @@ export function runReplay({
           type: s.type,
           side: s.side,
           dir: s.dir,
+          trendFollowing: Boolean(s.trendFollowing),
+          htfTrend: hzRead.trend || null,
           confirmedT: s.confirmedT,
           expiresT: s.expiresT,
           entry: entryWithSlip,
@@ -278,13 +290,23 @@ export function verifyNoLookahead(symbol, frames, asOfSec, horizon = "intraday")
   const prefixFrames = sliceCausalFrames(frames, asOfSec);
   const fullPlusFuture = {};
   for (const tf of Object.keys(frames)) fullPlusFuture[tf] = frames[tf];
+  const slicedFuture = sliceCausalFrames(fullPlusFuture, asOfSec);
+
+  let noFutureBar = true;
+  for (const tf of Object.keys(slicedFuture)) {
+    const sec = TF_SEC[tf];
+    for (const b of slicedFuture[tf]) {
+      if (b[0] + sec > asOfSec) { noFutureBar = false; break; }
+    }
+  }
 
   const r1 = KEngine.read(symbol, prefixFrames, { now: asOfSec });
-  const r2 = KEngine.read(symbol, sliceCausalFrames(fullPlusFuture, asOfSec), { now: asOfSec });
+  const r2 = KEngine.read(symbol, slicedFuture, { now: asOfSec });
   const s1 = r1.horizons[horizon].setup;
   const s2 = r2.horizons[horizon].setup;
   return {
-    ok: (s1 ? s1.id : null) === (s2 ? s2.id : null) && (s1 ? s1.entry : null) === (s2 ? s2.entry : null),
+    ok: noFutureBar && (s1 ? s1.id : null) === (s2 ? s2.id : null) && (s1 ? s1.entry : null) === (s2 ? s2.entry : null),
+    noFutureBar,
     prefixId: s1 ? s1.id : null,
     futureId: s2 ? s2.id : null,
   };

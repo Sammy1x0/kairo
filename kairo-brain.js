@@ -47,7 +47,7 @@ const KBrain = (() => {
       sudden_move:d.move && Math.abs(d.move.x) >= 1.5 ? {direction:d.move.move < 0 ? "down" : "up", times_a_normal_15_minute_candle:Math.round(Math.abs(d.move.x) * 10) / 10, from:d.move.from, to:d.move.to} : null,
       daily_bias:{trend:w(m.daily.trend), since_break_at:m.daily.level, break_kind:m.daily.kind}, timeframe_trends:tfs, selected_horizon:d.hz || m.auto, best_horizon_now:m.auto, horizons:hzs,
       other_readings:(d.desk || []).map(x => ({reading:x.k, value:x.v, tested_record:x.ev}))}); }
-  function collectAllowedNumbers(data) {
+  function collectAllowedNumbers(data, extra) {
     const allowed = new Set([0, 0.01, 0.1, 0.25, 0.35, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 10, 14, 15, 20, 30, 45, 60, 100, 120, 200, 300]);
     const addNum = v => { if (typeof v === "number" && Number.isFinite(v)) allowed.add(v); };
     const walkVal = v => {
@@ -56,15 +56,16 @@ const KBrain = (() => {
       else if (v && typeof v === "object") Object.values(v).forEach(walkVal);
     };
     try { walkVal(JSON.parse(context(data))); } catch (e) { walkVal(data); }
+    if (extra) walkVal(extra);
     if (typeof KB !== "undefined") {
       if (Array.isArray(KB.RULES)) walkVal(KB.RULES);
       if (KB.EVIDENCE) walkVal(KB.EVIDENCE);
     }
     return [...allowed];
   }
-  function validateNumbers(text, data) {
+  function validateNumbers(text, data, extra) {
     if (!text) return {ok:true, ungrounded:[]};
-    const allowed = collectAllowedNumbers(data);
+    const allowed = collectAllowedNumbers(data, extra);
     const matches = text.match(/\b\d[\d,]*\.\d+\b|\b\d{3,}\b/g) || [];
     const ungrounded = [];
     for (const raw of matches) {
@@ -77,28 +78,31 @@ const KBrain = (() => {
     return {ok:ungrounded.length === 0, ungrounded};
   }
   function localTools(data) {
+    const outputs = [];
     const decls = [
       {name:"get_journal_stats", description:"Get paper journal summary stats (settled count, win rate, average R by setup type).", parameters:{type:"OBJECT", properties:{}}},
       {name:"get_horizon_detail", description:"Get full computed details for a specific horizon (scalp, intraday, or swing).", parameters:{type:"OBJECT", properties:{horizon:{type:"STRING", enum:["scalp", "intraday", "swing"]}}, required:["horizon"]}},
       {name:"get_news_read", description:"Get the current news-surprise read and upcoming/recent releases.", parameters:{type:"OBJECT", properties:{}}}
     ];
     const exec = (name, args) => {
+      let res;
       if (name === "get_journal_stats") {
-        try { return typeof KJournal !== "undefined" ? {stats:KJournal.create().stats(), count:KJournal.create().list().length} : {note:"journal unavailable"}; } catch (e) { return {error:e.message}; }
+        try { res = typeof KJournal !== "undefined" ? {stats:KJournal.create().stats(), count:KJournal.create().list().length} : {note:"journal unavailable"}; } catch (e) { res = {error:e.message}; }
+      } else if (name === "get_horizon_detail") {
+        try { const c = JSON.parse(context(data)); res = c.horizons && c.horizons[args && args.horizon] ? c.horizons[args.horizon] : {note:"horizon not found"}; } catch (e) { res = {error:e.message}; }
+      } else if (name === "get_news_read") {
+        try { const c = JSON.parse(context(data)); res = c.news_read || {note:"no active news read"}; } catch (e) { res = {error:e.message}; }
+      } else {
+        res = {error:"unknown tool"};
       }
-      if (name === "get_horizon_detail") {
-        try { const c = JSON.parse(context(data)); return c.horizons && c.horizons[args && args.horizon] ? c.horizons[args.horizon] : {note:"horizon not found"}; } catch (e) { return {error:e.message}; }
-      }
-      if (name === "get_news_read") {
-        try { const c = JSON.parse(context(data)); return c.news_read || {note:"no active news read"}; } catch (e) { return {error:e.message}; }
-      }
-      return {error:"unknown tool"};
+      outputs.push(res);
+      return res;
     };
-    return {decls, exec};
+    return {decls, exec, outputs};
   }
   const lines = text => text.replace(/[*_#`]/g, "").replace(/\s+/g, " ").trim().replace(/([.!?])\s+(?=[A-Z"'])/g, "$1\n").split("\n").filter(Boolean);
-  function safeFallback(question, data, text) {
-    const v = validateNumbers(text, data);
+  function safeFallback(question, data, text, extra) {
+    const v = validateNumbers(text, data, extra);
     if (v.ok) return lines(text);
     const fb = typeof KB !== "undefined" ? (KB.answer(question, data) || (data ? KB.summary(data) : null)) : null;
     return fb || ["I could not verify the numbers in that answer against the chart read, so I kept it silent."];
@@ -108,8 +112,9 @@ const KBrain = (() => {
     if (!key()) {   // Google's free tier
       const news = /news|calendar|event|nfp|payroll|cpi|inflation|fomc|rate decision|announce|headline|happen|why (is|did|has|are)/i.test(question);
       const contents = [...history.map(h => ({role:h.role === "assistant" ? "model" : "user", parts:[{text:h.content}]})), {role:"user", parts:[{text:user}]}];
-      const text = await KGoogle.text(SYSTEM(), contents, {search:news, tools:news ? null : localTools(data)}); if (!text) return null;
-      history.push({role:"user", content:"QUESTION: " + question}, {role:"assistant", content:text}); history = history.slice(-8); return safeFallback(question, data, text); }
+      const tl = news ? null : localTools(data);
+      const text = await KGoogle.text(SYSTEM(), contents, {search:news, tools:tl}); if (!text) return null;
+      history.push({role:"user", content:"QUESTION: " + question}, {role:"assistant", content:text}); history = history.slice(-8); return safeFallback(question, data, text, tl ? tl.outputs : null); }
     const send = body => KNet("https://api.anthropic.com/v1/messages", {method:"POST",
       headers:{"content-type":"application/json", "x-api-key":key(), "anthropic-version":"2023-06-01", "anthropic-dangerous-direct-browser-access":"true"}, body:JSON.stringify(body)});
     const msgs = [...history, {role:"user", content:user}];

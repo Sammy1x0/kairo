@@ -56,6 +56,7 @@ test("verifyNoLookahead confirms causal invariance", () => {
   const asOf = frames.M5[200][0] + TF_SEC.M5;
   const check = verifyNoLookahead("EURUSD", frames, asOf, "intraday");
   assert.equal(check.ok, true);
+  assert.equal(check.noFutureBar, true);
 });
 
 test("runReplay and walkForwardSplit execute cleanly on M5 intraday and M1 scalp", () => {
@@ -63,7 +64,13 @@ test("runReplay and walkForwardSplit execute cleanly on M5 intraday and M1 scalp
   const res = runReplay({ symbol: "EURUSD", frames, horizon: "intraday" });
   assert.equal(res.triggerTf, "M5");
   assert.ok(typeof res.summary.n === "number");
+  assert.ok("withTrend" in res.summary.byHtfAlignment && "counterTrend" in res.summary.byHtfAlignment);
+
+  const scalpRes = runReplay({ symbol: "EURUSD", frames, horizon: "scalp" });
+  assert.equal(scalpRes.triggerTf, "M1");
+  assert.ok(typeof scalpRes.summary.n === "number");
 
   const wf = walkForwardSplit({ symbol: "EURUSD", frames, horizon: "intraday" });
   assert.ok("inSample" in wf && "outOfSample" in wf && "holdout" in wf);
 });
+

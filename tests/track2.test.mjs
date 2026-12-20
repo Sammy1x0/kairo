@@ -167,3 +167,52 @@ test("KJournal logs MAE/MFE, features, breakdown, and compareBacktest", () => {
   assert.equal(cmp["intraday|EURUSD"].liveN, 1);
   assert.equal(cmp["intraday|EURUSD"].status, "insufficient");
 });
+
+test("KBrain.ask accepts numbers returned by Gemini functionCall tools", async () => {
+  const origFetch = globalThis.fetch;
+  const origLS = globalThis.localStorage;
+  const store = {
+    kairo_google_key: "test-key",
+    kairo_journal: JSON.stringify({
+      v: 1,
+      entries: [{ id: "t1", key: "intraday|pullback|with", taken: true, outcome: { r: 0.73, exitT: 1700001000, usd: 7.3, mae: 0.2, mfe: 1.1 } }],
+      pnlUsd: 7.3,
+      peakUsd: 1007.3,
+      balanceUsd: 1000,
+    }),
+  };
+  globalThis.localStorage = { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; }, removeItem: (k) => { delete store[k]; } };
+  KBrain.reset();
+
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    if (calls === 1) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          candidates: [{ content: { parts: [{ functionCall: { name: "get_journal_stats", args: {} } }] } }],
+        }),
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        candidates: [{ content: { parts: [{ text: "Your paper journal shows an average of 0.73 R." }] } }],
+      }),
+    };
+  };
+
+  try {
+    const out = await KBrain.ask("What are my journal stats?", sampleData());
+    assert.ok(Array.isArray(out));
+    assert.match(out.join(" "), /0\.73/);
+  } finally {
+    globalThis.fetch = origFetch;
+    globalThis.localStorage = origLS;
+    KBrain.reset();
+  }
+});
+
