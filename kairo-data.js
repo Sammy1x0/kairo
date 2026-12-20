@@ -61,7 +61,7 @@ const KData = (() => {
       else raw = await (BIN[sym] ? binance(sym) : twelve(sym)); cache[sym] = {t:Date.now(), raw}; }
     const dg = digits(sym), show = {D1:160, H4:160, H1:160, M15:192, M5:192, M1:192}, m = raw.frames.M15, d = raw.frames.D1;
     const lastPx = raw.bid != null ? raw.bid : m[m.length - 1][4];
-    const r = {symbol:sym, name:Kairo.NAMES[sym] || sym, digits:dg, price:lastPx, desk:Kairo.desk(raw.frames, dg, lastPx), speech:[]};
+    const r = {symbol:sym, name:Kairo.NAMES[sym] || sym, digits:dg, price:lastPx, desk:Kairo.desk(raw.frames, lastPx, dg), speech:[]};
     r.candles = {}; for (const tf in raw.frames) r.candles[tf] = raw.frames[tf].slice(-show[tf]);
     const barEnd = raw.frames.M1 && raw.frames.M1.length ? raw.frames.M1[raw.frames.M1.length - 1][0] + 60 : m[m.length - 1][0] + 900;
     r.frames = raw.frames; r.feedT = raw.broker ? (raw.feedT || sec()) : Math.min(raw.feedT || sec(), barEnd); Object.assign(r, engine(sym, raw)); try { r.move = moveOf(raw); } catch (e) { r.move = null; }

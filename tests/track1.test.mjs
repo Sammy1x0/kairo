@@ -149,7 +149,10 @@ test("KJournal state supports broker dayOffsetSec", () => {
 test("index.html has CSP and kairo-news.js reload; spike.yml handles missing bar", () => {
   const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
   assert.ok(html.includes('http-equiv="Content-Security-Policy"'));
+  assert.ok(html.includes("'wasm-unsafe-eval'"), "CSP must allow wasm-unsafe-eval for 3D face decoders");
   assert.ok(html.includes('"kairo-news.js"'));
+  const dataJs = fs.readFileSync(path.join(ROOT, "kairo-data.js"), "utf8");
+  assert.ok(dataJs.includes("Kairo.desk(raw.frames, lastPx, dg)"), "Kairo.desk must receive (frames, lastPx, dg)");
   const yml = fs.readFileSync(path.join(ROOT, ".github/workflows/spike.yml"), "utf8");
   assert.ok(yml.includes("github.run_id"));
 });
