@@ -11,13 +11,13 @@
 "use strict";
 const KRisk = (() => {
   const KEY = "kairo_risk";
-  const defaults = Object.freeze({balanceUsd:null, riskPct:1, dailyLossPct:3, maxDrawdownPct:20, cooldownMin:30, maxOpen:1, kill:false});
+  const defaults = Object.freeze({balanceUsd:null, riskPct:1, dailyLossPct:3, maxDrawdownPct:20, cooldownMin:30, maxOpen:1, kill:false, dayOffsetHrs:0});
   /* the ceilings of config/risk_policy.json (1% a trade, 2% open in total, 3% a day, 20% drawdown halt). Settings on the device can only
      tighten them; loosening a limit is a deliberate change to that file, recorded in RESEARCH_STATUS.md, not a field in the app. */
   const CAP = Object.freeze({riskPct:1, dailyLossPct:3, maxDrawdownPct:20, maxOpen:2});
   /* dollars per 1.0 of price move at 0.01 lot: the same table as LOT in kairo-core.js */
   const LOT = Object.freeze({XAUUSD:1, BTCUSD:.01, EURUSD:1000, GBPUSD:1000, AUDUSD:1000, NZDUSD:1000});
-  const GROUPS = [["EURUSD", "GBPUSD", "AUDUSD", "NZDUSD"], ["USDCHF", "USDCAD", "USDJPY"]];
+  const GROUPS = [["EURUSD", "GBPUSD", "AUDUSD", "NZDUSD", "XAUUSD"], ["USDCHF", "USDCAD", "USDJPY"]];
   const STALE = Object.freeze({scalp:150, intraday:480, swing:2700});   // seconds; the same limits as KEngine.CFG.horizons[*].staleSec
   const MIN_LOT = 0.01, NEWS_SEC = 1800, MIN_STOP_SPREADS = 3;
   const fin = Number.isFinite, r2 = v => Math.round(v * 100) / 100;
@@ -25,12 +25,23 @@ const KRisk = (() => {
   /* USDJPY, USDCAD, USDCHF pay in the other currency, converted at the current price */
   const usdPer = (sym, px) => { const s = norm(sym); return LOT[s] || (/^USD/.test(s) && px > 0 ? 1000 / px : null); };
   const groupOf = sym => { const s = norm(sym); return GROUPS.find(g => g.includes(s)) || null; };
+  /* Net currency exposure for a 6-letter pair AAABBB: base is +dir, quote is -dir */
+  function currencies(sym, dir) { const s = norm(sym), d = dir > 0 ? 1 : dir < 0 ? -1 : 0; if (!d || s.length < 6) return [];
+    return [{cur:s.slice(0, 3), sign:d}, {cur:s.slice(3, 6), sign:-d}]; }
+  function exposureClash(sym, dir, open) { const s = norm(sym), list = Array.isArray(open) ? open : [];
+    const same = list.find(p => norm(p.symbol) === s); if (same) return {symbol:s, cur:null, same:true};
+    const mine = currencies(s, dir); if (!mine.length) return null;
+    for (const p of list) { const ps = norm(p.symbol), pd = p.dir > 0 || p.side === "buy" ? 1 : p.dir < 0 || p.side === "sell" ? -1 : 0;
+      if (!pd) { const g = groupOf(s); if (g && g.includes(ps)) return {symbol:ps, cur:null, same:false}; continue; }
+      for (const b of currencies(ps, pd)) { const hit = mine.find(m => m.cur === b.cur && m.sign === b.sign); if (hit) return {symbol:ps, cur:hit.cur, same:false}; } }
+    return null; }
   const money = v => (Math.round(v * 100) / 100).toFixed(2);
 
   function clean(o) { o = o || {}; const d = defaults, pos = (v, def) => fin(Number(v)) && v !== null && v !== "" && Number(v) > 0 ? Number(v) : def;
+    const off = fin(Number(o.dayOffsetHrs)) && o.dayOffsetHrs !== null && o.dayOffsetHrs !== "" ? Math.max(-12, Math.min(14, Number(o.dayOffsetHrs))) : d.dayOffsetHrs;
     return {balanceUsd:pos(o.balanceUsd, null), riskPct:Math.min(CAP.riskPct, pos(o.riskPct, d.riskPct)), dailyLossPct:Math.min(CAP.dailyLossPct, pos(o.dailyLossPct, d.dailyLossPct)), maxDrawdownPct:Math.min(CAP.maxDrawdownPct, pos(o.maxDrawdownPct, d.maxDrawdownPct)),
       cooldownMin:fin(Number(o.cooldownMin)) && o.cooldownMin !== null && o.cooldownMin !== "" && Number(o.cooldownMin) >= 0 ? Number(o.cooldownMin) : d.cooldownMin,
-      maxOpen:Math.min(CAP.maxOpen, Math.max(1, Math.floor(pos(o.maxOpen, d.maxOpen)))), kill:o.kill === true}; }
+      maxOpen:Math.min(CAP.maxOpen, Math.max(1, Math.floor(pos(o.maxOpen, d.maxOpen)))), kill:o.kill === true, dayOffsetHrs:off}; }
   const store = () => { try { return typeof localStorage !== "undefined" ? localStorage : null; } catch (e) { return null; } };
   function settings() { const s = store(); let raw = null; try { raw = s ? JSON.parse(s.getItem(KEY) || "null") : null; } catch (e) { raw = null; } return clean(Object.assign({}, defaults, raw || {})); }
   function save(obj) { const out = clean(Object.assign({}, settings(), obj || {})), s = store(); try { if (s) s.setItem(KEY, JSON.stringify(out)); } catch (e) { /* storage full or blocked: the settings still apply to this call */ } return out; }
@@ -67,7 +78,7 @@ const KRisk = (() => {
     const bal = st.balanceUsd, equity = fin(j.equityUsd) && bal != null ? Math.min(j.equityUsd, bal) : bal;
     if (bal == null) block("NO_BALANCE", out.lossAtMinLotUsd != null ? `no account balance entered, so I cannot size this; at 0.01 lot the stop would cost about ${money(out.lossAtMinLotUsd)} dollars` : "no account balance entered, so I cannot size this");
     else { if (out.lossAtMinLotUsd != null) out.lossAtMinLotPct = r2(100 * out.lossAtMinLotUsd / equity);
-      const dayLimit = bal * st.dailyLossPct / 100, lostToday = fin(j.todayLossUsd) ? Math.max(0, j.todayLossUsd) : 0;
+      const dayLimit = equity * st.dailyLossPct / 100, lostToday = fin(j.todayLossUsd) ? Math.max(0, j.todayLossUsd) : 0;
       if (lostToday >= dayLimit) block("DAILY_LOSS", `today's paper loss is ${money(lostToday)} dollars, at the daily limit of ${money(dayLimit)}; stop for today`);
       if (fin(j.peakBalanceUsd) && j.peakBalanceUsd > 0) { const dd = 100 * (j.peakBalanceUsd - equity) / j.peakBalanceUsd;
         if (dd >= st.maxDrawdownPct) block("DRAWDOWN", `the account is ${r2(dd)} percent below its peak; the limit is ${st.maxDrawdownPct}`); }
@@ -78,13 +89,13 @@ const KRisk = (() => {
     /* behaviour */
     if (now != null && fin(j.lastLossT) && st.cooldownMin > 0) { const left = st.cooldownMin * 60 - (now - j.lastLossT);
       if (left > 0) block("COOLDOWN", `the last paper trade lost; wait ${Math.max(1, Math.ceil(left / 60))} more minutes before the next one`); }
-    const open = Array.isArray(j.open) ? j.open : [], g = groupOf(sym), clash = open.find(p => norm(p.symbol) === sym) || (g ? open.find(p => g.includes(norm(p.symbol))) : null);
-    if (clash) block("CORRELATED", norm(clash.symbol) === sym ? `there is already an open paper position on ${sym}` : `there is already an open paper position on ${norm(clash.symbol)}, which moves with ${sym}`);
+    const open = Array.isArray(j.open) ? j.open : [], clash = exposureClash(sym, dir, open);
+    if (clash) block("CORRELATED", clash.same ? `there is already an open paper position on ${sym}` : clash.cur ? `there is already an open paper position on ${clash.symbol} with the same ${clash.cur} direction as ${sym}` : `there is already an open paper position on ${clash.symbol}, which moves with ${sym}`);
     else if (open.length >= st.maxOpen) block("MAX_OPEN", `${open.length} paper position${open.length === 1 ? " is" : "s are"} already open; the limit is ${st.maxOpen}`);
     if (setup.id && Array.isArray(j.ids) && j.ids.includes(setup.id)) block("DUPLICATE", "this exact setup has already been taken");
     out.ok = !blocks.length; if (!out.ok) { out.lots = null; out.lossUsd = null; out.lossPct = null; }
     return out; }
 
-  return {KEY, defaults, LOT, GROUPS, STALE, MIN_LOT, settings, save, evaluate, usdPer, groupOf, norm};
+  return {KEY, defaults, LOT, GROUPS, STALE, MIN_LOT, settings, save, evaluate, usdPer, groupOf, currencies, exposureClash, norm};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = KRisk;

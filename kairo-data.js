@@ -14,7 +14,7 @@ const KData = (() => {
   const digits = s => s === "XAUUSD" || s === "BTCUSD" ? 2 : s.endsWith("JPY") ? 3 : 5;
   const key = () => { try { return localStorage.getItem(KEY) || ""; } catch (e) { return ""; } };
   const setKey = v => { try { v ? localStorage.setItem(KEY, v.trim()) : localStorage.removeItem(KEY); } catch (e) {} };
-  const symbols = () => LOCAL ? Object.keys(Kairo.NAMES) : Object.keys(Kairo.NAMES);
+  const symbols = () => Object.keys(Kairo.NAMES);
   const needsKey = s => !LOCAL && !BIN[s];
   async function j(url) { const c = new AbortController(), tm = setTimeout(() => c.abort(), 15000); let r; try { r = await fetch(url, {signal:c.signal}); } catch (e) { throw new Error("the price feed did not answer in time"); } finally { clearTimeout(tm); } const d = await r.json().catch(() => null); if (!d) throw new Error("the price feed sent nothing readable"); return d; }
   async function binance(sym) { const fr = {};
@@ -59,9 +59,12 @@ const KData = (() => {
     if (!raw) { if (LOCAL) raw = await local(sym);
       else if (sym === "XAUUSD" && key() && goldPaid !== false) { try { raw = await twelve(sym); raw.source = "Twelve Data spot gold"; goldPaid = true; } catch (e) { goldPaid = false; raw = await binance(sym); } }   // spot gold needs a paid feed plan; otherwise the token stand-in
       else raw = await (BIN[sym] ? binance(sym) : twelve(sym)); cache[sym] = {t:Date.now(), raw}; }
-    const dg = digits(sym), r = Kairo.analyse(sym, raw.frames, dg, raw.bid), show = {D1:160, H4:160, H1:160, M15:192, M5:192, M1:192}, m = raw.frames.M15, d = raw.frames.D1;
+    const dg = digits(sym), show = {D1:160, H4:160, H1:160, M15:192, M5:192, M1:192}, m = raw.frames.M15, d = raw.frames.D1;
+    const lastPx = raw.bid != null ? raw.bid : m[m.length - 1][4];
+    const r = {symbol:sym, name:Kairo.NAMES[sym] || sym, digits:dg, price:lastPx, desk:Kairo.desk(raw.frames, dg, lastPx), speech:[]};
     r.candles = {}; for (const tf in raw.frames) r.candles[tf] = raw.frames[tf].slice(-show[tf]);
-    r.frames = raw.frames; r.feedT = raw.feedT || sec(); Object.assign(r, engine(sym, raw)); try { r.move = moveOf(raw); } catch (e) { r.move = null; }
+    const barEnd = raw.frames.M1 && raw.frames.M1.length ? raw.frames.M1[raw.frames.M1.length - 1][0] + 60 : m[m.length - 1][0] + 900;
+    r.frames = raw.frames; r.feedT = raw.broker ? (raw.feedT || sec()) : Math.min(raw.feedT || sec(), barEnd); Object.assign(r, engine(sym, raw)); try { r.move = moveOf(raw); } catch (e) { r.move = null; }
     try { r.newsRead = typeof KNews !== "undefined" ? KNews.read(sym, released(), sec()) : null; } catch (e) { r.newsRead = null; }   // context only: no status changes
     r.as_of_utc = new Date().toISOString().slice(0, 19).replace("T", " "); r.every = raw.broker ? (raw.live ? 60 : 300) : fast ? 15 : 120; r.broker = !!raw.broker; r.source = raw.source; r.data_age_min = Math.round((Date.now() / 1000 - m[m.length - 1][0]) / 60);
     if (r.data_age_min > 45) { r.verdict = "NO TRADE"; r.setup = null; r.speech.push("The last price bar is old, so the market is closed or the data is stale. No trade."); }

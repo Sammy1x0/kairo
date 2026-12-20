@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.event.action }}-${{ github.event.client_payload.symbol }}-${{ github.event.client_payload.bar }}
+  group: ${{ github.event.action }}-${{ github.event.client_payload.symbol || 'na' }}-${{ github.event.client_payload.bar || github.run_id }}
   cancel-in-progress: false
 jobs:
   tell:
@@ -17,7 +17,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: alerts/.spike
-          key: ${{ github.event.action }}-${{ github.event.client_payload.symbol }}-${{ github.event.client_payload.bar }}
+          key: ${{ github.event.action }}-${{ github.event.client_payload.symbol || 'na' }}-${{ github.event.client_payload.bar || github.run_id }}
       - if: steps.seen.outputs.cache-hit != 'true'
         run: mkdir -p alerts/.spike && date > alerts/.spike/sent && node alerts/spike.mjs
         env:

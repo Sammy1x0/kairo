@@ -47,15 +47,71 @@ const KBrain = (() => {
       sudden_move:d.move && Math.abs(d.move.x) >= 1.5 ? {direction:d.move.move < 0 ? "down" : "up", times_a_normal_15_minute_candle:Math.round(Math.abs(d.move.x) * 10) / 10, from:d.move.from, to:d.move.to} : null,
       daily_bias:{trend:w(m.daily.trend), since_break_at:m.daily.level, break_kind:m.daily.kind}, timeframe_trends:tfs, selected_horizon:d.hz || m.auto, best_horizon_now:m.auto, horizons:hzs,
       other_readings:(d.desk || []).map(x => ({reading:x.k, value:x.v, tested_record:x.ev}))}); }
+  function collectAllowedNumbers(data) {
+    const allowed = new Set([0, 0.01, 0.1, 0.25, 0.35, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 10, 14, 15, 20, 30, 45, 60, 100, 120, 200, 300]);
+    const addNum = v => { if (typeof v === "number" && Number.isFinite(v)) allowed.add(v); };
+    const walkVal = v => {
+      if (typeof v === "number") addNum(v);
+      else if (Array.isArray(v)) v.forEach(walkVal);
+      else if (v && typeof v === "object") Object.values(v).forEach(walkVal);
+    };
+    try { walkVal(JSON.parse(context(data))); } catch (e) { walkVal(data); }
+    if (typeof KB !== "undefined") {
+      if (Array.isArray(KB.RULES)) walkVal(KB.RULES);
+      if (KB.EVIDENCE) walkVal(KB.EVIDENCE);
+    }
+    return [...allowed];
+  }
+  function validateNumbers(text, data) {
+    if (!text) return {ok:true, ungrounded:[]};
+    const allowed = collectAllowedNumbers(data);
+    const matches = text.match(/\b\d[\d,]*\.\d+\b|\b\d{3,}\b/g) || [];
+    const ungrounded = [];
+    for (const raw of matches) {
+      const n = Number(raw.replace(/,/g, ""));
+      if (!Number.isFinite(n)) continue;
+      if (n >= 1900 && n <= 2100 && !raw.includes(".")) continue; // calendar year
+      const matched = allowed.some(a => Math.abs(n - a) <= Math.max(1e-5, Math.abs(a) * 1e-6));
+      if (!matched) ungrounded.push(raw);
+    }
+    return {ok:ungrounded.length === 0, ungrounded};
+  }
+  function localTools(data) {
+    const decls = [
+      {name:"get_journal_stats", description:"Get paper journal summary stats (settled count, win rate, average R by setup type).", parameters:{type:"OBJECT", properties:{}}},
+      {name:"get_horizon_detail", description:"Get full computed details for a specific horizon (scalp, intraday, or swing).", parameters:{type:"OBJECT", properties:{horizon:{type:"STRING", enum:["scalp", "intraday", "swing"]}}, required:["horizon"]}},
+      {name:"get_news_read", description:"Get the current news-surprise read and upcoming/recent releases.", parameters:{type:"OBJECT", properties:{}}}
+    ];
+    const exec = (name, args) => {
+      if (name === "get_journal_stats") {
+        try { return typeof KJournal !== "undefined" ? {stats:KJournal.create().stats(), count:KJournal.create().list().length} : {note:"journal unavailable"}; } catch (e) { return {error:e.message}; }
+      }
+      if (name === "get_horizon_detail") {
+        try { const c = JSON.parse(context(data)); return c.horizons && c.horizons[args && args.horizon] ? c.horizons[args.horizon] : {note:"horizon not found"}; } catch (e) { return {error:e.message}; }
+      }
+      if (name === "get_news_read") {
+        try { const c = JSON.parse(context(data)); return c.news_read || {note:"no active news read"}; } catch (e) { return {error:e.message}; }
+      }
+      return {error:"unknown tool"};
+    };
+    return {decls, exec};
+  }
   const lines = text => text.replace(/[*_#`]/g, "").replace(/\s+/g, " ").trim().replace(/([.!?])\s+(?=[A-Z"'])/g, "$1\n").split("\n").filter(Boolean);
+  function safeFallback(question, data, text) {
+    const v = validateNumbers(text, data);
+    if (v.ok) return lines(text);
+    const fb = typeof KB !== "undefined" ? (KB.answer(question, data) || (data ? KB.summary(data) : null)) : null;
+    return fb || ["I could not verify the numbers in that answer against the chart read, so I kept it silent."];
+  }
   async function ask(question, data) {
     const user = "CHART READ: " + context(data) + "\n\nQUESTION: " + question;
     if (!key()) {   // Google's free tier
       const news = /news|calendar|event|nfp|payroll|cpi|inflation|fomc|rate decision|announce|headline|happen|why (is|did|has|are)/i.test(question);
-      const text = await KGoogle.text(SYSTEM(), (history.length ? "EARLIER IN THIS CHAT: " + history.map(h => h.role + ": " + h.content).join(" | ") + "\n\n" : "") + user, news); if (!text) return null;
-      history.push({role:"user", content:"QUESTION: " + question}, {role:"assistant", content:text}); history = history.slice(-8); return lines(text); }
+      const contents = [...history.map(h => ({role:h.role === "assistant" ? "model" : "user", parts:[{text:h.content}]})), {role:"user", parts:[{text:user}]}];
+      const text = await KGoogle.text(SYSTEM(), contents, {search:news, tools:news ? null : localTools(data)}); if (!text) return null;
+      history.push({role:"user", content:"QUESTION: " + question}, {role:"assistant", content:text}); history = history.slice(-8); return safeFallback(question, data, text); }
     const send = body => KNet("https://api.anthropic.com/v1/messages", {method:"POST",
-      headers:{"content-type":"application/json", "x-api-key":key(), "anthropic-version":"2026-10-21", "anthropic-dangerous-direct-browser-access":"true"}, body:JSON.stringify(body)});
+      headers:{"content-type":"application/json", "x-api-key":key(), "anthropic-version":"2023-06-01", "anthropic-dangerous-direct-browser-access":"true"}, body:JSON.stringify(body)});
     const msgs = [...history, {role:"user", content:user}];
     let r = await send({model:model(), max_tokens:2000, output_config:{effort:"low"}, system:[{type:"text", text:SYSTEM(), cache_control:{type:"ephemeral"}}], messages:msgs});
     let j = await r.json().catch(() => null);
@@ -67,8 +123,8 @@ const KBrain = (() => {
     const text = (j.content || []).filter(b => b.type === "text").map(b => b.text).join(" ").replace(/[*_#`]/g, "").replace(/\s+/g, " ").trim();
     if (!text) return null;
     history.push({role:"user", content:"QUESTION: " + question}, {role:"assistant", content:text}); history = history.slice(-8);
-    return text.replace(/([.!?])\s+(?=[A-Z"'])/g, "$1\n").split("\n").filter(Boolean); }
-  return {ask, on, key, model, MODELS, setKey:v => set(KEY, v), setModel:v => set(MODEL, v), reset:() => { history = []; }};
+    return safeFallback(question, data, text); }
+  return {ask, on, key, model, MODELS, validateNumbers, setKey:v => set(KEY, v), setModel:v => set(MODEL, v), reset:() => { history = []; }};
 })();
 
 /* Google AI (free tier): a second brain option and natural voices, with the user's own key. Interactions API. */
@@ -81,13 +137,36 @@ const KGoogle = (() => {
   const hard = r => /API_KEY_INVALID|API key not valid|PERMISSION_DENIED/.test(r.m) || r.status === 429;
   function fail(r) { const e = new Error(/API_KEY_INVALID|API key not valid/.test(r.m) ? "the Google key was not accepted" : r.status === 429 ? "the free Google limit is reached for now" : r.status === 503 || r.status === 500 ? "Google's free service is overloaded right now" : r.status ? "Google refused the request (" + r.status + ")" : "Google did not answer in time"); e.needKey = /API_KEY/.test(r.m); e.status = r.status; e.detail = r.m; return e; }
   const parts = r => (r.j && r.j.candidates && r.j.candidates[0] && r.j.candidates[0].content && r.j.candidates[0].content.parts) || [];
-  /* text: the generateContent route shown in AI Studio first, the Interactions route as a backup */
-  async function text(system, input, search) { const body = {system_instruction:{parts:[{text:system}]}, contents:[{role:"user", parts:[{text:input}]}]}, pick = r => parts(r).filter(p => !p.thought && p.text).map(p => p.text).join(" ").trim();
-    const tryGen = async (model, ms, withSearch) => { const b = withSearch ? {...body, tools:[{google_search:{}}]} : body; try { return await post("models/" + model + ":generateContent", b, ms); } catch (e) { return {ok:false, status:0, m:e.message}; } };
-    let last = null;   // Google's free tier often answers "overloaded": try the main model (with search if asked), again without search, a lighter model, then the other route
-    for (const [model, ms, ws] of [["gemini-flash-latest", search ? 14000 : 18000, search], ["gemini-flash-latest", 14000, false], ["gemini-flash-lite-latest", 12000, false]]) {
-      const r = await tryGen(model, ms, ws); if (r.ok) { const t = pick(r); if (t) return t; } if (hard(r)) throw fail(r); last = r; if (r.status >= 500) await new Promise(z => setTimeout(z, 900)); }
-    let r2; try { r2 = await post("interactions", {model:"gemini-3.8-flash", system_instruction:system, input}, 14000); } catch (e) { r2 = {ok:false, status:0, m:e.message}; }
+  /* text: supports string input or multi-turn contents array, plus google_search or functionDeclarations tool calling */
+  async function text(system, inputOrContents, opts) {
+    const o = typeof opts === "boolean" ? {search:opts} : (opts || {});
+    const search = !!o.search, tools = o.tools || null;
+    const baseContents = Array.isArray(inputOrContents) ? inputOrContents : [{role:"user", parts:[{text:String(inputOrContents)}]}];
+    const pick = r => parts(r).filter(p => !p.thought && p.text).map(p => p.text).join(" ").trim();
+    const pickCalls = r => parts(r).filter(p => p.functionCall).map(p => p.functionCall);
+    const tryGen = async (model, ms, withSearch, withTools) => {
+      let contents = baseContents.slice();
+      for (let round = 0; round < 3; round++) {
+        const body = {system_instruction:{parts:[{text:system}]}, contents};
+        if (withSearch) body.tools = [{google_search:{}}];
+        else if (withTools && withTools.decls && withTools.decls.length) body.tools = [{functionDeclarations:withTools.decls}];
+        let r; try { r = await post("models/" + model + ":generateContent", body, ms); } catch (e) { return {ok:false, status:0, m:e.message}; }
+        if (!r.ok) return r;
+        const calls = withTools ? pickCalls(r) : [];
+        if (calls.length && round < 2) {
+          contents.push({role:"model", parts:parts(r)});
+          contents.push({role:"user", parts:calls.map(c => ({functionResponse:{name:c.name, response:{result:withTools.exec(c.name, c.args || {})}}}))});
+          continue;
+        }
+        return r;
+      }
+      return {ok:false, status:0, m:"tool loop exceeded"};
+    };
+    let last = null;
+    for (const [model, ms, ws, wt] of [["gemini-flash-latest", search ? 14000 : 18000, search, tools], ["gemini-flash-latest", 14000, false, null], ["gemini-flash-lite-latest", 12000, false, null]]) {
+      const r = await tryGen(model, ms, ws, wt); if (r.ok) { const t = pick(r); if (t) return t; } if (hard(r)) throw fail(r); last = r; if (r.status >= 500) await new Promise(z => setTimeout(z, 900)); }
+    const flatInput = baseContents.map(c => c.role + ": " + (c.parts || []).map(p => p.text || "").join(" ")).join("\n");
+    let r2; try { r2 = await post("interactions", {model:"gemini-3.8-flash", system_instruction:system, input:flatInput}, 14000); } catch (e) { r2 = {ok:false, status:0, m:e.message}; }
     if (!r2.ok) throw fail(r2.status ? r2 : last);
     const steps = (r2.j.steps || []).filter(x => x.type === "model_output"); return (walk(steps.length ? steps : r2.j, "text", "text").join(" ") || r2.j.output_text || "").trim(); }
   /* speech: try the known routes once, remember the one that works. Returns {bytes, mime} or null */
@@ -106,7 +185,7 @@ const KVoice = (() => {
   let ctx = null, src = null, raf = 0, off = 0, finish = null, wd = 0, cues = []; const info = {ms:0, err:"", n:0};
   const resume = async () => { if (!ctx) return false; if (ctx.state !== "running") { try { await Promise.race([ctx.resume(), new Promise(r => setTimeout(r, 500))]); } catch (e) {} } return ctx.state === "running"; };
   const unlock = () => { try { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); if (ctx.state === "suspended") ctx.resume(); } catch (e) {} };
-  document.addEventListener("pointerdown", unlock, {passive:true}); document.addEventListener("keydown", unlock);
+  if (typeof document !== "undefined") { document.addEventListener("pointerdown", unlock, {passive:true}); document.addEventListener("keydown", unlock); }
   const name = () => { let v = ""; try { v = localStorage.getItem("kairo_voice") || ""; } catch (e) {} return v.startsWith("g:") ? v.slice(2) : ""; };
   const on = () => !!KGoogle.key() && !!name() && !!ctx && Date.now() > off;
   const fetchAudio = t => { const t0 = Date.now(); return KGoogle.audio(t.replace(/(\d),(\d)/g, "$1$2"), name()).then(a => { info.ms = Date.now() - t0; info.n++; info.err = a ? "" : "no audio came back"; return a; }, e => { info.err = e.message + (e.status ? " (" + e.status + ")" : ""); if (e.status === 429 || e.needKey) off = Date.now() + 600000; return null; }); };
@@ -122,3 +201,4 @@ const KVoice = (() => {
   const status = () => !KGoogle.key() ? "Google voice: no Google key" : !name() ? "Device voice in use" : Date.now() < off ? "Google voice paused for 10 minutes: " + info.err : info.err ? "Google voice problem: " + info.err : info.n ? "Google voice OK · last clip took " + (info.ms / 1000).toFixed(1) + "s to prepare" : "Google voice selected · not used yet";
   return {on, play, stop, resume, status, fetch:fetchAudio, VOICES:["Kore", "Aoede", "Leda", "Zephyr", "Puck", "Charon", "Fenrir", "Orus"]};
 })();
+if (typeof module !== "undefined" && module.exports) module.exports = {KBrain, KGoogle, KNet};

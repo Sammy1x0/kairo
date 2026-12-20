@@ -8,6 +8,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Kairo">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://api.twelvedata.com https://data-api.binance.vision https://api.anthropic.com https://generativelanguage.googleapis.com https://cdn.jsdelivr.net; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; worker-src 'self' blob:;">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-180.png">
@@ -461,10 +462,12 @@ function exitCalls(changed, name, dg) { const out = []; for (const e of changed 
 function process(r) { const m = r.mtf, calls = []; if (!m) return calls; const sym = r.symbol, now = m.now, f = v => fmt(v, m.digits); let changed = [];
   if (J) { try { changed = J.update(sym, m, r.frames) || []; } catch (e) {} }
   calls.push(...exitCalls(changed, r.name, m.digits));
-  const st = RISK ? KRisk.settings() : null, jstate = () => { try { return J ? J.state(now, st ? st.balanceUsd : null) : {}; } catch (e) { return {}; } }; let js = jstate();
+  const st = RISK ? KRisk.settings() : null, jstate = () => { try { return J ? J.state(now, st ? st.balanceUsd : null, {dayOffsetSec:st ? (st.dayOffsetHrs || 0) * 3600 : 0}) : {}; } catch (e) { return {}; } }; let js = jstate();
   for (const hz of HZS) { const o = m.horizons[hz], s = o.setup, H = KEngine.CFG.horizons[hz]; o.risk = null; o.paper = null; o.shown = o.status;
     if (s && st) { try { o.risk = KRisk.evaluate(s, {settings:st, symbol:sym, now, spread:m.spread, spreadKnown:m.spreadKnown, dataAgeSec:Math.max(0, now - r.feedT), news:KData.news(), journal:js}); } catch (e) { o.risk = null; } }
-    if (s && s.status === ST.ENTRY && J) { try { if (J.record(s, o.risk || {}, {symbol:sym, now, engine:m.version, config:m.config, balanceUsd:st ? st.balanceUsd : null})) js = jstate(); } catch (e) {} }
+    if (s && s.status === ST.ENTRY && J) { try { const setTf = m.tf && m.tf[H.set], reg = setTf && setTf.regime;
+      if (J.record(s, o.risk || {}, {symbol:sym, now, engine:m.version, config:m.config, balanceUsd:st ? st.balanceUsd : null,
+        features:{er:reg ? reg.er : null, atrPct:reg ? reg.atrPct : null, regime:reg ? reg.label : null, newsLean:r.newsRead ? r.newsRead.side : null}})) js = jstate(); } catch (e) {} }
     let mine = []; try { mine = J ? J.list().filter(e => e.symbol === sym && e.horizon === hz) : []; } catch (e) {}
     const open = mine.filter(e => e.taken && !e.outcome).pop(), same = s ? mine.find(e => e.id === s.id) : null, done = mine.filter(e => e.taken && e.outcome && now - e.outcome.exitT <= 10 * KEngine.TF_SEC[H.trg]).pop();   // a paper exit stays on the card for ten trigger candles
     o.paper = open || same || done || null;
@@ -599,7 +602,7 @@ $("histexport").onclick = async () => { if (!J) return; const text = J.exportTex
 let histArm = 0; $("histclear").onclick = () => { const bt = $("histclear"); if (!J) return; if (!histArm) { bt.textContent = "Tap again to clear"; bt.style.color = "var(--dn)"; histArm = setTimeout(() => { histArm = 0; bt.textContent = "Clear history"; bt.style.color = ""; }, 4000); return; }
   clearTimeout(histArm); histArm = 0; bt.textContent = "Clear history"; bt.style.color = ""; J.clear(); $("histbox").close(); regate(); caption("Paper history cleared on this device."); };
 $("feedx").onclick = () => $("feedbox").close();
-$("reload").onclick = async () => { $("reload").textContent = "Reloading…"; try { await Promise.all(["./", "kairo-core.js", "kairo-engine.js", "kairo-risk.js", "kairo-journal.js", "kairo-knowledge.js", "kairo-data.js", "kairo-brain.js"].map(u => fetch(u, {cache:"reload"}))); } catch (e) {} location.reload(); };
+$("reload").onclick = async () => { $("reload").textContent = "Reloading…"; try { await Promise.all(["./", "kairo-core.js", "kairo-engine.js", "kairo-risk.js", "kairo-journal.js", "kairo-news.js", "kairo-knowledge.js", "kairo-data.js", "kairo-brain.js"].map(u => fetch(u, {cache:"reload"}))); } catch (e) {} location.reload(); };
 $("feed").onclick = openFeed;
 $("feedsave").onclick = () => { KBrain.setModel($("brainmodel").value); try { localStorage.setItem("kairo_voice", $("voicesel").value); } catch (e) {} pickVoice(); KBrain.reset();
   if (RISK) { const num = id => { const v = parseFloat($(id).value); return Number.isFinite(v) && v > 0 ? v : null; }; KRisk.save({balanceUsd:num("r_bal"), riskPct:num("r_pct"), dailyLossPct:num("r_day")}); regate(); }

@@ -30,7 +30,7 @@ const KEngine = (() => {
     reclaim:5, sweepWait:10,                                     // sweep: back through the level within 5 trigger bars, trigger within 10 more
     rangeN:20, rangeER:0.25, rangeW:4.0, rangeMaxAge:120, rangeVisits:3, rangeEdge:0.2,
     breakBuf:0.1, breakLook:12, retestTol:0.15, failTol:0.5,     // breakout close beyond the box by 0.1 ATR; retest within 15% of box height; back to mid-box = failed
-    stopBuf:0.1,                                                 // stop sits 0.1 ATR (setup timeframe) beyond the structure
+    stopBuf:0.1, minStopATR:0.25,                                // stop sits at least 0.1 ATR beyond structure and at least 0.25 ATR from entry
     fresh:3, chase:0.35, linger:10,                              // enterable for 3 trigger bars and while price ran under 0.35 R
     minRR:1.0, fallbackRR:2.0, minStopSpread:3.0, targetMode:"nearest",                      // nearest: the first obstacle must leave 1 R of room or the setup is blocked; beyond: aim at the first obstacle that does
     levelTol:0.3, erTrend:0.35, erRange:0.20,
@@ -206,7 +206,10 @@ const KEngine = (() => {
   /* entry, stop, targets and status of a triggered candidate. Levels use only bars up to the trigger bar, so they never drift. */
   function finalise(c, hz, R, ctx) { const {cfg, dg, px, spread, asOf, sym} = ctx, H = cfg.horizons[hz], T = R[H.trg], dir = c.dir, f = v => fmt(v, dg), side = dir > 0 ? "buy" : "sell";
     const tb = T.bars[c.trig.i], cut = tb[0] + TF_SEC[H.trg], Sx = asOf(H.set, cut) || R[H.set], Cx = asOf(H.ctx, cut) || R[H.ctx], Dx = hz === "swing" ? Cx : (asOf("D1", cut) || R.D1);
-    const entry = tb[4], wS = Sx.atrLast, structure = c.structure(), stopChart = structure - dir * cfg.stopBuf * wS, riskChart = dir * (entry - stopChart), Rm = riskChart + spread;
+    const entry = tb[4], wS = Sx.atrLast, structure = c.structure(), rawStopChart = structure - dir * cfg.stopBuf * wS, rawRiskChart = dir * (entry - rawStopChart);
+    const minDist = Number.isFinite(wS) && wS > 0 ? (cfg.minStopATR || 0) * wS : 0;
+    const stopChart = rawRiskChart > 0 && minDist > 0 && rawRiskChart < minDist ? entry - dir * minDist : rawStopChart;
+    const riskChart = dir * (entry - stopChart), Rm = riskChart + spread;
     const stop = dir > 0 ? stopChart : stopChart + spread;                                  // a sell is stopped on the ask, so its order sits one spread higher
     const blocks = [], forIt = [], against = [], invalidIf = [];
     /* targets: the nearest things in the way, on the setup timeframe first, then the context timeframe */

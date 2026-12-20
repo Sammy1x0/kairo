@@ -17,7 +17,7 @@ const KJournal = (() => {
   const ST = {ENTRY:"ENTRY CONFIRMED", MANAGE:"MANAGE POSITION", EXIT:"EXIT CONDITION MET"};
   const fin = Number.isFinite, r3 = v => Math.round(v * 1000) / 1000, r2 = v => Math.round(v * 100) / 100;
   const norm = s => String(s || "").toUpperCase().replace(/[^A-Z].*$/, "");
-  const day = t => Math.floor(t / 86400);
+  const day = (t, off = 0) => Math.floor((t + off) / 86400);
 
   function defaultStorage() { let ls = null; try { ls = typeof localStorage !== "undefined" ? localStorage : null; } catch (e) { ls = null; }
     if (ls) return {get:k => { try { return ls.getItem(k); } catch (e) { return null; } }, set:(k, v) => { try { ls.setItem(k, v); } catch (e) { /* full or blocked */ } }};
@@ -31,7 +31,7 @@ const KJournal = (() => {
   function create(storage) { const S = storage || defaultStorage();
     const load = () => { let d = null; try { d = JSON.parse(S.get(KEY) || "null"); } catch (e) { d = null; }
       if (!d || !Array.isArray(d.entries)) d = {v:1, entries:[], pnlUsd:0, peakUsd:null, balanceUsd:null}; if (!fin(d.pnlUsd)) d.pnlUsd = 0; return d; };
-    const persist = d => { while (d.entries.length > CAP) { const i = d.entries.findIndex(e => e.outcome); d.entries.splice(i >= 0 ? i : 0, 1); } S.set(KEY, JSON.stringify(d)); };
+    const persist = d => { while (d.entries.length > CAP) { const i = d.entries.findIndex(e => e.outcome); if (i < 0) break; d.entries.splice(i, 1); } S.set(KEY, JSON.stringify(d)); };
     const mark = (d, bal) => { if (fin(bal) && bal > 0) d.balanceUsd = bal; if (fin(d.balanceUsd)) { const eq = d.balanceUsd + d.pnlUsd; if (!fin(d.peakUsd) || eq > d.peakUsd) d.peakUsd = eq; } };
 
     function record(setup, risk, meta) { meta = meta || {}; risk = risk || {};
@@ -40,17 +40,24 @@ const KJournal = (() => {
       if (old) { if (!old.taken && !old.outcome && taken) { old.taken = true; old.lots = risk.lots; old.lossUsd = risk.lossUsd; old.blocks = []; mark(d, meta.balanceUsd); persist(d); } return old; }
       const dir = setup.dir > 0 || setup.side === "buy" ? 1 : -1, tf = setup.triggerTf, sec = TF_SEC[tf] || 60;
       const stopChart = fin(setup.stopChart) ? setup.stopChart : dir > 0 ? setup.stop : setup.stop - (setup.spread || 0), t1Chart = fin(setup.t1Chart) ? setup.t1Chart : dir > 0 ? setup.t1 : setup.t1 - (setup.spread || 0);
+      const t2Chart = fin(setup.t2) ? (dir > 0 ? setup.t2 : setup.t2 - (setup.spread || 0)) : null;
+      const feat = meta.features || {};
       const e = {id:setup.id, symbol:norm(meta.symbol || setup.id.split("|")[0]), horizon:setup.horizon, type:setup.type, side:dir > 0 ? "buy" : "sell", dir, trend:setup.withContext ? "with" : "counter",
         key:`${setup.horizon}|${setup.type}|${setup.withContext ? "with" : "counter"}`, engine:meta.engine || meta.version || null, config:meta.config || null,
-        recordedT:now, confirmedT:setup.confirmedT, expiresT:setup.expiresT, triggerTf:tf, entry:setup.entry, stop:setup.stop, stopChart, t1:setup.t1, t1Chart, t2:fin(setup.t2) ? setup.t2 : null,
+        recordedT:now, confirmedT:setup.confirmedT, expiresT:setup.expiresT, triggerTf:tf, entry:setup.entry, stop:setup.stop, stopChart, t1:setup.t1, t1Chart, t2:fin(setup.t2) ? setup.t2 : null, t2Chart,
         risk:setup.risk, spread:fin(setup.spread) ? setup.spread : 0, rr1:fin(setup.rr1) ? setup.rr1 : null, session:setup.session || null,
+        features:{er:fin(feat.er) ? r3(feat.er) : null, atrPct:fin(feat.atrPct) ? r2(feat.atrPct) : null, spreadR:setup.risk > 0 ? r3((fin(setup.spread) ? setup.spread : 0) / setup.risk) : null,
+          strongTrigger:!!(feat.strongTrigger || setup.strongTrigger), newsLean:feat.newsLean || null, regime:feat.regime || setup.regime || null},
         taken, lots:taken ? risk.lots : null, lossUsd:taken ? risk.lossUsd : null, lossAtMinLotUsd:fin(risk.lossAtMinLotUsd) ? risk.lossAtMinLotUsd : null, blocks:(risk.blocks || []).map(b => b.code),
-        paper:true, status:ST.ENTRY, history:[{status:ST.ENTRY, t:fin(setup.confirmedT) ? setup.confirmedT : now}], lastBarT:fin(setup.confirmedT) ? setup.confirmedT - sec : null, barsHeld:0, outcome:null};
+        paper:true, status:ST.ENTRY, history:[{status:ST.ENTRY, t:fin(setup.confirmedT) ? setup.confirmedT : now}], lastBarT:fin(setup.confirmedT) ? setup.confirmedT - sec : null, barsHeld:0, mae:0, mfe:0, t1Hit:null, outcome:null};
       d.entries.push(e); mark(d, meta.balanceUsd); persist(d); return e; }
 
-    function settle(d, e, reason, price, t) { const r = reason === "stop" && (e.dir > 0 ? price >= e.stopChart : price <= e.stopChart) ? -1 : (e.dir * (price - e.entry) - e.spread) / e.risk;
+    function settle(d, e, reason, price, t) {
+      let r = reason === "stop" && !e.t1Hit && (e.dir > 0 ? price >= e.stopChart : price <= e.stopChart) ? -1 : (e.dir * (price - e.entry) - e.spread) / e.risk;
+      if (e.t1Hit) { const rRem = reason === "breakeven" ? 0 : r; r = 0.5 * e.t1Hit.r + 0.5 * rRem; }
       const usd = e.taken && fin(e.lossUsd) ? r2(r * e.lossUsd) : null;
-      e.outcome = {reason, r:r3(r), exitT:t, exitPrice:price, usd}; e.status = ST.EXIT; e.history.push({status:ST.EXIT, t, reason}); if (usd != null) { d.pnlUsd = r2(d.pnlUsd + usd); mark(d); } }
+      e.outcome = {reason, r:r3(r), r1:e.t1Hit ? e.t1Hit.r : r3(r), mae:r3(e.mae || 0), mfe:r3(e.mfe || 0), exitT:t, exitPrice:price, usd};
+      e.status = ST.EXIT; e.history.push({status:ST.EXIT, t, reason}); if (usd != null) { d.pnlUsd = r2(d.pnlUsd + usd); mark(d); } }
 
     function closedBars(tf, read, bars) { const sec = TF_SEC[tf], now = read && fin(read.now) ? read.now : null; let src = null, raw = true;
       if (Array.isArray(bars)) { let gap = Infinity; for (let i = Math.max(1, bars.length - 50); i < bars.length; i++) gap = Math.min(gap, bars[i][0] - bars[i-1][0]); if (gap === sec || (bars.length === 1 && gap === Infinity)) src = bars; }   // a single bar has no spacing: taken as the trigger timeframe
@@ -63,11 +70,28 @@ const KJournal = (() => {
     function update(symbol, read, bars) { const d = load(), sym = norm(symbol), changed = [], cache = {};
       for (const e of d.entries) { if (e.outcome || e.symbol !== sym || !TF_SEC[e.triggerTf] || !fin(e.confirmedT)) continue;
         const sec = TF_SEC[e.triggerTf], bs = cache[e.triggerTf] || (cache[e.triggerTf] = closedBars(e.triggerTf, read, bars)); let touched = false;
+        const t2Chart = fin(e.t2Chart) ? e.t2Chart : fin(e.t2) ? (e.dir > 0 ? e.t2 : e.t2 - e.spread) : null;
+        const hasT2 = fin(t2Chart) && e.dir * (t2Chart - e.t1Chart) > 0;
         for (const b of bs) { const [t, o, h, l, c] = b; if (t < e.confirmedT || t <= e.lastBarT) continue; touched = true;
           if (fin(e.expiresT) && t >= e.expiresT) { settle(d, e, "time", o, t); break; }                                                  // data gap past the time stop: out at the first price seen
-          if (e.dir > 0 ? o <= e.stopChart : o >= e.stopChart) { settle(d, e, "stop", o, t); break; }                                     // opened beyond the stop: filled at the open, worse than 1 R
-          if (e.dir > 0 ? l <= e.stopChart : h >= e.stopChart) { settle(d, e, "stop", e.stopChart, t + sec); break; }                     // stop first when one bar touches both
-          if (e.dir > 0 ? h >= e.t1Chart : l <= e.t1Chart) { settle(d, e, "target", e.t1Chart, t + sec); break; }
+          const adv = e.dir > 0 ? (e.entry - l) / e.risk : (h - e.entry) / e.risk;
+          const fav = e.dir > 0 ? (h - e.entry) / e.risk : (e.entry - l) / e.risk;
+          e.mae = r3(Math.max(e.mae || 0, adv)); e.mfe = r3(Math.max(e.mfe || 0, fav));
+          if (!e.t1Hit) {
+            if (e.dir > 0 ? o <= e.stopChart : o >= e.stopChart) { settle(d, e, "stop", o, t); break; }                                   // opened beyond the stop: filled at the open, worse than 1 R
+            if (e.dir > 0 ? l <= e.stopChart : h >= e.stopChart) { settle(d, e, "stop", e.stopChart, t + sec); break; }                   // stop first when one bar touches both
+            if (e.dir > 0 ? h >= e.t1Chart : l <= e.t1Chart) {
+              if (!hasT2) { settle(d, e, "target", e.t1Chart, t + sec); break; }
+              e.t1Hit = {t:t + sec, price:e.t1Chart, r:r3((e.dir * (e.t1Chart - e.entry) - e.spread) / e.risk)};
+              e.history.push({status:ST.MANAGE, t:t + sec, reason:"t1"});
+              if (e.dir > 0 ? h >= t2Chart : l <= t2Chart) { settle(d, e, "target2", t2Chart, t + sec); break; }
+            }
+          } else {
+            const be = e.dir > 0 ? e.entry + e.spread : e.entry - e.spread;
+            if (e.dir > 0 ? o <= be : o >= be) { settle(d, e, "breakeven", o, t); break; }
+            if (e.dir > 0 ? l <= be : h >= be) { settle(d, e, "breakeven", be, t + sec); break; }
+            if (e.dir > 0 ? h >= t2Chart : l <= t2Chart) { settle(d, e, "target2", t2Chart, t + sec); break; }
+          }
           if (fin(e.expiresT) && t + sec >= e.expiresT) { settle(d, e, "time", c, t + sec); break; }
           e.lastBarT = t; e.barsHeld++; if (e.status === ST.ENTRY) { e.status = ST.MANAGE; e.history.push({status:ST.MANAGE, t:t + sec}); } }
         if (touched) changed.push(e); }
@@ -75,26 +99,47 @@ const KJournal = (() => {
 
     const list = () => load().entries;
 
-    function state(now, balanceUsd) { const d = load(); if (fin(balanceUsd) && balanceUsd > 0) { mark(d, balanceUsd); persist(d); }
+    function state(now, balanceUsd, opts) { const d = load(); if (fin(balanceUsd) && balanceUsd > 0) { mark(d, balanceUsd); persist(d); }
+      const off = opts && fin(opts.dayOffsetSec) ? opts.dayOffsetSec : 0;
       const taken = d.entries.filter(e => e.taken), done = taken.filter(e => e.outcome); let today = 0, lastLossT = null;
-      for (const e of done) { if (fin(now) && fin(e.outcome.usd) && day(e.outcome.exitT) === day(now)) today += e.outcome.usd; if (e.outcome.r < 0 && (lastLossT == null || e.outcome.exitT > lastLossT)) lastLossT = e.outcome.exitT; }
+      for (const e of done) { if (fin(now) && fin(e.outcome.usd) && day(e.outcome.exitT, off) === day(now, off)) today += e.outcome.usd; if (e.outcome.r < 0 && (lastLossT == null || e.outcome.exitT > lastLossT)) lastLossT = e.outcome.exitT; }
       return {todayLossUsd:r2(Math.max(0, -today)), peakBalanceUsd:fin(d.peakUsd) ? d.peakUsd : null, equityUsd:fin(d.balanceUsd) ? r2(d.balanceUsd + d.pnlUsd) : null, paperPnlUsd:d.pnlUsd, lastLossT,
-        open:taken.filter(e => !e.outcome).map(e => ({symbol:e.symbol, side:e.side, lossUsd:e.lossUsd, id:e.id})), ids:taken.map(e => e.id)}; }
+        open:taken.filter(e => !e.outcome).map(e => ({symbol:e.symbol, side:e.side, dir:e.dir, lossUsd:e.lossUsd, id:e.id})), ids:taken.map(e => e.id)}; }
 
     function stats(opts) { const out = {}, by = {}; for (const e of list()) { if (!e.outcome || (opts && opts.takenOnly && !e.taken)) continue; (by[e.key] || (by[e.key] = [])).push(e.outcome.r); }
       for (const key of Object.keys(by).sort()) { const xs = by[key], n = xs.length, [horizon, type, trend] = key.split("|"), avg = xs.reduce((s, v) => s + v, 0) / n, ci = n >= MIN_N ? bootstrap(xs, 2000).map(r2) : null;
         out[key] = {key, horizon, type, trend, n, wins:xs.filter(v => v > 0).length, avgR:r2(avg), ci, ciMethod:ci ? "bootstrap" : null, note:ci ? `average ${r2(avg)} R, likely between ${ci[0]} and ${ci[1]} R` : "too few to say"}; }
       return out; }
 
+    function breakdown(field, opts) { const out = {}, by = {};
+      for (const e of list()) { if (!e.outcome || (opts && opts.takenOnly && !e.taken)) continue;
+        const val = (e[field] != null ? e[field] : e.features && e.features[field]) || "unknown";
+        (by[val] || (by[val] = [])).push(e); }
+      for (const k of Object.keys(by).sort()) { const es = by[k], n = es.length, rs = es.map(e => e.outcome.r);
+        const avg = rs.reduce((s, v) => s + v, 0) / n;
+        const avgMae = es.reduce((s, e) => s + (e.outcome.mae || 0), 0) / n;
+        const avgMfe = es.reduce((s, e) => s + (e.outcome.mfe || 0), 0) / n;
+        out[k] = {key:k, n, wins:rs.filter(v => v > 0).length, avgR:r2(avg), avgMae:r2(avgMae), avgMfe:r2(avgMfe)}; }
+      return out; }
+
+    function compareBacktest(evidenceMap) { const out = {}, by = {};
+      for (const e of list()) { if (!e.outcome) continue; const k = `${e.horizon}|${e.symbol}`; (by[k] || (by[k] = [])).push(e.outcome.r); }
+      for (const k of Object.keys(by).sort()) { const xs = by[k], n = xs.length, avg = xs.reduce((s, v) => s + v, 0) / n;
+        const ev = evidenceMap && evidenceMap[k]; if (!ev || !fin(ev.avgR)) continue;
+        const sd = n > 1 ? Math.sqrt(xs.reduce((s, v) => s + (v - avg) * (v - avg), 0) / (n - 1)) : 0, se = n > 1 ? sd / Math.sqrt(n) : Infinity;
+        const delta = r2(avg - ev.avgR), status = n < 10 ? "insufficient" : Math.abs(delta) <= 2 * se ? "aligned" : delta < 0 ? "worse" : "better";
+        out[k] = {cell:k, liveN:n, liveAvgR:r2(avg), btAvgR:ev.avgR, deltaR:delta, se:fin(se) ? r2(se) : null, status}; }
+      return out; }
+
     function exportText() { const es = list(), iso = t => fin(t) ? new Date(t * 1000).toISOString().replace(".000Z", "Z") : "", lines = ["Kairo paper journal (paper only, no real trades)", `entries: ${es.length}`, "",
-        ["id", "engine", "config", "recorded", "side", "type", "trend", "entry", "stop", "target1", "taken", "lots", "status", "exit", "reason", "R", "blocks"].join("\t")];
+        ["id", "engine", "config", "recorded", "side", "type", "trend", "entry", "stop", "target1", "taken", "lots", "status", "exit", "reason", "R", "mae", "mfe", "blocks"].join("\t")];
       for (const e of es) lines.push([e.id, e.engine || "", e.config || "", iso(e.recordedT), e.side, e.type, e.trend, e.entry, e.stop, e.t1, e.taken ? "yes" : "no", e.lots == null ? "" : e.lots, e.status,
-        e.outcome ? iso(e.outcome.exitT) : "", e.outcome ? e.outcome.reason : "", e.outcome ? e.outcome.r : "", (e.blocks || []).join(",")].join("\t"));
+        e.outcome ? iso(e.outcome.exitT) : "", e.outcome ? e.outcome.reason : "", e.outcome ? e.outcome.r : "", e.outcome ? e.outcome.mae : "", e.outcome ? e.outcome.mfe : "", (e.blocks || []).join(",")].join("\t"));
       const st = stats(); lines.push("", "by horizon|type|trend"); for (const k in st) lines.push(`${k}\tn=${st[k].n}\twins=${st[k].wins}\taverage R=${st[k].avgR}\t${st[k].note}`);
       return lines.join("\n"); }
 
     const clear = () => { S.set(KEY, JSON.stringify({v:1, entries:[], pnlUsd:0, peakUsd:null, balanceUsd:null})); };
-    return {record, update, list, state, stats, exportText, clear}; }
+    return {record, update, list, state, stats, breakdown, compareBacktest, exportText, clear}; }
 
   return {KEY, CAP, MIN_N, STATUS:ST, create, bootstrap};
 })();

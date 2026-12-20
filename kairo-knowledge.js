@@ -112,3 +112,4 @@ const KB = (() => {
     out.push("I checked at " + new Date(d.as_of_utc.replace(" ", "T") + "Z").toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", hour12:false}) + " your time" + (d.every ? ", and while watching " + (d.broker ? "I get your broker's chart about every " + (d.every > 200 ? "five minutes" : "minute") : "I check every " + (d.every > 60 ? "two minutes" : "fifteen seconds")) : "") + ". Price is " + f(m.price) + "."); return out.filter(Boolean); }
   return {answer, status, summary, read, gateSay, paperSay, newsSay, evidence, EVIDENCE, cur, RULES, CONCEPTS};
 })();
+if (typeof module !== "undefined" && module.exports) module.exports = KB;

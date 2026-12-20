@@ -15,7 +15,7 @@ const srcOf = name => [path.join(here, "..", name), path.join(here, "..", "stati
 vm.runInContext(fs.readFileSync(srcOf("kairo-core.js"), "utf8") + ";globalThis.Kairo = Kairo;", ctx);
 const Kairo = ctx.Kairo;
 const optional = (file, name) => { try { vm.runInContext(fs.readFileSync(srcOf(file), "utf8") + `;globalThis.${name} = ${name};`, ctx); return ctx[name] || null; } catch (e) { console.log(`${file}: not loaded (${e.message.slice(0, 80)})`); return null; } };
-const KEngine = optional("kairo-engine.js", "KEngine"), KRisk = optional("kairo-risk.js", "KRisk"), KNews = optional("kairo-news.js", "KNews");
+const KEngine = optional("kairo-engine.js", "KEngine"), KRisk = optional("kairo-risk.js", "KRisk"), KNews = optional("kairo-news.js", "KNews"), KJournal = optional("kairo-journal.js", "KJournal"), KB = optional("kairo-knowledge.js", "KB");
 
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN || "", CHAT = process.env.TELEGRAM_CHAT_ID || "", TD = process.env.TWELVE_KEY || "";
 const SYMBOLS = (process.env.SYMBOLS || "XAUUSD,BTCUSD,EURUSD,GBPUSD").split(",").map(s => s.trim().toUpperCase()).filter(Boolean);
@@ -28,7 +28,7 @@ state.bars ||= {}; state.seen ||= {}; state.open ||= {}; state.tally ||= {w:0, l
    passes gets its messages back through a code change that cites its results file, not through a setting. */
 const PAPER = process.env.PAPER_ALERTS === "1";
 const FAILED = "This rule failed its backtest: none of the nine horizon and market combinations tested on EURUSD, GBPUSD and gold passed, and eight of the nine lost money out of sample after costs (Research_Reports/KAIRO_MTF_RESULTS.md). You get this message only because paper alerts are switched on, for a demo forward test.";
-state.kseen ||= []; state.kopen ||= {}; state.ktally ||= {};           // multi-timeframe engine: setup ids already announced, paper trades being followed, paper record per horizon
+state.kseen ||= []; state.kopen ||= {}; state.ktally ||= {}; state.forward ||= {};
 const BIN = {XAUUSD:"PAXGUSDT", BTCUSD:"BTCUSDT"}, BI = {D1:["1d", 400], H4:["4h", 400], H1:["1h", 500], M15:["15m", 700]};
 const TI = {D1:["1day", 300, 6 * 3600], H4:["4h", 400, 3600], H1:["1h", 500, 0], M15:["15min", 700, 0]};
 const digits = s => s === "XAUUSD" || s === "BTCUSD" ? 2 : s.endsWith("JPY") ? 3 : 5;
@@ -89,36 +89,7 @@ if (BK && KEngine) { try { const j = await feed("fast.json"); if (j && j.symbols
   console.log(FAST ? "fast feed (M5, M1): fresh" : "fast feed (M5, M1): absent or old, so no scalp or intraday read this run"); }
 const first = !state.started, lines = [];
 const LIST = BK && !process.env.SYMBOLS ? [...new Set([...SYMBOLS, ...Object.keys(BK)])] : SYMBOLS;   // every market the broker feed carries
-for (const sym of LIST) {
-  try {
-    const bk = BK && BK[sym] && BK[sym].frames;
-    if (!bk && !BIN[sym] && !TD) { console.log(sym + ": skipped (no TWELVE_KEY)"); continue; }
-    const fr = bk || (BIN[sym] ? await binance(sym) : await twelve(sym)), dg = digits(sym), f = v => Kairo.fmt(v, dg);
-    const m = fr.M15, age = (now() - m[m.length - 1][0]) / 60;
-    if (age > 45) { console.log(sym + ": market closed or stale (" + Math.round(age) + " min)"); continue; }
-    const op = state.open[sym];
-    if (op) { const nmo = ({XAUUSD:"Gold", BTCUSD:"Bitcoin"}[sym] || sym), risk = Math.abs(op.entry - op.stop); let out = null;
-      for (const b of m) { if (b[0] <= op.t) continue; const hitS = op.side === "buy" ? b[3] <= op.stop : b[2] >= op.stop, hitT = op.side === "buy" ? b[2] >= op.target : b[3] <= op.target;
-        if (hitS) { out = ["stop", -1]; break; }                                   // if one candle touches both, count the stop
-        if (op.t1 != null && !op.t1hit && (op.side === "buy" ? b[2] >= op.t1 : b[3] <= op.t1)) { op.t1hit = true; await send(`Kairo here. The ${nmo} ${op.side} from ${f(op.entry)} reached the short target at ${f(op.t1)}. A short trade would be closed here at +1R on paper. I am still following it to the long target at ${f(op.target)}.`); }
-        if (hitT) { out = ["target", Math.abs(op.target - op.entry) / risk]; break; } }
-      const last = m[m.length - 1][4];
-      if (!out && now() - op.t > 3 * 86400) out = ["time", (op.side === "buy" ? last - op.entry : op.entry - last) / risk];
-      if (out) { const R = Math.round(out[1] * 100) / 100, T = state.tally; T.R = Math.round((T.R + R) * 100) / 100; R > 0 ? T.w++ : T.l++; delete state.open[sym];
-        const what = out[0] === "target" ? `hit the target at ${f(op.target)}. That is +${R}R on paper.` : out[0] === "stop" ? `was stopped out at ${f(op.stop)}${op.t1hit ? " after it had reached the short target" : ""}. For the long trade that is -1R on paper.` : `ran out of time after three days, closed at ${f(last)} for ${R > 0 ? "+" : ""}${R}R on paper.`;
-        await send(`Kairo here. The ${nmo} ${op.side} from ${f(op.entry)} ${what}\n\nScorecard so far: ${T.w} won, ${T.l} lost, ${T.R > 0 ? "+" : ""}${T.R}R in total.\n\nThese are paper results. Nothing was traded.`); } }
-    const r = Kairo.analyse(sym, fr, dg, null), done = r.steps.filter(s => s.done).length, n = r.steps.length || 7, prev = state.seen[sym] || {done:0, setup:0};
-    const nxt = r.steps.find(s => !s.done), z = r.plan, nm = ({XAUUSD:"Gold", BTCUSD:"Bitcoin"}[sym] || sym), ctr = r.counter ? "\n\nHeads up: this one goes against the daily trend. It is the short-term read, the riskier side, and it did not make money when tested on past years." : "", goldNote = ctr + (bk ? "\n\n(Read from your broker's chart.)" : "") + (sym !== "XAUUSD" || bk ? "" : "\n\nNote: my gold price comes from the gold token, so confirm the levels on your MT5 chart.");
-    console.log(`${sym}: ${done}/${n} ${r.verdict}${r.stale ? " (stale)" : ""}`);
-    const o = r.ran && r.ran.long, um = o && (o.usd != null ? (o.usd < 0 ? "-$" : "+$") + Math.abs(o.usd).toFixed(2) + " at 0.01 lot" : o.r + "R");
-    lines.push(r.stale ? `${nm}: the last ${r.side || ""} setup already played out${o ? (o.open ? ", still open at " : o.r > 0 ? ", long target hit, " : ", stopped out, ") + um : ""}. Waiting for a fresh one.` : done >= 4 ? `${nm}: close. ${done} of ${n} steps in for a ${r.side}.` : `${nm}: nothing yet${r.side ? ", leaning " + r.side : ""}.`);
-    if (!first) {
-      const key = r.marks.confirm ? r.marks.confirm.time : 0;
-      if (r.setup && key !== prev.setup) console.log(`${sym}: full checklist setup, not sent (the old checklist is replaced by the multi-timeframe engine, whose calls go out when PAPER_ALERTS is on)`);
-      state.seen[sym] = {done, setup:r.setup ? key : prev.setup};
-    } else state.seen[sym] = {done, setup:r.marks.confirm ? r.marks.confirm.time : 0};
-  } catch (e) { console.log(sym + ": error " + e.message); }
-}
+if (first) for (const sym of LIST) { const nm = ({XAUUSD:"Gold", BTCUSD:"Bitcoin"}[sym] || sym); lines.push(`${nm}: watching.`); }
 
 /* ---------- multi-timeframe engine (KEngine): paper alerts, broker feed only ---------- */
 const TFSEC = {M1:60, M5:300, M15:900, H1:3600, H4:14400, D1:86400}, HZS = ["scalp", "intraday", "swing"];
@@ -136,20 +107,39 @@ function quote(sym) { const l = LV && LV.symbols[sym], q = FAST && FAST.symbols[
   return src && Number.isFinite(src.bid) && Number.isFinite(src.ask) && src.ask >= src.bid ? {bid:src.bid, ask:src.ask, t:src === l ? LV.t : FAST.t} : null; }
 function tallyLine(hz) { const T = state.ktally[hz]; return T ? `Paper record of the ${hz} read so far: ${T.w} won, ${T.l} lost, ${signed(T.R)}R in total.` : ""; }
 
-/* follow a paper trade the way the pre-registered test exits it: stop first if one candle touches both, else the first target, else the time stop */
+/* follow a paper trade: stop first if one candle touches both, else T1 (with BE trail to T2 if t2Chart exists), else the time stop */
 async function followPaper(id, frames) { const op = state.kopen[id], bars = frames && frames[op.trg], nm = ({XAUUSD:"Gold", BTCUSD:"Bitcoin"}[op.sym] || op.sym), f = v => KEngine.fmt(v, op.dg);
   if (!bars || !bars.length || bars[0][0] > op.t) {                       // this run cannot see every candle since the entry
     if (now() - op.expiresT > 2 * 86400) { delete state.kopen[id]; if (!op.quiet) await send(`Kairo here. I lost track of the ${nm} ${op.hz} ${op.side} from ${f(op.entry)}: the ${op.trg} candles since its entry are no longer in the feed, so I cannot say how it ended. It is not counted in the paper record.`); }
     return; }
-  let out = null;
+  let out = null; op.mae ||= 0; op.mfe ||= 0;
+  const hasT2 = Number.isFinite(op.t2Chart) && op.dir * (op.t2Chart - op.t1Chart) > 0;
   for (const b of bars) { if (b[0] < op.t) continue;
-    if (b[0] >= op.expiresT) { out = ["time", (op.dir * (b[1] - op.entry) - op.spread) / op.risk, b[1]]; break; }
-    if (op.dir > 0 ? b[3] <= op.stopChart : b[2] >= op.stopChart) { out = ["stop", -1]; break; }
-    if (op.dir > 0 ? b[2] >= op.t1Chart : b[3] <= op.t1Chart) { out = ["target", op.rr1]; break; } }
+    if (b[0] >= op.expiresT) { const rRem = (op.dir * (b[1] - op.entry) - op.spread) / op.risk; out = ["time", op.t1Hit ? 0.5 * op.t1Hit.r + 0.5 * rRem : rRem, b[1]]; break; }
+    op.mae = Math.round(Math.max(op.mae, op.dir > 0 ? (op.entry - b[3]) / op.risk : (b[2] - op.entry) / op.risk) * 1000) / 1000;
+    op.mfe = Math.round(Math.max(op.mfe, op.dir > 0 ? (b[2] - op.entry) / op.risk : (op.entry - b[3]) / op.risk) * 1000) / 1000;
+    if (!op.t1Hit) {
+      if (op.dir > 0 ? b[3] <= op.stopChart : b[2] >= op.stopChart) { out = ["stop", -1]; break; }
+      if (op.dir > 0 ? b[2] >= op.t1Chart : b[3] <= op.t1Chart) {
+        if (!hasT2) { out = ["target", op.rr1]; break; }
+        op.t1Hit = {r:(op.dir * (op.t1Chart - op.entry) - op.spread) / op.risk};
+        if (op.dir > 0 ? b[2] >= op.t2Chart : b[3] <= op.t2Chart) { const r2 = (op.dir * (op.t2Chart - op.entry) - op.spread) / op.risk; out = ["target2", 0.5 * op.t1Hit.r + 0.5 * r2]; break; }
+      }
+    } else {
+      const be = op.dir > 0 ? op.entry + op.spread : op.entry - op.spread;
+      if (op.dir > 0 ? b[3] <= be : b[2] >= be) { out = ["breakeven", 0.5 * op.t1Hit.r]; break; }
+      if (op.dir > 0 ? b[2] >= op.t2Chart : b[3] <= op.t2Chart) { const r2 = (op.dir * (op.t2Chart - op.entry) - op.spread) / op.risk; out = ["target2", 0.5 * op.t1Hit.r + 0.5 * r2]; break; }
+    }
+  }
   if (!out) return;
-  const R = Math.round(out[1] * 100) / 100, T = state.ktally[op.hz] ||= {w:0, l:0, R:0}; T.R = Math.round((T.R + R) * 100) / 100; R > 0 ? T.w++ : T.l++; delete state.kopen[id];
-  const what = out[0] === "target" ? `reached its first target at ${f(op.t1)}. That is ${signed(R)}R on paper after the spread.` : out[0] === "stop" ? `was stopped out at ${f(op.stop)}. That is -1R on paper.` : `ran out of time (${op.timeStop} ${op.trg} candles) and is closed at ${f(out[2])} for ${signed(R)}R on paper.`;
-  console.log(`${id}: paper ${out[0]} ${signed(R)}R`); if (op.quiet) return;
+  const R = Math.round(out[1] * 100) / 100, T = state.ktally[op.hz] ||= {w:0, l:0, R:0}; T.R = Math.round((T.R + R) * 100) / 100; R > 0 ? T.w++ : T.l++;
+  const fk = `${op.hz}|${op.sym}`, F = state.forward[fk] ||= {n:0, w:0, l:0, R:0, maeSum:0, mfeSum:0};
+  F.n++; R > 0 ? F.w++ : F.l++; F.R = Math.round((F.R + R) * 100) / 100; F.maeSum = Math.round((F.maeSum + op.mae) * 1000) / 1000; F.mfeSum = Math.round((F.mfeSum + op.mfe) * 1000) / 1000;
+  F.avgR = Math.round((F.R / F.n) * 100) / 100; F.avgMae = Math.round((F.maeSum / F.n) * 100) / 100; F.avgMfe = Math.round((F.mfeSum / F.n) * 100) / 100;
+  if (KB && KB.EVIDENCE && KB.EVIDENCE[fk]) { F.btAvgR = KB.EVIDENCE[fk].avgR; F.deltaR = Math.round((F.avgR - F.btAvgR) * 100) / 100; }
+  delete state.kopen[id];
+  const what = out[0] === "target" ? `reached its first target at ${f(op.t1)}. That is ${signed(R)}R on paper after the spread.` : out[0] === "target2" ? `reached its second target at ${f(op.t2)}. Blended paper result: ${signed(R)}R.` : out[0] === "breakeven" ? `stopped at breakeven after T1. Blended paper result: ${signed(R)}R.` : out[0] === "stop" ? `was stopped out at ${f(op.stop)}. That is -1R on paper.` : `ran out of time (${op.timeStop} ${op.trg} candles) and is closed at ${f(out[2])} for ${signed(R)}R on paper.`;
+  console.log(`${id}: paper ${out[0]} ${signed(R)}R (MAE ${op.mae}R, MFE ${op.mfe}R)`); if (op.quiet) return;
   await send(`Kairo here. The ${nm} ${op.hz} ${op.side} from ${f(op.entry)} ${what}\n\n${tallyLine(op.hz)}\n\nPaper results from a rule that failed its backtest, counted from the price I messaged, not from a real fill. Nothing was traded.`); }
 
 if (BK && KEngine) { const tNow = now(), news = LV && Array.isArray(LV.news) ? LV.news.filter(n => Array.isArray(n)).map(n => ({t:n[0], cur:n[1], name:n[2]})) : [], seenFrames = {};
@@ -184,7 +174,8 @@ if (BK && KEngine) { const tNow = now(), news = LV && Array.isArray(LV.news) ? L
           `\n\n${FAILED} Demo or paper only. I never place trades.` + newsNote + moveNote + scalpNote +
           `\n\nI will follow it on paper and message you when it reaches the first target, the stop or the time limit.\n\n(Read from your broker's chart. Engine ${read.version}, ${read.config}.)`);
         state.kseen.push(s.id); if (state.kseen.length > 400) state.kseen.splice(0, state.kseen.length - 400);
-        state.kopen[s.id] = {sym, hz, side:s.side, dir:s.dir, dg, trg:H.trg, entry:s.entry, stop:s.stop, stopChart:s.stopChart, t1:s.t1, t1Chart:s.t1Chart, rr1:s.rr1, risk:s.risk, spread:s.spread, t:s.confirmedT, expiresT:s.expiresT, timeStop:s.timeStopBars, quiet:!loud}; }
+        const t2Chart = Number.isFinite(s.t2) ? (s.dir > 0 ? s.t2 : s.t2 - s.spread) : null;
+        state.kopen[s.id] = {sym, hz, side:s.side, dir:s.dir, dg, trg:H.trg, entry:s.entry, stop:s.stop, stopChart:s.stopChart, t1:s.t1, t1Chart:s.t1Chart, t2:s.t2, t2Chart, rr1:s.rr1, risk:s.risk, spread:s.spread, t:s.confirmedT, expiresT:s.expiresT, timeStop:s.timeStopBars, quiet:!loud, mae:0, mfe:0, t1Hit:null}; }
     } catch (e) { console.log(sym + " mtf: error " + e.message); } }
   for (const id of Object.keys(state.kopen)) { try { const op = state.kopen[id]; if (op.t >= tNow) continue; await followPaper(id, seenFrames[op.sym]); } catch (e) { console.log(id + ": follow error " + e.message); } } }
 else if (KEngine && Object.keys(state.kopen).length) console.log("multi-timeframe read: broker feed not fresh, " + Object.keys(state.kopen).length + " paper trade(s) wait for the next run");
