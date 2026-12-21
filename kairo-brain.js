@@ -27,7 +27,8 @@ const KBrain = (() => {
         strategy:o.strategy,regime:o.marketRegime,session:o.session,age_seconds:o.dataAgeSec,backdrop:o.backdrop,
         execution_blocks:[...o.blocks || [],...g?.blocks || []].map(b=>b.code)};
       if(compact && hz!==(d.hz||m.auto)) {hzs[hz]=brief; continue;}
-      hzs[hz] = {...brief,setup_facts:z?{structure:z.structure,location:z.location,candle:z.candle,
+      hzs[hz] = {...brief,excluded:o.alternatives?.slice(0,4),cancel:o.cancel,
+        trigger_structure:m.tf?.[o.tfs?.trigger]?.structure?.internal,setup_facts:z?{structure:z.structure,location:z.location,candle:z.candle,
         regime:z.regime,atr:z.atrLast,indicators:i}:null, trend:o.trend ? {daily:w(o.trend.daily), context:w(o.trend.context), setup:w(o.trend.setup), trigger:w(o.trend.trigger)} : null,
         baseline_record:KB.evidence(hz, d.symbol), waiting_for:o.decision==="NO TRADE"?null:o.next, plan:o.plan, wait_for_area:o.candidate || null, blocks:(o.blocks || []).map(b => b.text), steps:(o.steps || []).map(x => ({step:x.name, done:x.done})),
         setup:s && (!o.decision || o.decision==="READY") ? {id:s.id, side:s.side, type:s.type, with_trend:s.trendFollowing, from:s.where, entry:s.entry, enter_no_worse_than:s.entryMax, stop:s.stop, first_target:s.t1, first_target_is:s.t1Name, second_target:s.singleTarget?null:s.t2, second_target_is:s.t2Name,

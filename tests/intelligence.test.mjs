@@ -60,3 +60,47 @@ test("only a sized, accepted paper entry becomes ready",()=>{
   assert.equal(E.decision(entry,{ok:true,lots:.01}),"READY");
   assert.equal(E.decision({status:E.STATUS.INVALID}),"INVALIDATED");
 });
+
+test("FX Friday close ages in trading time only after reopening",()=>{
+  const end=Date.parse("2026-12-18T22:00:00Z")/1000,z={tf:"D1",lastT:end-86400};
+  assert.ok(!E.staleFrame("USDCAD",z,end+60*3600,150));
+  assert.ok(E.staleFrame("BTCUSD",z,end+60*3600,150));
+  assert.ok(E.staleFrame("USDCAD",z,end+73*3600,150));
+  assert.ok(E.staleFrame("USDCAD",{...z,lastT:z.lastT-86400},end+60*3600,150));
+});
+
+test("closed intervals must reconcile by timestamp and OHLC",()=>{
+  const higher={tf:"M5",bars:[[0,100,106,99,105]]};
+  const lower={tf:"M1",bars:b.slice(0,7),lastT:360};
+  assert.ok(E.matchBars(higher,lower,2));
+  assert.ok(!E.matchBars(higher,{...lower,bars:lower.bars.filter(x=>x[0]!==120)},2));
+  assert.ok(!E.matchBars({...higher,bars:[[0,100,107,99,105]]},lower,2));
+  assert.ok(!E.matchBars(higher,{...lower,lastT:540},2));
+});
+
+test("one noisy trigger cannot veto a higher-timeframe read, a held break can",()=>{
+  const br={dir:"down",kind:"BOS",level:101};
+  const S={tf:"M5",trend:"bear",structure:{internal:{trend:"bear",lastBreak:br},external:{lastBreak:br}},bars:[[0,101,102,99,100]]};
+  const T={tf:"M1",trend:"bull",structure:{internal:{trend:"bear"}}};
+  assert.equal(E.localConflict({dir:1},S,T,2),null);
+  T.trend="bear";
+  assert.equal(E.localConflict({dir:1},S,T,2).code,"LOCAL");
+  assert.equal(E.localConflict({dir:-1},S,T,2),null);
+  S.bars[0][4]=102;
+  assert.equal(E.localConflict({dir:1},S,T,2),null);
+});
+
+test("ATR band requires two pivots, a close through it and a separate retest",()=>{
+  const piv=[{i:0,c:1,t:1,p:100,kind:"H"},{i:2,c:3,t:3,p:100.1,kind:"H"}];
+  const bars=[1,2,3,4].map(t=>[t,99,101,98,99]);
+  assert.deepEqual(E.bands(bars,piv.slice(0,1),1),[]);
+  assert.equal(E.bands(bars,piv,1)[0].flip,null);
+  bars.push([5,99,102,99,101]);
+  assert.equal(E.bands(bars,piv,1)[0].retest,null);
+  bars.push([6,101,102,100.1,101.5]);
+  const [x]=E.bands(bars,piv,1);
+  assert.ok(Math.abs(x.hi-x.lo-.3)<1e-8);
+  assert.deepEqual([x.role,x.n,x.flip,x.retest],["support",2,5,6]);
+  bars.splice(5,1,[6,101,102,98,99]);
+  assert.equal(E.bands(bars,piv,1)[0].failed,5);
+});

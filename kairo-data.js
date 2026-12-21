@@ -143,7 +143,7 @@ const KData = (() => {
     for (const sym of Object.keys(Kairo.NAMES)) { try { let raw;
         if (LOCAL) { const h = lc[sym]; if (h && Date.now() - h.t < 60000) raw = h.raw; else { raw = validateRaw(await local(sym)); lc[sym] = {t:Date.now(), raw}; } } else raw = await broker(sym);
         if (!raw) continue; const m = raw.frames.M15; if (Date.now() / 1000 - m[m.length - 1][0] > 2700) continue;   // market closed
-        const dg = digits(sym), mtf = engine(sym, raw).mtf, px = Number.isFinite(raw.bid) ? raw.bid : m[m.length - 1][4], o = mtf ? mtf.horizons[mtf.auto] : null, side = o ? (o.setup ? o.setup.side : o.candidate ? o.candidate.side : null) : null;
+        const dg = digits(sym), mtf = engine(sym, raw).mtf, px = Number.isFinite(raw.bid) ? raw.bid : m[m.length - 1][4], o = mtf ? mtf.horizons[mtf.auto] : null, side = o?.decision==="WAIT" ? (o.setup ? o.setup.side : o.candidate ? o.candidate.side : null) : null;
         const mo = moveOf(raw);
         out.push({spike:mo.x, move:mo.move, bar:mo.bar, symbol:sym, name:Kairo.NAMES[sym], digits:dg, price:px, horizon:mtf ? mtf.auto : null, status:o ? o.status : null, id:o ? o.id : null, side, mtf, frames:raw.frames, feedT:raw.feedT || sec()}); } catch (e) {} }
     return out; }

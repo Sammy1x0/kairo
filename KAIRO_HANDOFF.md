@@ -76,11 +76,18 @@ Keep paper-only. Preserve deterministic facts and separate interpretation, avoid
 - `kairo-risk.js` rejects mismatched, timed-out or blocked setups and latches the kill switch after a failed settings write. `index.html` requires a verified journal save before READY. Browser clock, quote, trigger and calendar deadlines remove outdated permissions even with watch off. Failed refresh and cross-tab changes invalidate cached reads. `kairo-data.js` exposes calendar deadlines. `kairo-brain.js` answers execution requests with no usable read locally.
 - Passed 19/19 via `node --test tests/{capital,grounding,feed}.test.mjs` including broken storage, revisions, timing and unavailable inputs. `tests/chart-smoke.js` validated expiry and preserved longer horizons on both WebKit sizes with simulated clock advancement.
 
+### Local confirmation and monitoring (parent cd8ea7dc verified on GitHub)
+
+- New brief adds the USDCAD watch investigation, multi-timeframe evidence, structural zones, six real progress checks, native adjustable long/short planning, broker constraints and realistic execution. Keep execution paper-only.
+- Comparable case, exact incident timestamp unknown. At feed 926d52b7 (2026-12-21 10:20:45 UTC) main f11c5b40 watched a USDCAD sweep buy at 1.44147 awaiting a one-minute close above 1.44160. It had no confirmed entry. M15 bullish external structure coexisted with bearish internal CHoCH. M5 internal BOS through 1.44147 held with bearish M1. Prior continuation falsely blocked on Friday's D1 close after reopening.
+- kairo-engine.js mtf-1.2.0 / adaptive-paper-2 recognizes the Friday close for supported FX/metals, checks adjacent short timeframe timestamps and OHLC, filters watches before ranking, rejects lost reclaims and corroborated opposing local breaks. First obstacle takes priority over R. ATR pivot bands describe flips, retests and failed breaks. No synthetic measured targets. index.html and kairo-data.js distinguish watches, paper risk and specific steps. Inspect each timeframe, invalidation, source and alternatives. kairo-brain.js passes selected facts to the compact context.
+- Passed 19/19 via node --test tests/{intelligence,feed,grounding}.test.mjs. node backtest/snapshot.mjs 926d52b7 USDCAD verifies LOCAL and NO TRADE, nine markets / six frames, four causal cuts, zero settled USDCAD trades. WebKit smoke passed both sizes at 926d52b7. No profitability evidence.
+
 ## Outstanding work in priority order
 
-1. Investigate the reported USDCAD scalp with M15 context, M5 local breaks and M1 confirmation. Preserve causal indicators, explain rejected alternatives, add volatility-scaled structural zones and verify feed synchronization.
-2. Add native long/short chart planning with paper-only recalculation, margin, order and broker constraints. Ensure partial target fills respect modeled lot increments, separate observed bid from signal price in the UI, and check replay cost parity. Run focused tests then `node --test tests/*.test.mjs` and the snapshot and WebKit checks above.
-3. Live MT5, Gemini and external providers unverified. Obtain longer synchronized history and archived event times before additional validation. Shell push has no GitHub credentials, authenticated GitHub connector works. No deployment.
+1. Implement native paper long/short planning, order types, tick/lot/contract, broker distance and free margin checks. Reuse KRisk economics, show distinct quotes and signal levels. Prevent fractional lot exits in sized journal entries.
+2. Validate controls on both WebKit sizes. Run node --test tests/*.test.mjs then node backtest/snapshot.mjs a5e13c0b USDCAD EURUSD GBPUSD BTCUSD including regime and split metrics. Keep baseline separate.
+3. Live MT5, Gemini and external providers unverified. Obtain longer synchronized history and archived event times. Shell push lacks credentials, authenticated connector works. No deployment.
 
 ## Checkpoint policy
 

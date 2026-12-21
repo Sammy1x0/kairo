@@ -13,7 +13,7 @@
    Nothing here places or sizes a trade; KRisk decides whether a setup may be taken at all. */
 "use strict";
 const KEngine = (() => {
-  const VERSION = "mtf-1.1.0";
+  const VERSION = "mtf-1.2.0";
   const math = typeof module !== "undefined" && module.exports ? require("./kairo-core.js") : Kairo;
   const TF_SEC = {M1:60, M5:300, M15:900, H1:3600, H4:14400, D1:86400};
   const TF_SAY = {D1:"daily", H4:"four hour", H1:"one hour", M15:"fifteen minute", M5:"five minute", M1:"one minute"};
@@ -23,7 +23,7 @@ const KEngine = (() => {
     INVALID:"SETUP INVALIDATED", MANAGE:"MANAGE POSITION", EXIT:"EXIT CONDITION MET", NONE:"NO TRADE"};
   /* Paper research revision. The champion-1 historical verdicts do not validate this policy. */
   const CFG = Object.freeze({
-    id:"adaptive-paper-1",
+    id:"adaptive-paper-2",
     k:{D1:3, H4:3, H1:3, M15:2, M5:2, M1:2},                     // swing pivot: highest/lowest of k bars either side, usable k bars later
     win:{D1:285, H4:300, H1:300, M15:300, M5:300, M1:300},       // closed bars read per timeframe
     minBars:60, atrN:14,
@@ -33,8 +33,8 @@ const KEngine = (() => {
     rangeN:20, rangeER:0.25, rangeW:4.0, rangeMaxAge:120, rangeVisits:3, rangeEdge:0.2,
     breakBuf:0.1, breakLook:12, retestTol:0.15, failTol:0.5,     // breakout close beyond the box by 0.1 ATR; retest within 15% of box height; back to mid-box = failed
     stopBuf:0.1, minStopATR:0.25,                                // stop sits at least 0.1 ATR beyond structure and at least 0.25 ATR from entry
-    fresh:3, chase:0.35, linger:10,                              // enterable for 3 trigger bars and while price ran under 0.35 R
-    minRR:1.0, fallbackRR:2.0, minStopSpread:3.0, targetMode:"nearest",                      // nearest: the first obstacle must leave 1 R of room or the setup is blocked; beyond: aim at the first obstacle that does
+    fresh:3, chase:0.35, linger:10, // invalidation display window, maximum chase, missed display window
+    minRR:1.0, minStopSpread:3.0, // always respect the first obstacle
     levelTol:0.3, erTrend:0.35, erRange:0.20,
     horizons:{
       scalp:   {ctx:"M15", set:"M5",  trg:"M1", timeStop:45,  hold:[5, 30],     staleSec:150,  say:"scalp"},
@@ -123,6 +123,42 @@ const KEngine = (() => {
 
   /* ---- one timeframe: a single causal pass over its closed bars ----
      At bar t only bars 0..t are used and a pivot is used only from the bar that confirms it, so nothing here repaints. */
+  // A band is knowable only after two distinct confirmed pivots. Derive role
+  // changes from later closes, never from a wick or the breakout bar itself.
+  function bands(b,swings,atr,cfg=CFG) {
+    const width=cfg.levelTol*atr;
+    if(!(width>0)) return [];
+    const groups=[];
+    for(const p of swings.slice(-30).sort((x,y)=>x.p-y.p)) {
+      const g=groups.at(-1);
+      if(!g || p.p-g[0].p>width) groups.push([p]);
+      else g.push(p);
+    }
+    const out=[];
+    for(const g of groups){
+      const piv=g.sort((x,y)=>x.c-y.c).filter((x,i,a)=>!i || a[i-1].i!==x.i);
+      if(piv.length<2) continue;
+      const prices=piv.slice(0,2).map(x=>x.p), min=Math.min(...prices),max=Math.max(...prices);
+      const p=(min+max)/2,lo=p-width/2,hi=p+width/2;
+      const start=piv[1].c;
+      let role=piv[0].kind==="L"?"support":"resistance",flip=null,retest=null,failed=null;
+      // Classify the interactions with this snapshot's band only after
+      // the second confirmed touch. Past decisions use their own prefix.
+      for(let i=start;i<b.length;i++){
+        const [t,,h,l,c]=b[i], up=role==="resistance";
+        if(up?c>hi+cfg.breakBuf*atr:c<lo-cfg.breakBuf*atr) {
+          failed=flip && !retest ? flip : null;
+          role=up?"support":"resistance"; flip=t; retest=null;
+        } else if(flip && !retest && l<=hi && h>=lo && (up?c<lo:c>hi)) retest=t;
+      }
+      const band={lo,hi,p,n:piv.length,knownT:b[start][0],lastT:piv.at(-1).t,role,flip,retest,failed};
+      // Overlapping bands convey one obstacle. Retain the stronger, newer one.
+      const prev=out.at(-1);
+      if(!prev || prev.hi<lo) out.push(band);
+      else if(prev.n<band.n || (prev.n===band.n && prev.lastT<band.lastT)) out[out.length-1]=band;
+    }
+    return out;
+  }
   function scan(b, tf, cfg, volumeKind) { cfg = cfg || CFG;
     const n = b.length, k = cfg.k[tf] || 2, a = atr(b, cfg.atrN), pv = pivots(b, k);
     const swings = [], breaks = [], breakAt = {}, sweeps = [], zones = [], fvgs = [], boxes = [], liqH = [], liqL = [];
@@ -161,8 +197,7 @@ const KEngine = (() => {
       if ((!box || box.endI != null) && t >= cfg.rangeN - 1 && Number.isFinite(a[t]) && !(box && box.endI === t && box.out !== "expired")) { let hi = -Infinity, lo = Infinity, path = 0; const s = t - cfg.rangeN + 1;
         for (let i = s; i <= t; i++) { if (b[i][2] > hi) hi = b[i][2]; if (b[i][3] < lo) lo = b[i][3]; if (i > s) path += Math.abs(b[i][4] - b[i-1][4]); }
         if (path > 0 && Math.abs(c - b[s][4]) / path < cfg.rangeER && hi - lo <= cfg.rangeW * a[t]) { box = {startI:s, startT:b[s][0], knownI:t, knownT:b[t][0], hi, lo, endI:null, out:null, disp:false}; boxes.push(box); } } }
-    const last = n - 1, wLast = n && Number.isFinite(a[last]) ? a[last] : NaN, levels = [];
-    for (const s of swings.slice(-30)) { const hit = levels.find(x => Math.abs(x.p - s.p) <= cfg.levelTol * wLast); if (hit) { hit.p = (hit.p * hit.n + s.p) / (hit.n + 1); hit.n++; hit.lastT = s.t; } else levels.push({p:s.p, n:1, lastT:s.t}); }
+    const last = n - 1, wLast = n && Number.isFinite(a[last]) ? a[last] : NaN, levels = bands(b,swings,wLast,cfg);
     let er = NaN; if (n > cfg.rangeN) { let path = 0; for (let i = n - cfg.rangeN + 1; i < n; i++) path += Math.abs(b[i][4] - b[i-1][4]); er = path > 0 ? Math.abs(b[last][4] - b[n - cfg.rangeN][4]) / path : 0; }
     const av = a.filter(Number.isFinite), atrPct = av.length > 50 ? Math.round(100 * (av.filter(v => v < wLast).length + 0.5*av.filter(v => v === wLast).length) / av.length) : null;
     return {tf, n, bars:b, atr:a, atrLast:wLast, lastT:n ? b[last][0] : null, trend:bias, swings, breaks, breakAt, sweeps, zones, fvgs, boxes, box:boxes.length ? boxes[boxes.length - 1] : null,
@@ -212,7 +247,7 @@ const KEngine = (() => {
       let trig = null; for (let v = r+1; v < T.n && v <= r + cfg.sweepWait; v++) { const x = brk(T, v, dir); if (x) { trig = {i:v, br:x}; break; } ext = worse(dir, ext, lowOf(dir, T.bars[v])); }
       if (trig) { for (let v = r; v <= trig.i; v++) ext = worse(dir, ext, lowOf(dir, T.bars[v])); }
       else if (T.n - 1 - r > cfg.sweepWait) continue;                                                              // swept and reclaimed, but no trigger came in time
-      const e = ext; out.push({type:"sweep", dir, state:trig ? "triggered" : "tapped", deadI:-1, tapI:u, ext:e, trig, level:L, key:L.key, structure:() => e, where:L.name, lo:L.p, hi:L.p}); } }
+      const e = ext; out.push({type:"sweep", dir, state:trig ? "triggered" : "tapped", deadI:-1, tapI:u, reclaimI:r, ext:e, trig, level:L, key:L.key, structure:() => e, where:L.name, lo:L.p, hi:L.p}); } }
 
   function candBreakout(S, T, dir, cfg, out) {
     for (const x of S.boxes) { if (x.out !== (dir > 0 ? "up" : "down") || S.n - 1 - x.endI > cfg.breakLook) continue;
@@ -242,7 +277,7 @@ const KEngine = (() => {
   // Deterministic paper eligibility. Signals are alternatives, never votes or probabilities.
   function policy(c, S, C, h1, hz, close) {
     const want=c.dir>0?"bull":"bear", trend=S.regime.trend, ema=S.indicators;
-    const shift=c.trig.br.kind==="CHoCH", strong=c.trig.br.disp;
+    const shift=c.trig?.br.kind==="CHoCH", strong=c.trig?.br.disp;
     const reversal=c.type==="sweep" && shift;
     const regime=reversal?"reversal":c.type==="sweep"?"liquidity":c.type==="breakout"?"breakout":trend;
     const blocks=[], reject=(code,text)=>blocks.push({code,text});
@@ -258,7 +293,7 @@ const KEngine = (() => {
       reject("RANGE","the boundary reversal did not hold inside a ranging market");
     if(c.type==="breakout" && (!c.box.disp || c.dir*(close-(c.dir>0?c.box.hi:c.box.lo))<=0))
       reject("BREAKOUT","a displacement break must hold outside the range after the retest");
-    if(c.type==="sweep" && ((trend==="mixed" && !shift) || (shift && !strong) || (S.trend && S.trend!==want && !shift)))
+    if(c.type==="sweep" && c.trig && ((trend==="mixed" && !shift) || (shift && !strong) || (S.trend && S.trend!==want && !shift)))
       reject("SHIFT","this sweep requires a confirmed change of character with displacement");
     return {regime,strategy:reversal?"sweep reversal":c.type,blocks};
   }
@@ -269,18 +304,44 @@ const KEngine = (() => {
     return [STATUS.SETUP,STATUS.CONFIRM].includes(o.status)?"WAIT":"NO TRADE";
   }
 
+  function staleFrame(sym,z,now,grace) {
+    const sec=TF_SEC[z.tf], end=z.lastT+sec, t=new Date(end*1000);
+    // Only discount an observed Friday boundary on reopening. The actual quote
+    // and the lower bars still have to be fresh. No holiday guesses.
+    const weekend=/^(?:GBPUSD|EURUSD|XAUUSD|USDJPY|AUDUSD|NZDUSD|USDCAD|USDCHF)$/.test(sym)
+      && t.getUTCDay()===5 && [21,22].includes(t.getUTCHours()) && !t.getUTCMinutes() && !t.getUTCSeconds()
+      && now-end>=172800;
+    return now-end-(weekend?172800:0)>sec+grace;
+  }
+  function matchBars(large,small,dg) {
+    const [t,o,h,l,c]=large.bars.at(-1), sec=TF_SEC[small.tf], end=t+TF_SEC[large.tf];
+    const cutoff=small.lastT+sec;
+    if(cutoff<end || cutoff>=end+TF_SEC[large.tf]) return false;
+    const start=firstAtOrAfter(small.bars,t), bars=small.bars.slice(start,start+(end-t)/sec);
+    if(bars.length!==(end-t)/sec || bars.some((b,i)=>b[0]!==t+i*sec)) return false;
+    const actual=[bars[0][1], Math.max(...bars.map(b=>b[2])), Math.min(...bars.map(b=>b[3])), bars.at(-1)[4]];
+    return [o,h,l,c].every((x,i)=>Math.abs(x-actual[i])<=0.5*10**-dg);
+  }
+  function localConflict(c,S,T,dg) {
+    const against=c.dir>0?"bear":"bull", ext=S.structure.external.lastBreak, internal=S.structure.internal;
+    const br=[internal.lastBreak,ext].find(b=>b && b.dir===(c.dir>0?"down":"up") && c.dir*(S.bars.at(-1)[4]-b.level)<0);
+    if(br && internal.trend===against && (S.trend===against || c.dir*S.indicators?.momentumATR<0) &&
+       T.trend===against && T.structure.internal.trend===against)
+      return {code:"LOCAL",text:S.tf+(br===ext?" external ":" internal ")+br.kind+" "+br.dir+" through "+fmt(br.level,dg)+" holds with "+T.tf+" "+against+" structure"};
+    return null;
+  }
   function opportunity(hz, R, ctx) { const {cfg, sym, dg, px, now, spread, frames, asOf, news} = ctx, H = cfg.horizons[hz], f = v => fmt(v, dg);
     const C = R[H.ctx], S = R[H.set], T = R[H.trg], D = R.D1, base = {horizon:hz, tfs:{context:H.ctx, setup:H.set, trigger:H.trg}, status:STATUS.NONE, id:null, setup:null, plan:null, next:null, blocks:[], steps:[], others:[]};
     const short=hz==="scalp" || hz==="intraday";
     const required=[...new Set([H.ctx,H.set,H.trg,...(short?["D1","H4","H1"]:[])])];
     const miss = required.filter(tf => !R[tf]); if (miss.length) { base.blocks.push({code:"DATA", text:`not enough ${miss.map(t => TF_SAY[t]).join(" and ")} bars for the ${H.say} read`}); return base; }
     const live = frames[H.trg], age = now - live[live.length - 1][0] - TF_SEC[H.trg];
-    const stale = required.find(tf => now - R[tf].lastT - 2 * TF_SEC[tf] > H.staleSec);
+    const stale = required.find(tf => staleFrame(sym,R[tf],now,H.staleSec));
     if (stale || (ctx.feedT != null && (!Number.isFinite(ctx.feedT) || ctx.feedT > now || now-ctx.feedT > H.staleSec))) {
       base.blocks.push({code:"STALE", text:(stale || "quote") + " data is too old or has an invalid timestamp"}); return base;
     }
     if (ctx.invalid) { base.blocks.push({code:"DATA",text:ctx.invalid}); return base; }
-    base.dataAgeSec = Math.max(0, Math.round(now - live[live.length - 1][0])); base.trend = {daily:D ? D.trend : null, context:C.trend, setup:S.trend, trigger:T.trend};
+    base.dataAgeSec = Math.max(0, Math.round(now - (ctx.feedT ?? live.at(-1)[0]))); base.trend = {daily:D ? D.trend : null, context:C.trend, setup:S.trend, trigger:T.trend};
     base.regime = S.regime;
     base.backdrop = {D1:D?.trend??null,H4:R.H4?.trend??null,H1:R.H1?.trend??null};
     base.session = session(now);
@@ -289,15 +350,53 @@ const KEngine = (() => {
       base.blocks.push({code:"NEWS",text:"high-impact "+event.cur+" release within 30 minutes"});
       base.event={t:event.t,cur:event.cur,name:event.name};return base;
     }
-    base.steps = [{name:`${TF_SAY[H.ctx]} trend is clear`, done:!!C.trend}, {name:"a place to trade from", done:false}, {name:"price reaches it", done:false}, {name:`${TF_SAY[H.trg]} close confirms the turn`, done:false}, {name:"costs and targets leave room", done:false}, {name:"still close enough to enter", done:false}];
+    if(short && (!matchBars(S,T,dg) || !matchBars(C,S,dg))) {
+      base.blocks.push({code:"SYNC",text:[C.tf,S.tf,T.tf].join("/")+" closed intervals or OHLC disagree"});return base;
+    }
+    base.steps = [
+      {name:required.join("/")+" data and time checks",done:true},
+      {name:S.tf+" strategy and location",done:false},
+      {name:"Price reaches the area",done:false},
+      {name:T.tf+" structural confirmation",done:false},
+      {name:"Nearest target covers estimated costs and minimum R",done:false},
+      {name:"Fresh entry, portfolio checks and paper record",done:false}];
     if (age > H.staleSec) { base.blocks.push({code:"STALE", text:`the last ${TF_SAY[H.trg]} bar is ${Math.round((now - live[live.length - 1][0]) / 60)} minutes old, so the market is closed or the data is late`}); return base; }
     const cs = []; const extra = [];
     if (D && D.n && short) { const y = D.bars[D.n - 1], from = y[0] + TF_SEC.D1; extra.push({dir:1, p:y[3], from, name:"yesterday's low", key:"pdl" + y[0]}, {dir:-1, p:y[2], from, name:"yesterday's high", key:"pdh" + y[0]}); }
     for (const dir of [1, -1]) { candSweep(S, T, dir, cfg, cs, extra); candPullback(S, T, dir, cfg, cs); candBreakout(S, T, dir, cfg, cs); candRange(S, T, dir, cfg, cs); }
     const lastI = T.n - 1;
-    /* finalise every triggered candidate first, so a missed or invalidated one can step aside for a newer location */
-    for (const c of cs) if (c.state === "triggered") c.setup = finalise(c, hz, R, ctx);
-    for(let i=cs.length-1;i>=0;i--) if(cs[i].state==="triggered" && !cs[i].setup) cs.splice(i,1);
+    base.alternatives=[];
+    const reject=(c,b)=>{
+      const side=c.dir>0?"buy":"sell";
+      if(!base.alternatives.some(x=>x.type===c.type && x.side===side && x.code===b.code))
+        base.alternatives.push({type:c.type,side,code:b.code,reason:b.text});
+    };
+    for(let i=cs.length-1;i>=0;i--){
+      const c=cs[i];
+      if(c.state==="dead") continue;
+      const local=short && localConflict(c,S,T,dg);
+      const lost=c.type==="sweep" && !c.waiting && T.bars.slice(c.reclaimI+1,c.trig?c.trig.i+1:T.n).some(b=>c.dir*(b[4]-c.level.p)<=0);
+      const fail=lost?{code:"RECLAIM",text:T.tf+" lost the reclaimed swing at "+f(c.level.p)}:null;
+      if(c.state==="triggered"){
+        c.setup=finalise(c,hz,R,ctx);
+        if(!c.setup) {reject(c,{code:"TARGET",text:"missing confirmation history or structural target"});cs.splice(i,1);continue;}
+        if(c.setup.live && (local || fail)){
+          c.setup.blocks.unshift(local || fail);
+          c.setup.status=STATUS.NONE;
+        }
+        if(c.setup.live) for(const b of c.setup.blocks) reject(c,b);
+      } else {
+        const blocks=policy(c,S,C,R.H1,hz,T.bars.at(-1)[4]).blocks;
+        if(fail) blocks.unshift(fail);
+        if(local) blocks.unshift(local);
+        if(blocks.length){ for(const b of blocks) reject(c,b);cs.splice(i,1); }
+      }
+    }
+    base.alternatives.sort((a,b)=>Number(b.code==="LOCAL")-Number(a.code==="LOCAL"));
+    for(const [type,text] of Object.entries({range:"no active range boundary",breakout:"no recent range break and viable retest",pullback:"no intact trend zone",sweep:"no recent swing sweep with a viable reclaim"})){
+      if(!cs.some(c=>c.type===type) && !base.alternatives.some(x=>x.type===type))
+        base.alternatives.push({type,code:"ABSENT",reason:text});
+    }
     const rank = c => c.state === "triggered" ? (c.setup.status===STATUS.ENTRY ? 6 : c.setup.live ? 3.5 : lastI - c.trig.i <= cfg.linger ? 3 : 0) : c.state === "tapped" ? 4 : c.state === "dead" ? (c.tapI >= 0 && lastI - c.deadI <= cfg.fresh ? 2 : 0) : c.state === "armed" ? 1 : 0;
     const when = c => c.state === "triggered" ? c.trig.i : c.state === "tapped" ? c.tapI : c.state === "dead" ? c.deadI : -Math.abs(px - (c.dir > 0 ? c.hi : c.lo));
     const ordered = cs.filter(c => rank(c) > 0).sort((p, q) => rank(q) - rank(p) || when(q) - when(p) || PREC[p.type] - PREC[q.type]);
@@ -307,19 +406,28 @@ const KEngine = (() => {
     }
     base.strategy=pick?.setup?.strategy || pick?.type || null;
     base.marketRegime=pick?.setup?.marketRegime || S.regime.trend; base.others = ordered.slice(1, 6).map(c => ({type:c.type, side:c.dir > 0 ? "buy" : "sell", state:c.state, where:c.where, status:c.setup ? c.setup.status : null}));
+    if (!pick && base.alternatives[0]?.code!=="ABSENT") {
+      const a=base.alternatives[0]; base.blocks.push({code:a.code,text:a.reason});base.steps[1].name=a.reason;return base;
+    }
     if (!pick) { base.status = STATUS.SCAN; base.next = `a ${TF_SAY[H.set]} zone, range or swept level to work from`; return base; }
     const side = pick.dir > 0 ? "buy" : "sell", tfT = TF_SAY[H.trg];
     base.id = `${sym}|${hz}|${pick.type}|${side}|${pick.state === "triggered" ? T.bars[pick.trig.i][0] : pick.key}`;
     base.steps[1].done = true; base.steps[2].done = pick.tapI >= 0 || pick.state === "triggered"; base.steps[3].done = pick.state === "triggered";
     const flip = pick.dir > 0 ? T.flipUp : T.flipDown, area = pick.lo === pick.hi ? f(pick.lo) : `${f(pick.lo)} to ${f(pick.hi)}`;
+    base.steps[1].name=S.tf+" "+pick.type+" at "+area;
+    base.steps[2].name=T.tf+" contact with "+area;
+    base.steps[3].name=T.tf+(pick.waiting?" reclaim then structural close":pick.trig?" "+pick.trig.br.kind+" at "+f(pick.trig.br.level):flip!=null?" close "+(pick.dir>0?"above ":"below ")+f(flip):" new swing and break");
     if (pick.state === "dead") { base.status = STATUS.INVALID; base.next = "a new place to trade from"; base.plan = `The ${side} idea at the ${pick.where} (${area}) failed: a ${tfT} candle closed through it.`; return base; }
+    const boundary=pick.type==="breakout"?(pick.box.lo+pick.box.hi)/2:pick.type==="range"?(pick.dir>0?pick.box.lo:pick.box.hi):pick.dir>0?pick.lo:pick.hi;
+    base.cancel=pick.waiting?"No reclaim within "+cfg.reclaim+" "+T.tf+" bars after the breach":T.tf+" close "+(pick.dir>0?"below ":"above ")+f(boundary);
     if (pick.state === "armed") { base.status = STATUS.SETUP; base.candidate = {type:pick.type, side, where:pick.where, lo:pick.lo, hi:pick.hi};
       base.next = `price to reach ${area}`; base.plan = `If price comes to the ${pick.where} at ${area} and a ${tfT} candle then closes ${pick.dir > 0 ? "above" : "below"} its last swing, that is a ${H.say} ${side}.`; return base; }
     if (pick.state === "tapped") { base.status = STATUS.CONFIRM; base.candidate = {type:pick.type, side, where:pick.where, lo:pick.lo, hi:pick.hi, trigger:flip};
       base.next = pick.waiting === "reclaim" ? `a ${tfT} close back ${pick.dir > 0 ? "above" : "below"} ${f(pick.lo)}` : flip != null ? `a ${tfT} close ${pick.dir > 0 ? "above" : "below"} ${f(flip)}` : `a new ${tfT} swing, then a close beyond it`;
       base.plan = `Price is at the ${pick.where} (${area}). I need ${base.next} before it is a ${side}.`; return base; }
+    delete base.cancel;
     const s = pick.setup; base.setup = s; base.status = s.status; base.blocks = s.blocks;
-    base.steps[4].done = !s.blocks.length; base.steps[5].done = s.status === STATUS.ENTRY || (s.status === STATUS.NONE && s.live);
+    base.steps[4].name="First obstacle "+f(s.t1Chart)+" must clear costs and minimum R";
     base.next = s.status === STATUS.ENTRY ? `enter no worse than ${f(s.entryMax)}` : s.status === STATUS.MISSED ? "the next setup; this one has gone" : s.status === STATUS.INVALID ? "a new place to trade from" : "nothing: this one is blocked";
     return base; }
 
@@ -340,19 +448,20 @@ const KEngine = (() => {
     if(sym!=="BTCUSD" && new Date(cut*1000).getUTCHours()===21 && (hz==="scalp" || hz==="intraday"))
       blocks.push({code:"ROLLOVER",text:"short-duration FX and metal setups paused during the modeled rollover hour"});
     /* targets: the nearest things in the way, on the setup timeframe first, then the context timeframe */
-    const lv = []; const push = (p, name) => { if (Number.isFinite(p) && dir * (p - entry) > 0.25 * riskChart) lv.push({p, name}); };
+    const lv = []; const push = (p, name) => { if (Number.isFinite(p) && dir * (p - entry) > 0) lv.push({p, name}); };
     for (const X of new Set([Sx,Cx])) { if (!X) continue; const tag = TF_SAY[X.tf];
       for (const s of (dir > 0 ? X.liqH : X.liqL)) push(s.p, `${tag} swing ${dir > 0 ? "high" : "low"}`);
-      for (const z of X.zones) if (!z.broken && z.kind === (dir > 0 ? "supply" : "demand")) push(dir > 0 ? z.lo : z.hi, `${tag} ${z.kind} zone`);
-      for (const l of X.levels) push(l.p, `${tag} level touched ${l.n} times`); }
-    if (c.type === "range") { lv.length = 0; push(c.mid, "middle of the range"); push(c.farEdge, "far side of the range"); }
-    if (c.type === "breakout") push(c.measured, "measured move of the range");
+      const obstacle=(z,name)=>{
+        if(entry>=z.lo && entry<=z.hi) blocks.push({code:"OBSTACLE",text:"entry is inside "+tag+" "+name+" "+f(z.lo)+" to "+f(z.hi)});
+        else push(dir>0?z.lo:z.hi,tag+" "+name);
+      };
+      for(const z of X.zones) if(!z.broken && z.kind===(dir>0?"supply":"demand")) obstacle(z,z.kind+" zone");
+      for(const l of X.levels) if(l.role===(dir>0?"resistance":"support")) obstacle(l,l.role+" with "+l.n+" touches"); }
+    if (c.type === "range") { push(c.mid, "middle of the range"); push(c.farEdge, "far side of the range"); }
     lv.sort((p, q) => dir * (p.p - q.p));
-    const roomy = x => (dir * (x.p - entry) - spread) / Rm >= cfg.minRR;
-    let t1 = (cfg.targetMode === "beyond" ? lv.find(roomy) : lv[0]) || null;
-    if (c.type === "range" && t1 && (dir * (t1.p - entry) - spread) / Rm < cfg.minRR && lv[1]) t1 = lv[1];
+    const t1=lv[0];
     if (!t1) return null; // No structural destination, no priced setup.
-    const far = lv.find(x => dir * (x.p - t1.p) > 0.5 * Rm), t2 = far || t1;
+    const far = lv.find(x => dir * (x.p - t1.p) >= 10**-dg), t2 = far || t1;
     const rr1 = (dir * (t1.p - entry) - spread) / Rm, rr2 = (dir * (t2.p - entry) - spread) / Rm;
     if (spread > 0 && riskChart < cfg.minStopSpread * spread) blocks.push({code:"SPREAD", text:`the stop is only ${r2(riskChart / spread)} spreads wide; under ${cfg.minStopSpread} the cost eats the trade`});
     if (!(riskChart > 0)) blocks.push({code:"STOP", text:"the trigger closed beyond its own stop"});
@@ -361,8 +470,8 @@ const KEngine = (() => {
     let hitStop = false, hitT1 = false; for (let u = c.trig.i + 1; u < T.n && !hitStop && !hitT1; u++) { const b = T.bars[u]; if (dir > 0 ? b[3] <= stopChart : b[2] >= stopChart) hitStop = true; else if (dir > 0 ? b[2] >= t1.p : b[3] <= t1.p) hitT1 = true; }
     if (!hitStop && !hitT1) { if (dir > 0 ? px <= stopChart : px >= stopChart) hitStop = true; else if (dir > 0 ? px >= t1.p : px <= t1.p) hitT1 = true; }
     const ageBars = T.n - 1 - c.trig.i, moved = Rm > 0 ? dir * (px - entry) / Rm : 0, entryMax = entry + dir * cfg.chase * Rm;
-    const status = hitStop ? STATUS.INVALID : hitT1 || ageBars > cfg.fresh || moved > cfg.chase ? STATUS.MISSED : blocks.length ? STATUS.NONE : STATUS.ENTRY;
-    const live = status === STATUS.ENTRY || (status === STATUS.NONE && !hitStop && !hitT1 && ageBars <= cfg.fresh && moved <= cfg.chase);
+    const status = hitStop ? STATUS.INVALID : hitT1 || ageBars > 0 || moved > cfg.chase ? STATUS.MISSED : blocks.length ? STATUS.NONE : STATUS.ENTRY;
+    const live = status === STATUS.ENTRY || (status === STATUS.NONE && !hitStop && !hitT1 && ageBars === 0 && moved <= cfg.chase);
     const want = dir > 0 ? "bull" : "bear", withContext = Cx.trend === want, withSetup = Sx.trend === want, withDaily = Dx ? Dx.trend === want : null, word = t => t === "bull" ? "up" : t === "bear" ? "down" : "unclear";
     forIt.push(`${TF_SAY[H.trg]} candle closed ${dir > 0 ? "above" : "below"} ${f(c.trig.br.level)} (${c.trig.br.kind === "CHoCH" ? "change of character" : "break of structure"})`);
     forIt.push(c.type === "sweep" ? `price ran through ${c.level.name} at ${f(c.level.p)} and came straight back` : c.type === "pullback" ? `price came back to the ${c.where} ${f(c.lo)} to ${f(c.hi)} and held` : c.type === "breakout" ? `the range broke ${dir > 0 ? "up" : "down"} and the retest of ${f(dir > 0 ? c.box.hi : c.box.lo)} held` : `price turned at the ${c.where}`);
@@ -425,7 +534,7 @@ const KEngine = (() => {
       breaks:S.breaks.slice(-3).map(x => ({t:x.t, from:x.swingT, price:x.level, dir:x.dir, kind:x.kind})),
       sweeps:S.sweeps.slice(-2).filter(x => S.n - 1 - x.i <= 40).map(x => ({t:x.t, price:x.level, extreme:x.extreme, side:x.side})),
       zones:S.zones.filter(z => !z.broken).slice(-2).map(z => ({lo:z.lo, hi:z.hi, kind:z.kind, time:z.t, label:`${TF_SAY[tf]} ${z.kind}`, taps:z.taps})),
-      levels:S.levels.slice().sort((p, q) => Math.abs(p.p - read.price) - Math.abs(q.p - read.price)).slice(0, 4).map(l => ({price:l.p, touches:l.n})), box,
+      levels:S.levels.slice().sort((p, q) => Math.abs(p.p - read.price) - Math.abs(q.p - read.price)).slice(0, 4).map(l => ({price:l.p, touches:l.n, lo:l.lo, hi:l.hi, role:l.role, flip:l.flip, retest:l.retest})), box,
       notes:[`${TF_SAY[tf]} trend: ${S.trend === "bull" ? "up" : S.trend === "bear" ? "down" : "unclear"}`, S.regime.trend ? `moving in a ${S.regime.trend === "trend" ? "trend" : S.regime.trend === "range" ? "range" : "mixed way"}, volatility ${S.regime.vol || "unknown"}` : ""].filter(Boolean)}; }
 
   /* ---- plain spoken sentences for one horizon ---- */
@@ -450,6 +559,6 @@ const KEngine = (() => {
       if (s.against.length && s.status === STATUS.ENTRY) lines.push(`Against it: ${s.against.slice(0, 2).join("; ")}.`); }
     return lines.filter(Boolean); }
 
-  return {VERSION, CFG, STATUS, policy, decision, TF_SEC, TF_SAY, TF_TAG, TFS, read, scan, events, overlay, say, atr, pivots, session, fmt};
+  return {VERSION, CFG, STATUS, policy, decision, staleFrame, matchBars, bands, localConflict, TF_SEC, TF_SAY, TF_TAG, TFS, read, scan, events, overlay, say, atr, pivots, session, fmt};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = KEngine;

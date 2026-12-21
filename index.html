@@ -354,7 +354,9 @@ function draw() {
     c.strokeStyle = `rgba(${col},.75)`; c.beginPath(); c.moveTo(xs, top); c.lineTo(xe, top); c.moveTo(xs, top + hgt); c.lineTo(xe, top + hgt); c.stroke();
     if (za > .6) { const zl = shortTf(z.label).toUpperCase() + "  " + fmt(z.lo, dg) + " – " + fmt(z.hi, dg), above = top - 14, below = top + hgt + 14; zpills.push({text:zl, x:xs + 8, ys:above < padT + 10 ? [below, above] : [above, below], col:`rgb(${col})`, a:(za - .6) / .4}); } }
   /* levels touched more than once */
-  if (za > 0) { c.globalAlpha = zf; c.setLineDash([1, 5]); c.font = "10px " + NUM; for (const l of ov.levels) { if (!inY(l.price)) continue; const yy = y(l.price); c.strokeStyle = "rgba(255,255,255,.38)"; c.beginPath(); c.moveTo(0, yy); c.lineTo(W, yy); c.stroke(); c.fillStyle = "rgba(200,210,225,.6)"; c.fillText("×" + l.touches, 4, yy - 3); } c.setLineDash([]); c.globalAlpha = 1; }
+  if (za > 0) { c.globalAlpha = zf; c.setLineDash([1, 5]); c.font = "10px " + NUM; for (const l of ov.levels) { if (!inY(l.price)) continue; const yy = y(l.price);
+    c.fillStyle=l.role==="support"?"rgba(45,209,173,.12)":"rgba(255,111,123,.12)";
+    c.fillRect(0,y(l.hi),W,Math.max(1,y(l.lo)-y(l.hi))); c.strokeStyle = "rgba(255,255,255,.38)"; c.beginPath(); c.moveTo(0, yy); c.lineTo(W, yy); c.stroke(); c.fillStyle = "rgba(200,210,225,.6)"; c.fillText((l.retest?"retest ":l.flip?"flip ":"")+l.role+" ×" + l.touches, 4, yy - 3); } c.setLineDash([]); c.globalAlpha = 1; }
   /* candles */
   const nshow = Math.ceil(k.length * e), bw = Math.max(1, step * .62);
   for (let i = 0; i < nshow; i++) { const [, o, h, l, cl] = k[i], up = cl >= o, col = up ? "#3ddc97" : "#ff5d73"; c.strokeStyle = c.fillStyle = col; c.globalAlpha = i > nshow - 8 && prog < 1 ? .5 : 1;
@@ -473,6 +475,10 @@ function process(r) { const m = r.mtf, calls = []; if (!m) return calls; const s
     } catch { journalOK=false; js=null; } }
     if(!js && o.risk?.ok) o.risk={ok:false,lots:null,blocks:[{code:"JOURNAL",text:"could not verify the paper record"}]};
     o.decision = KEngine.decision(o, o.risk);
+    if(o.steps.length===6 && s) {
+      o.steps[4].done=!!(m.spreadKnown && o.risk?.plan?.rr[0]>=KEngine.CFG.minRR && !s.blocks.some(b=>["RR","SPREAD","OBSTACLE","STOP"].includes(b.code)));
+      o.steps[5].done=o.decision==="READY";
+    }
     if (o.status === ST.ENTRY && o.decision !== "READY") o.shown = ST.NONE;
     if(journalOK) try { J.observe(sym,o,now,m.config); } catch(e) {}
     let mine = []; try { mine = J ? J.list().filter(e => e.symbol === sym && e.horizon === hz) : []; } catch (e) {}
@@ -504,6 +510,28 @@ function card(hz) { const d = data, m = d.mtf, o = m.horizons[hz], H = KEngine.C
     line("Structure", "external "+wordOf(z.trend)+" · internal "+wordOf(z.structure.internal.trend)+" · "+z.location.zone);
     line("Context", "RSI "+i.rsi14+" · ADX "+i.adx14+(i.vwap!=null?" · UTC VWAP "+f(i.vwap):""));
   }
+  if(o.candidate) line("Watch only",o.candidate.side+" · "+o.candidate.where+" · "+f(o.candidate.lo)+"–"+f(o.candidate.hi));
+  line("Cancel watch",o.cancel);
+  line("Feed",d.source+" · "+new Date(d.feedT*1000).toISOString().slice(0,19).replace("T"," ")+" UTC");
+  const evidence=el("details"), summary=el("summary","","Structure and alternatives");
+  evidence.append(summary);
+  const note=text=>evidence.append(el("p","",text));
+  for(const tf of new Set([H.set,H.trg,H.ctx,...(["intraday","scalp"].includes(hz)?["H1","H4","D1"]:[])])){
+    const x=m.tf[tf]; if(!x){note(tf+" unavailable");continue;}
+    const explain=(st,up,down)=>{
+      const b=st.lastBreak, change=st.trend==="bull"?down:up;
+      return b?wordOf(st.trend)+" "+b.kind+" at "+f(b.level)+(change!=null?" · changes on close "+(st.trend==="bull"?"below ":"above ")+f(change):" · awaiting swing"):"unclear";
+    };
+    const it=x.structure.internal;
+    note(tf+" closed "+new Date((x.lastT+KEngine.TF_SEC[tf])*1000).toISOString().slice(5,16).replace("T"," ")+" UTC · external "+explain(x.structure.external,x.flipUp,x.flipDown)+" · internal "+explain(it,it.high,it.low)+
+      (x.indicators?.momentumATR!=null?" · momentum "+x.indicators.momentumATR+" ATR":"")+
+      (x.candle.engulfing?" · "+x.candle.engulfing+" engulfing":"")+(x.candle.rejection?" · "+x.candle.rejection+" rejection":""));
+  }
+  for(const band of (z?.levels||[]).slice().sort((a,b)=>Math.abs(a.p-m.price)-Math.abs(b.p-m.price)).slice(0,4))
+    note(H.set+" "+band.role+" "+f(band.lo)+"–"+f(band.hi)+" · "+band.n+" pivots"+(band.failed?" · failed break":"")+(band.retest?" · retested flip":band.flip?" · flipped, no retest":""));
+  for(const a of (o.alternatives||[])) note([a.type,a.side,a.reason].filter(Boolean).join(" · "));
+  for(const a of (o.others||[])) note(a.type+" "+a.side+" · "+a.state+" · lower priority");
+  box.append(evidence);
   if (s) { box.append(el("p", "side " + s.side, `${s.side.toUpperCase()} · ${s.type} · ${s.trendFollowing ? "with the trend" : "countertrend"}`)); line("From", "the " + s.where + ".");
     const rr=g?.netRR ?? [s.rr1,s.rr2];
     const kv = el("div", "kv"); [["Signal close", f(s.entry)], ["Enter no worse than", f(s.entryMax)], ["Stop loss", f(s.stop)], ["Target 1", f(s.t1)], ["Target 2", s.singleTarget?"None":f(s.t2)], [g?.netRR?"Estimated net reward to risk":"Reward to risk after spread", rr[0]+" R"+(s.singleTarget?"":" · "+rr[1]+" R")],
@@ -647,9 +675,9 @@ async function boardTick(speak) { if (Date.now() - boardT < 25000) return; board
   const bd = $("board"); bd.hidden = rows.length < 2; bd.textContent = ""; const calls = []; let openSyms = []; try { openSyms = J ? J.list().filter(e => !e.outcome).map(e => e.symbol) : []; } catch (e) {}
   for (const r of rows) { const bt = document.createElement("button"), a = document.createElement("b"), c2 = document.createElement("span"), other = !data || r.symbol !== data.symbol;
     const oh = r.mtf && r.mtf.horizons ? r.mtf.horizons[r.mtf.auto] : null, sn = oh && Array.isArray(oh.steps) && oh.steps.length ? oh.steps.filter(q => q.done).length + "/" + oh.steps.length : "";
-    a.textContent = r.symbol; c2.textContent = r.status ? (r.status === ST.ENTRY ? "review" : SHORT[r.status] || "") + (r.side ? " " + r.side : "") + (r.horizon && r.status !== ST.NONE && r.status !== ST.SCAN ? " · " + r.horizon : "") : "no read";
+    a.textContent = r.symbol; c2.textContent = r.status ? (r.status === ST.ENTRY ? "review" : r.side ? "watch" : SHORT[r.status] || "") + (r.side ? " " + r.side : "") + (r.horizon && r.status !== ST.NONE && r.status !== ST.SCAN ? " · " + r.horizon : "") : "no read";
     const top = document.createElement("span"), seg = document.createElement("i"); top.className = "t1"; seg.className = "seg";
-    if (sn) { const [dn, tot] = sn.split("/").map(Number); for (let q = 0; q < tot; q++) { const u = document.createElement("s"); if (q < dn) u.className = "on"; seg.append(u); } seg.title = sn + " steps"; seg.setAttribute("aria-label", dn + " of " + tot + " steps done"); const nn = document.createElement("small"); nn.textContent = sn; seg.append(nn); }
+    if (sn) { const [dn, tot] = sn.split("/").map(Number); for (let q = 0; q < tot; q++) { const u = document.createElement("s"); if (oh.steps[q].done) u.className = "on"; seg.append(u); } seg.title = sn + " steps"; seg.setAttribute("aria-label", dn + " of " + tot + " steps done"); const nn = document.createElement("small"); nn.textContent = sn; seg.append(nn); }
     top.append(a, seg); if (r.side) c2.className = r.side;
     bt.className = (r.side || "") + (!other ? " cur" : ""); bt.append(top, c2); bt.onclick = () => analyse(r.symbol); bd.append(bt);
     if (other && J && r.mtf && openSyms.includes(r.symbol)) { let ch = []; try { ch = J.update(r.symbol, r.mtf, r.frames) || []; } catch (e) {} calls.push(...exitCalls(ch, r.name, r.digits)); }   // paper trades on the other markets are settled here too

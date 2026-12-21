@@ -30,6 +30,18 @@ for(const symbol of symbols){
   assert.equal(d.feedT,live.t);
   assert.equal(d.price,live.symbols[symbol].bid);
   assert.ok(d.mtf,d.engineError);
+  if(ref.startsWith("926d52b7") && symbol==="USDCAD"){
+    const {tf,horizons:{scalp}}=d.mtf;
+    assert.equal(tf.M15.trend,"bull");
+    assert.equal(tf.M15.structure.internal.trend,"bear");
+    assert.equal(tf.M5.structure.internal.lastBreak.level,1.44147);
+    assert.equal(tf.M1.trend,"bear");
+    assert.equal(scalp.blocks[0].code,"LOCAL");
+    assert.equal(scalp.decision,"NO TRADE");
+    assert.ok(scalp.alternatives.some(a=>a.type==="sweep" && a.side==="buy" && a.code==="LOCAL"));
+    assert.ok(!scalp.candidate);
+    console.log(JSON.stringify({symbol,bid:d.price,decision:scalp.decision,reason:scalp.blocks[0].text}));
+  }
   sample[symbol]={};
   for(const [tf,seconds] of Object.entries(TF_SEC)){
     assert.ok(d.candles[tf]?.length>50,symbol+" "+tf);
