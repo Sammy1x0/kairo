@@ -5,7 +5,7 @@
    gold stand-in (PAXG, a gold-backed token) from Binance's public market-data API (no key). */
 "use strict";
 const KData = (() => {
-  const LOCAL = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) && !location.search.includes("feed=1"), KEY = "kairo_feed_key", cache = {}, quotes = {}; let goldPaid = null;
+  const LOCAL = typeof location!=="undefined" && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) && !location.search.includes("feed=1"), KEY = "kairo_feed_key", cache = {}, quotes = {}; let goldPaid = null;
   const BIN = {XAUUSD:"PAXGUSDT", BTCUSD:"BTCUSDT"}, BI = {D1:["1d", 400], H4:["4h", 400], H1:["1h", 500], M15:["15m", 700], M5:["5m", 320], M1:["1m", 320]}, TI = {D1:["1day", 300], H4:["4h", 400], H1:["1h", 500], M15:["15min", 700], M5:["5min", 320], M1:["1min", 320]};
   /* TYPICAL spread in price units, used only when the feed gives no ask price (Binance, Twelve Data). EURUSD, GBPUSD and XAUUSD are the
      broker's own typical values (config/broker_specs.json, synced from MT5 2026-12-10). The rest are assumed round figures, not measured. */
@@ -62,18 +62,21 @@ const KData = (() => {
   async function feedFile(name, viaApi) { const c = new AbortController(), tm = setTimeout(() => c.abort(), 12000);
     try { let r = viaApi ? await fetch(GH + name + "?ref=feed", {headers:{accept:"application/vnd.github.raw+json"}, signal:c.signal, cache:"no-store"}).catch(() => null) : null;
       if (!r || !r.ok) r = await fetch(RAW + name, {signal:c.signal}); const feed = r.ok ? await r.json() : null;
+      return sanitize(name,feed); } catch (e) { return null; } finally { clearTimeout(tm); } }
+  function sanitize(name,feed) {
       if (!feed?.symbols || !Number.isFinite(feed.t) || feed.t > sec() || feed.t <= 0) return null;
       // Quarantine one corrupt symbol without dropping its neighbours or poisoning minute tails.
       for (const [sym, row] of Object.entries(feed.symbols)) {
         try {
-          if (row.symbol && row.symbol !== sym) throw Error("wrong instrument");
+          if (!row || (row.symbol && row.symbol !== sym)) throw Error("wrong instrument");
           const frames = name === "mt5.json" ? row.frames : Object.fromEntries(Object.entries(row).filter(([k]) => Object.hasOwn(BI,k)));
           validateFrames(frames, name === "mt5.json" ? ["D1","H4","H1","M15"] : [], feed.t);
           if (row.bid != null && !(Number.isFinite(row.bid) && row.bid > 0)) throw Error("bad bid");
           if (row.ask != null && (!Number.isFinite(row.ask) || row.bid == null || row.ask < row.bid)) throw Error("bad ask");
         } catch { delete feed.symbols[sym]; }
       }
-      return feed; } catch (e) { return null; } finally { clearTimeout(tm); } }
+      return feed;
+  }
   /* newest bars from the minute file replace or extend the tail of the full chart */
   const merge = (full, tail) => { if (!tail || !tail.length || !full.length || tail[0][0] > full[full.length - 1][0]) return full; const out = full.slice();   /* a tail that starts after the full file's last (forming) bar would leave a hole: keep the full file */ for (const b of tail) { while (out.length && out[out.length - 1][0] >= b[0]) out.pop(); out.push(b); } return out; };
   /* fast bars: fast.json holds 300 bars and is fetched once per five-minute candle; live.json brings the last 3 bars every minute. The minute tails are
@@ -86,11 +89,16 @@ const KData = (() => {
     if (now - lvT > 55000) { lvT = now; jobs.push(feedFile("live.json", true).then(j => { if (j && j.symbols && (!lv || j.t >= lv.t)) { lv = j; lvOk = now; for (const s in j.symbols) for (const tf of FAST) keepTail(s, tf, j.symbols[s][tf]); } })); }
     if (fslot !== faT || (gap && now - faAt > 60000)) { faT = fslot; faAt = now; jobs.push(feedFile("fast.json", true).then(j => { if (j && j.symbols && (!fa || j.t >= fa.t)) fa = j; })); }   // older feed programs do not publish it: then the scalp and intraday reads report missing data
     await Promise.all(jobs);
+    return snapshot(sym,bk,lv,fa,tails);
+  }
+  // Same merge rules in the browser and the scheduled observer, even on feed lag.
+  function snapshot(sym,bk,lv,fa,tails) {
+    const now=Date.now();
     const d = bk && bk.symbols[sym]; if (!d) return null; const l = lv && lv.t >= bk.t && lv.symbols[sym]?.bid != null && lv.symbols[sym], t = l ? lv.t : bk.t; if (now / 1000 - t > 1500) return null;
     const frames = {}; for (const tf in d.frames) if (!FAST.includes(tf)) frames[tf] = l ? merge(d.frames[tf], l[tf]) : d.frames[tf];
-    const f = fa && fa.symbols[sym]; if (f) for (const tf of FAST) if (Array.isArray(f[tf]) && f[tf].length) frames[tf] = overlay(f[tf], tails[sym + tf]);
+    const f = fa && fa.symbols[sym]; if (f) for (const tf of FAST) if (Array.isArray(f[tf]) && f[tf].length) frames[tf] = overlay(f[tf], lv && lv.t>=fa.t ? (tails?.[sym+tf] || lv.symbols[sym]?.[tf]) : null);
     const q = f && fa.t > t && Number.isFinite(f.ask) && Number.isFinite(f.bid) ? f : l || d;      // bid and ask must come from the same file
-    return {frames, bid:q.bid, ask:q.ask ?? null, feedT:q === f ? fa.t : t, broker:true, live:!!l, source:"Your broker's MT5 chart, updated " + new Date(t * 1000).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", hour12:false}) + " your time"}; }
+    return {frames, bid:q.bid, ask:q.ask ?? null, feedT:q === f ? fa.t : t, broker:true, live:!!l, source:"Your broker's MT5 chart, updated " + new Date((q===f?fa.t:t) * 1000).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", hour12:false}) + " your time"}; }
   const pending = new Map();
   function read(sym) {
     if (!pending.has(sym)) pending.set(sym, load(sym).finally(() => pending.delete(sym)));
@@ -148,18 +156,18 @@ const KData = (() => {
         out.push({spike:mo.x, move:mo.move, bar:mo.bar, symbol:sym, name:Kairo.NAMES[sym], digits:dg, price:px, horizon:mtf ? mtf.auto : null, status:o ? o.status : null, id:o ? o.id : null, side, mtf, frames:raw.frames, feedT:raw.feedT || sec()}); } catch (e) {} }
     return out; }
   /* high-importance releases of the last nine hours with actual and forecast, from the broker feed (KNews reads them) */
-  const released = () => (lv && Array.isArray(lv.released) ? lv.released : []).filter(n => Array.isArray(n) && n.length >= 6).map(n => ({t:n[0], cur:String(n[1]), id:String(n[2]), actual:n[3], forecast:n[4], name:String(n[5])}));
+  const released = (src=lv) => (Array.isArray(src?.released) ? src.released : []).filter(n => Array.isArray(n) && n.length >= 6).map(n => ({t:n[0], cur:String(n[1]), id:String(n[2]), actual:n[3], forecast:n[4], name:String(n[5])}));
   /* high-importance news in the next 24 hours, from the broker feed: [{t, cur, name}] soonest first */
   const news = () => (lv && Array.isArray(lv.news) ? lv.news : []).filter(n => Array.isArray(n) && n[0] * 1000 > Date.now() - 60000).map(n => ({t:n[0], cur:String(n[1]), name:String(n[2])})).sort((a, b) => a.t - b.t);
   // Upcoming display stays separate from the risk window after a release.
-  const calendarFresh = () => !!lv && sec()>=lv.t && sec()-lv.t<=300 && Array.isArray(lv.news) &&
-    lv.news.every(n=>Array.isArray(n) && Number.isFinite(n[0]) && /^[A-Z]{3}$/.test(n[1]));
+  const calendarFresh = (src=lv) => !!src && sec()>=src.t && sec()-src.t<=300 && Array.isArray(src.news) &&
+    src.news.every(n=>Array.isArray(n) && Number.isFinite(n[0]) && /^[A-Z]{3}$/.test(n[1]));
   // Expire a cached permission even if no watch or network request follows.
   const calendarDeadline = (sym, windowSec) => Math.min(calendarFresh()?lv.t+301:sec(),
     ...news().filter(n=>sym.includes(n.cur)).map(n=>n.t-windowSec));
-  const events = () => [...(Array.isArray(lv?.news) ? lv.news : []).filter(Array.isArray)
-    .map(([t,cur,name]) => ({t,cur,name})), ...released()].filter(n => Number.isFinite(n.t) &&
+  const events = (src=lv) => [...(Array.isArray(src?.news) ? src.news : []).filter(Array.isArray)
+    .map(([t,cur,name]) => ({t,cur,name})), ...released(src)].filter(n => Number.isFinite(n.t) &&
     typeof n.cur === "string" && /^[A-Z]{3}$/.test(n.cur) && Math.abs(n.t - sec()) <= 1800);
-  return {LOCAL, events, calendarFresh, calendarDeadline, validateFrames, validateRaw, read, extra, tape, key, setKey, needsKey, digits, symbols, board, news, released, TYPICAL};
+  return {LOCAL, sanitize, snapshot, events, calendarFresh, calendarDeadline, validateFrames, validateRaw, read, extra, tape, key, setKey, needsKey, digits, symbols, board, news, released, TYPICAL};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = KData;

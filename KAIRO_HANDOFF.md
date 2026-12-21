@@ -113,11 +113,16 @@ Keep paper-only. Preserve deterministic facts and separate interpretation, avoid
 - index.html compares before recording, shows alternatives, net R, context, cost and reason. kairo-brain.js sends compact comparison facts. backtest/replay.mjs applies cost-aware strategy selection within each isolated horizon, without pretending to have account sizing or forward history.
 - tests/selection.test.mjs covers six simultaneous candidates, account feasibility, reranking, opposing horizons, watches, sparse/mismatched/future records, negative evidence and unsized replay. node --test tests/{selection,intelligence,capital,grounding}.test.mjs 33/33. WebKit 1366×850 + 390×844 passed on 926d52b7 during integration. Repeat after final edits.
 
+### Scheduled observer parity (parent 917d59dc verified on GitHub)
+
+- kairo-data.js shares feed validation, snapshot composition and calendar parsing. alerts/check.mjs now uses those helpers, all four horizons and the comparison engine. alerts/paper.mjs reuses KRisk and KJournal for unsized observation, no account approval, inferred fill, READY, orders or delivery change. Config-separated paperV3 history retains 500 outcomes. Legacy spread-only state remains intact and ungraded. Missed intervals including weekend gaps censor the server observation.
+- Removed duplicate server settlement which could replay pre-TP1 candles against an adjusted stop. Alert descriptions use observed bid, estimated net R and dated evidence. Scheduled alerts have no account-specific forward history or margin. Paper results remain separate from user balances.
+- tests/paper.test.mjs includes fixture-only scheduled execution with no credentials, prior releases, cost and freshness vetoes, gaps and repeated bars. node --test tests/{paper,selection,feed}.test.mjs 13/13. Final message and cohort summary integration rechecked 4/4. Never run alerts/check.mjs against real Telegram to test.
+
 ## Outstanding work in priority order
 
-1. Bring alerts/check.mjs onto the same policy, calendar and forward settlement. Isolate unsized observations from historical summaries and test without messages.
-2. Report per-condition metrics and achieved R in backtest/snapshot.mjs. Run node backtest/snapshot.mjs a5e13c0b USDCAD EURUSD GBPUSD BTCUSD, node --test tests/*.test.mjs and python3 tests/webkit_smoke.py 926d52b7 under GTK.
-3. Obtain longer synchronized samples, broker terms and timestamped event archives before considering any promotion. Verify live feeds and Gemini separately with approval for any cost. No deployment.
+1. Include matched cohort and per-trade R in backtest/snapshot.mjs. Verify isolated splits, censoring and cost parity. Run node backtest/snapshot.mjs a5e13c0b USDCAD EURUSD GBPUSD BTCUSD, node --test tests/*.test.mjs and python3 tests/webkit_smoke.py 926d52b7 in GTK.
+2. Need longer synchronized history with dated events, reliable tick costs, margin and venue-specific schedules. No tuning or promotion. Live MT5 account, Gemini and delivery unverified. No deployment.
 
 ## Checkpoint policy
 
