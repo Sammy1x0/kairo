@@ -23,7 +23,42 @@ const KRisk = (() => {
   const fin = Number.isFinite, r2 = v => Math.round(v * 100) / 100;
   const norm = s => String(s || "").toUpperCase().replace(/[^A-Z].*$/, "");                // EURUSD.m -> EURUSD
   /* USDJPY, USDCAD, USDCHF pay in the other currency, converted at the current price */
-  const usdPer = (sym, px) => { const s = norm(sym); return LOT[s] || (/^USD/.test(s) && px > 0 ? 1000 / px : null); };
+  const usdPer = (sym, px) => { const s = norm(sym); return LOT[s] || (["USDJPY","USDCAD","USDCHF"].includes(s) && fin(px) && px > 0 ? 1000 / px : null); };
+  // Paper assumptions shared with replay. One spread, two adverse fills, one round-turn fee.
+  const COSTS = Object.freeze({slippageFracOfSpread:.25,commissionUsdPerLot:7});
+  function contract(sym, digits) {
+    const s = norm(sym);
+    if (!usdPer(s,1)) return null;
+    const fx=!["XAUUSD","BTCUSD"].includes(s), jpy=s.endsWith("JPY");
+    const dp=digits ?? (fx?(jpy?3:5):2);
+    if (!Number.isInteger(dp) || dp<0 || dp>10) return null;
+    return {unitsPerLot:fx?100000:s==="XAUUSD"?100:1,point:10**(-dp),pip:fx?(jpy ? .01 : .0001):null,
+      minLot:MIN_LOT,lotStep:MIN_LOT}; // tick size must be verified separately with the broker
+  }
+  function executionCost(sym,px,spread,assumptions={}) {
+    const k=usdPer(sym,px), {slippageFracOfSpread:frac,commissionUsdPerLot:fee}={...COSTS,...assumptions};
+    if(!k || !(px>0) || ![px,spread,frac,fee].every(x=>fin(x)&&x>=0)) throw Error("Invalid instrument, price or execution cost");
+    const slipPerSide=spread*frac,commPrice=fee/(100*k);
+    return {spread,slipPerSide,commPrice,totalRoundTripCost:spread+2*slipPerSide+commPrice};
+  }
+  function economics(s,sym,spread,assumptions,entry=s.entry) {
+    const dir=s.dir, stop=s.stopChart ?? (dir===1?s.stop:s.stop-spread);
+    const targets=[s.t1Chart ?? (dir===1?s.t1:s.t1-spread),s.t2Chart ?? (dir===1?s.t2:s.t2-spread)];
+    const cost=executionCost(sym,entry,spread,assumptions);
+    const chart=dir*(entry-stop),risk=chart+cost.totalRoundTripCost;
+    const baseUSD=norm(sym).startsWith("USD");
+    const plan={entry,chart,stop,targets,risk,cost,dir,baseUSD};
+    plan.lossPerStep=-unitPnl(plan,stop);
+    plan.rr=targets.map(p=>unitPnl(plan,p)/plan.lossPerStep);
+    return plan;
+  }
+  // Per 0.01 lot in USD for USD-base pairs, in price units for USD-quoted pairs.
+  function unitPnl({entry,cost,dir,baseUSD},exit) {
+    const gross=dir*(exit-entry)-cost.spread-2*cost.slipPerSide;
+    if(!baseUSD) return gross-cost.commPrice;
+    const conversion=exit+(dir<0?cost.spread:0);
+    return 1000*(gross/conversion-cost.commPrice/entry);
+  }
   const groupOf = sym => { const s = norm(sym); return GROUPS.find(g => g.includes(s)) || null; };
   /* Net currency exposure for a 6-letter pair AAABBB: base is +dir, quote is -dir */
   function currencies(sym, dir) { const s = norm(sym), d = dir > 0 ? 1 : dir < 0 ? -1 : 0; if (!d || s.length < 6) return [];
@@ -51,51 +86,75 @@ const KRisk = (() => {
     const block = (code, text) => blocks.push({code, text});
     if (!setup) { block("NO_SETUP", "there is no confirmed setup to size"); return out; }
     const sym = norm(state.symbol || String(setup.id || "").split("|")[0]), now = fin(state.now) ? state.now : null, dir = setup.dir > 0 || setup.side === "buy" ? 1 : -1;
+    if (state.journal===null) block("JOURNAL","paper exposure records are unavailable");
+    if (state.newsFresh===false) block("CALENDAR","a current economic calendar is unavailable");
+    if (!STALE[setup.horizon] || (setup.symbol && norm(setup.symbol)!==sym) ||
+        ![1,-1].includes(setup.dir) || setup.side!==(setup.dir===1?"buy":"sell")) block("IDENTITY","instrument, horizon or direction is inconsistent");
+    if (!fin(setup.confirmedT) || !fin(setup.expiresT) || now<setup.confirmedT || now>=setup.expiresT || setup.ageBars>0)
+      block("TIMING","the entry is outside the confirmation window");
     if (st.kill) block("KILL", "the kill switch is on, so nothing is allowed until you turn it off");
     if (setup.status && setup.status !== "ENTRY CONFIRMED") block("STATUS", `the engine does not show a confirmed entry here (${String(setup.status).toLowerCase()})`);
     /* data */
     const limit = STALE[setup.horizon] || STALE.scalp;
-    if (!fin(state.dataAgeSec)) block("STALE", "I cannot tell how old the price data is");
+    if (!fin(state.dataAgeSec) || state.dataAgeSec<0) block("STALE", "I cannot tell how old the price data is");
     else if (state.dataAgeSec > limit) block("STALE", `the price data is ${Math.round(state.dataAgeSec / 60)} minutes old; the ${setup.horizon || "scalp"} read allows ${Math.round(limit / 60 * 10) / 10}`);
     if (now == null) block("CLOCK", "the current time is missing, so the time limits cannot be checked");
-    const priceOk = fin(setup.entry) && fin(setup.stop) && (!("price" in state) || fin(state.price));
+    const priceOk = [setup.entry,setup.stop,state.price ?? setup.entry].every(x=>fin(x)&&x>0);
     if (!priceOk) block("PRICE", "the price, entry or stop is not a real number");
-    /* distance: the engine's risk already includes the spread; never use anything smaller than entry to stop */
-    const raw = priceOk ? Math.abs(setup.entry - setup.stop) : NaN, dist = priceOk ? Math.max(raw, fin(setup.risk) ? setup.risk : 0) : NaN;
-    if (priceOk && !(dist > 0 && dir * (setup.entry - setup.stop) > 0)) block("STOP", "the stop is not on the losing side of the entry");
-    /* spread */
-    const spread = fin(state.spread) && state.spread >= 0 ? state.spread : fin(setup.spread) ? setup.spread : NaN;
-    if (!state.spreadKnown) notes.push({code:"SPREAD_UNKNOWN", text:"the live spread is not known, so the usual spread is assumed"});
-    const chart = fin(setup.riskChart) ? setup.riskChart : fin(setup.stopChart) && fin(setup.entry) ? Math.abs(setup.entry - setup.stopChart) : raw;
-    if (spread > 0 && fin(chart) && chart < MIN_STOP_SPREADS * spread) block("SPREAD", `the stop is only ${r2(chart / spread)} spreads away; under ${MIN_STOP_SPREADS} the cost eats the trade`);
+    const spread=state.spread ?? setup.spread;
+    if (state.spreadKnown!==true || !fin(spread) || spread<0) block("SPREAD_UNKNOWN","a current verified spread is required");
+    const entry=state.price ?? setup.entry;
+    const k=priceOk ? usdPer(sym,setup.stop) : null; out.usdPerUnit=k;
+    let dist=null;
+    if (priceOk && k && fin(spread) && spread>=0) {
+      const plan=economics(setup,sym,spread,state.costs,entry);
+      const {chart,stop,targets:[p1,p2],cost,rr}=plan;
+      out.plan=plan;
+      if (!(chart>0 && fin(stop) && stop>0 && dir*(setup.entry-setup.stop)>0 && fin(plan.risk))) block("STOP","invalid structural stop");
+      const observed=state.forming;
+      if(observed && (dir===1 ? observed[3]<=stop || observed[2]>=p1 : observed[2]>=stop || observed[3]<=p1))
+        block("MISSED","a boundary was reached before paper observation");
+      if (fin(setup.entryMax) && dir*(entry-setup.entryMax)>0) block("CHASE","price is past the entry limit");
+      if (chart < MIN_STOP_SPREADS*spread) block("SPREAD","stop distance is under three spreads");
+      if (![p1,p2].every(x=>fin(x)&&x>0) || dir*(p2-p1)<0 || !(rr[0]>0)) block("TARGET","invalid or uneconomic targets");
+      if (fin(setup.riskChart) && rr[0]<1) block("NET_RR","the first target leaves less than 1 R after estimated costs");
+      // Translate the price loss at the adverse exit. The commission is already denominated in USD.
+      dist=plan.baseUSD?plan.lossPerStep/k:plan.risk;
+      out.netRR=rr.map(r2);
+    }
     /* news */
     if (now != null) for (const n of state.news || []) { if (!n || !fin(n.t) || !n.cur || !sym.includes(String(n.cur).toUpperCase()) || Math.abs(n.t - now) > NEWS_SEC) continue;
       const m = Math.round(Math.abs(n.t - now) / 60); block("NEWS", `big ${n.cur} news ${n.t > now ? "in " + Math.max(1, m) + " minutes" : m + " minutes ago"}${n.name ? ": " + n.name : ""}`); break; }
     /* money */
-    const k = priceOk ? usdPer(sym, setup.entry) : null; out.usdPerUnit = k;
+    const open=Array.isArray(j.open)?j.open:[];
     if (priceOk && !k) block("SYMBOL", `I do not know what one lot of ${sym || "this symbol"} is worth in dollars, so I cannot size it`);
     if (k && dist > 0) out.lossAtMinLotUsd = r2(k * dist);
     const bal = st.balanceUsd, equity = fin(j.equityUsd) && bal != null ? Math.min(j.equityUsd, bal) : bal;
     if (bal == null) block("NO_BALANCE", out.lossAtMinLotUsd != null ? `no account balance entered, so I cannot size this; at 0.01 lot the stop would cost about ${money(out.lossAtMinLotUsd)} dollars` : "no account balance entered, so I cannot size this");
+    else if (!(equity>0) || (j.equityUsd!=null && !fin(j.equityUsd))) block("EQUITY","positive paper equity is required");
     else { if (out.lossAtMinLotUsd != null) out.lossAtMinLotPct = r2(100 * out.lossAtMinLotUsd / equity);
       const dayLimit = equity * st.dailyLossPct / 100, lostToday = fin(j.todayLossUsd) ? Math.max(0, j.todayLossUsd) : 0;
       if (lostToday >= dayLimit) block("DAILY_LOSS", `today's paper loss is ${money(lostToday)} dollars, at the daily limit of ${money(dayLimit)}; stop for today`);
-      if (fin(j.peakBalanceUsd) && j.peakBalanceUsd > 0) { const dd = 100 * (j.peakBalanceUsd - equity) / j.peakBalanceUsd;
+      if (fin(j.peakBalanceUsd) && j.peakBalanceUsd > 0) { const dd = 100 * (j.peakBalanceUsd - (j.equityUsd ?? equity)) / j.peakBalanceUsd;
         if (dd >= st.maxDrawdownPct) block("DRAWDOWN", `the account is ${r2(dd)} percent below its peak; the limit is ${st.maxDrawdownPct}`); }
-      if (k && dist > 0) { const budget = Math.max(0, Math.min(equity * st.riskPct / 100, dayLimit - lostToday));          // only ever smaller, never larger
-        const steps = Math.floor(Math.round(budget / (dist * k) * 1e9) / 1e9), lots = Math.round(steps) / 100;
-        if (lots < MIN_LOT) block("MIN_LOT", `the smallest lot, 0.01, would risk ${money(k * dist)} dollars; the limit for this trade is ${money(budget)}, and I never round a size up`);
+      if (k && dist > 0) { const reserved=open.reduce((sum,p)=>sum+(fin(p.lossUsd)&&p.lossUsd>0?p.lossUsd:equity*.01),0);
+        const ddRoom=(j.equityUsd ?? equity)-(j.peakBalanceUsd ?? equity)*(1-st.maxDrawdownPct/100);
+        const budget = Math.max(0,Math.min(equity*st.riskPct/100,Math.min(equity*.02,dayLimit-lostToday,ddRoom)-reserved));
+        out.reservedUsd=r2(reserved); out.budgetUsd=r2(budget);
+        if(!fin(budget) || budget<=0) block("PORTFOLIO","open risk or cumulative losses exhaust the available budget");          // only ever smaller, never larger
+        const steps = Math.floor(budget / (dist * k)), lots = Math.round(steps) / 100;
+        if (!Number.isSafeInteger(steps) || lots < MIN_LOT) block("MIN_LOT", `the smallest lot, 0.01, would risk ${money(k * dist)} dollars; the limit for this trade is ${money(budget)}, and I never round a size up`);
         else { out.lots = lots; out.lossUsd = r2(steps * k * dist); out.lossPct = r2(100 * out.lossUsd / equity); } } }
     /* behaviour */
     if (now != null && fin(j.lastLossT) && st.cooldownMin > 0) { const left = st.cooldownMin * 60 - (now - j.lastLossT);
       if (left > 0) block("COOLDOWN", `the last paper trade lost; wait ${Math.max(1, Math.ceil(left / 60))} more minutes before the next one`); }
-    const open = Array.isArray(j.open) ? j.open : [], clash = exposureClash(sym, dir, open);
+    const clash = exposureClash(sym, dir, open);
     if (clash) block("CORRELATED", clash.same ? `there is already an open paper position on ${sym}` : clash.cur ? `there is already an open paper position on ${clash.symbol} with the same ${clash.cur} direction as ${sym}` : `there is already an open paper position on ${clash.symbol}, which moves with ${sym}`);
     else if (open.length >= st.maxOpen) block("MAX_OPEN", `${open.length} paper position${open.length === 1 ? " is" : "s are"} already open; the limit is ${st.maxOpen}`);
     if (setup.id && Array.isArray(j.ids) && j.ids.includes(setup.id)) block("DUPLICATE", "this exact setup has already been taken");
     out.ok = !blocks.length; if (!out.ok) { out.lots = null; out.lossUsd = null; out.lossPct = null; }
     return out; }
 
-  return {KEY, defaults, LOT, GROUPS, STALE, MIN_LOT, settings, save, evaluate, usdPer, groupOf, currencies, exposureClash, norm};
+  return {KEY, defaults, COSTS, contract, economics, executionCost, unitPnl, LOT, GROUPS, STALE, MIN_LOT, settings, save, evaluate, usdPer, groupOf, currencies, exposureClash, norm};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = KRisk;

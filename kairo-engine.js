@@ -336,7 +336,7 @@ const KEngine = (() => {
     const stop = dir > 0 ? stopChart : stopChart + spread;                                  // a sell is stopped on the ask, so its order sits one spread higher
     const selected=policy(c,Sx,Cx,H1,hz,entry);
     const blocks = selected.blocks, forIt = [], against = [], invalidIf = [];
-    if(!(spread>0) && !ctx.spreadKnown) blocks.push({code:"SPREAD",text:"no execution spread available"});
+    if(!ctx.spreadKnown) blocks.push({code:"SPREAD",text:"no execution spread available"});
     if(sym!=="BTCUSD" && new Date(cut*1000).getUTCHours()===21 && (hz==="scalp" || hz==="intraday"))
       blocks.push({code:"ROLLOVER",text:"short-duration FX and metal setups paused during the modeled rollover hour"});
     /* targets: the nearest things in the way, on the setup timeframe first, then the context timeframe */
@@ -349,10 +349,10 @@ const KEngine = (() => {
     if (c.type === "breakout") push(c.measured, "measured move of the range");
     lv.sort((p, q) => dir * (p.p - q.p));
     const roomy = x => (dir * (x.p - entry) - spread) / Rm >= cfg.minRR;
-    let t1 = (cfg.targetMode === "beyond" ? lv.find(roomy) : lv[0]) || null, fallback = false;
+    let t1 = (cfg.targetMode === "beyond" ? lv.find(roomy) : lv[0]) || null;
     if (c.type === "range" && t1 && (dir * (t1.p - entry) - spread) / Rm < cfg.minRR && lv[1]) t1 = lv[1];
-    if (!t1) { blocks.push({code:"TARGET",text:"no structural first target available"}); t1 = {p:entry + dir * (cfg.fallbackRR * Rm + spread), name:"no structure in the way: twice the risk"}; fallback = true; }
-    const far = lv.find(x => dir * (x.p - t1.p) > 0.5 * Rm), t2 = far || {p:t1.p + (t1.p - entry), name:"twice the first target"};
+    if (!t1) return null; // No structural destination, no priced setup.
+    const far = lv.find(x => dir * (x.p - t1.p) > 0.5 * Rm), t2 = far || t1;
     const rr1 = (dir * (t1.p - entry) - spread) / Rm, rr2 = (dir * (t2.p - entry) - spread) / Rm;
     if (spread > 0 && riskChart < cfg.minStopSpread * spread) blocks.push({code:"SPREAD", text:`the stop is only ${r2(riskChart / spread)} spreads wide; under ${cfg.minStopSpread} the cost eats the trade`});
     if (!(riskChart > 0)) blocks.push({code:"STOP", text:"the trigger closed beyond its own stop"});
@@ -372,12 +372,12 @@ const KEngine = (() => {
     if(c.type==="pullback" && Sx.indicators?.alignment===want) forIt.push("setup EMA 20 and 50 align with the move");
     if (H.ctx !== "D1" && withDaily != null) (withDaily ? forIt : against).push(`the daily trend is ${word(Dx.trend)}`);
     if (c.trig.br.disp) forIt.push("the confirming candle was a strong one"); if (spread > 0 && Rm > 0) (spread / Rm > 0.15 ? against : forIt).push(`the spread is ${Math.round(100 * spread / Rm)} percent of the risk`);
-    if (fallback) against.push("there is no nearby level to aim at, so the target is a plain multiple of the risk"); if (Sx.regime.vol === "volatile") against.push(`${TF_SAY[H.set]} volatility is high`);
+    if (Sx.regime.vol === "volatile") against.push(`${TF_SAY[H.set]} volatility is high`);
     invalidIf.push(`price ${dir > 0 ? "falls to" : "rises to"} ${f(stop)}`, `not at the first target within ${H.timeStop} ${TF_SAY[H.trg]} candles`);
     return {symbol:sym,strategy:selected.strategy,marketRegime:selected.regime,type:c.type, side, dir, horizon:hz, status, live, blocks, id:`${sym}|${hz}|${c.type}|${side}|${tb[0]}`,
       contextTf:H.ctx, setupTf:H.set, triggerTf:H.trg, withContext, withSetup, withDaily, trendFollowing:withContext, where:c.where, zone:{lo:c.lo, hi:c.hi},
       confirmedT:cut, triggerBarT:tb[0], ageBars, ageSec:Math.max(0, Math.round(ctx.now - cut)),
-      entry, entryMax, stop, stopChart, t1:dir > 0 ? t1.p : t1.p + spread, t1Chart:t1.p, t1Name:t1.name, t2:dir > 0 ? t2.p : t2.p + spread, t2Chart:t2.p, t2Name:t2.name, fallbackTarget:fallback,
+      entry, entryMax, stop, stopChart, t1:dir > 0 ? t1.p : t1.p + spread, t1Chart:t1.p, t1Name:t1.name, t2:dir > 0 ? t2.p : t2.p + spread, t2Chart:t2.p, t2Name:t2.name, singleTarget:!far, fallbackTarget:false,
       risk:Rm, riskChart, spread, spreadR:Rm > 0 ? r2(spread / Rm) : null, rr1:r2(rr1), rr2:r2(rr2), moved:r2(moved),
       timeStopBars:H.timeStop, expiresT:cut + H.timeStop * TF_SEC[H.trg], holdMin:H.hold, session:session(cut),
       regime:{setup:Sx.regime, context:Cx.regime}, strongTrigger:!!c.trig.br.disp, triggerKind:c.trig.br.kind, triggerLevel:c.trig.br.level,
@@ -433,6 +433,7 @@ const KEngine = (() => {
     lines.push(`On the daily, ${nm} is ${read.daily.trend ? "trending " + w(read.daily.trend) : "without a clear trend"}${read.daily.level != null ? ` since the break at ${f(read.daily.level)}` : ""}.`);
     if (o.trend) lines.push(`For the ${H.say} read I use the ${TF_SAY[H.ctx]}, which is ${w(o.trend.context)}, the ${TF_SAY[H.set]}, which is ${w(o.trend.setup)}, and the ${TF_SAY[H.trg]} for the entry.`);
     const s = o.setup;
+    if (o.shown===STATUS.MANAGE) return lines.concat("An existing paper position is being tracked.");
     if (o.status===STATUS.ENTRY && o.decision!=="READY") {
       lines.push(o.decision==="WAIT"?"Paper risk checks are pending.":"No trade. The paper risk gate did not clear this setup.");
       return lines;
@@ -441,7 +442,7 @@ const KEngine = (() => {
     else if (o.status === STATUS.SETUP || o.status === STATUS.CONFIRM || (o.status === STATUS.INVALID && !s)) lines.push(o.plan);
     else if (o.blocks.length && !s) lines.push(`No ${H.say} read: ${o.blocks[0].text}.`);
     else if (s) { lines.push(`${s.status === STATUS.ENTRY ? "Entry confirmed" : s.status === STATUS.MISSED ? "Entry missed" : s.status === STATUS.INVALID ? "Setup invalidated" : "No trade"}: a ${H.say} ${s.side}${s.trendFollowing ? " with the trend" : ", against the " + TF_SAY[H.ctx] + " trend"}, from the ${s.where}.`);
-      lines.push(`Entry ${f(s.entry)}, stop loss ${f(s.stop)}, first target ${f(s.t1)}, which is ${s.rr1} times the risk after the spread, second target ${f(s.t2)}.`);
+      lines.push(`Entry ${f(s.entry)}, stop loss ${f(s.stop)}, first target ${f(s.t1)}, which is ${s.rr1} times the risk after the spread, second target ${s.singleTarget?"unavailable":f(s.t2)}.`);
       if (s.status === STATUS.ENTRY) lines.push(`It is good only up to ${f(s.entryMax)}. Past that, leave it.`);
       else if (s.status === STATUS.MISSED) lines.push("Price has already moved on or too much time has passed, so I do not chase it.");
       else if (s.status === STATUS.INVALID) lines.push("Price reached the stop level, so that idea is finished.");

@@ -324,7 +324,7 @@ function oppFor(t) { const m = data && data.mtf, hz = hzNow(); if (!m || !hz || 
   if (p && !(s && s.id === p.id)) out.lines.push({price:p.entry, label:"PAPER ENTRY", col:A}, {price:p.stop, label:"STOP", col:R}, {price:p.t1, label:"TP1", col:G});
   else if (s) { out.dim = !(o.decision === "READY" || o.shown === ST.MANAGE); out.area = {lo:s.zone.lo, hi:s.zone.hi, label:"FROM"};
     out.lines.push({price:s.entry, label:"ENTRY", col:A}); if (s.status === ST.ENTRY) out.lines.push({price:s.entryMax, label:"NO WORSE", col:Y});
-    out.lines.push({price:s.stop, label:"STOP", col:R}, {price:s.t1, label:"TP1", col:G}, {price:s.t2, label:"TP2", col:G}); }
+    out.lines.push({price:s.stop, label:"STOP", col:R}, {price:s.t1, label:"TP1", col:G}); if(!s.singleTarget) out.lines.push({price:s.t2, label:"TP2", col:G}); }
   else if (o.candidate) { const k2 = o.candidate; out.area = {lo:k2.lo, hi:k2.hi, label:"WAIT FOR"}; if (k2.trigger != null) out.lines.push({price:k2.trigger, label:k2.side === "buy" ? "CONFIRM ABOVE" : "CONFIRM BELOW", col:Y}); }
   return out.area || out.lines.length ? out : null; }
 function draw() {
@@ -462,14 +462,15 @@ function exitCalls(changed, name, dg) { const out = []; for (const e of changed 
 function process(r) { const m = r.mtf, calls = []; if (!m) return calls; const sym = r.symbol, now = m.now, f = v => fmt(v, m.digits); let changed = [];
   if (J) { try { changed = J.update(sym, m, r.frames) || []; } catch (e) {} }
   calls.push(...exitCalls(changed, r.name, m.digits));
-  const st = RISK ? KRisk.settings() : null, jstate = () => { try { return J ? J.state(now, st ? st.balanceUsd : null, {dayOffsetSec:st ? (st.dayOffsetHrs || 0) * 3600 : 0}) : {}; } catch (e) { return {}; } }; let js = jstate();
+  const st = RISK ? KRisk.settings() : null, jstate = () => { try { return J ? J.state(now, st ? st.balanceUsd : null, {dayOffsetSec:st ? (st.dayOffsetHrs || 0) * 3600 : 0}) : null; } catch (e) { return null; } }; let js = jstate();
   for (const hz of HZS) { const o = m.horizons[hz], s = o.setup, H = KEngine.CFG.horizons[hz]; o.risk = null; o.paper = null; o.shown = o.status;
-    if (s && st) { try { o.risk = KRisk.evaluate(s, {settings:st, symbol:sym, now, spread:m.spread, spreadKnown:m.spreadKnown, dataAgeSec:Math.max(0, now - r.feedT), news:KData.events(), journal:js}); } catch (e) { o.risk = null; } }
+    if (s && st) { try { o.risk = KRisk.evaluate(s, {settings:st, symbol:sym, now, spread:m.spread, spreadKnown:m.spreadKnown, dataAgeSec:Math.max(0, now - r.feedT), price:m.price, forming:r.frames?.[s.triggerTf]?.at(-1), news:KData.events(), newsFresh:KData.calendarFresh(), journal:js}); } catch (e) { o.risk = null; } }
     o.decision = KEngine.decision(o, o.risk);
     if (o.status === ST.ENTRY && o.decision !== "READY") o.shown = ST.NONE;
     if (s && s.status === ST.ENTRY && J) { try { const setTf = m.tf && m.tf[H.set], reg = setTf && setTf.regime;
       if (J.record(s, o.risk || {}, {symbol:sym, now, engine:m.version, config:m.config, balanceUsd:st ? st.balanceUsd : null,
         features:{er:reg ? reg.er : null, atrPct:reg ? reg.atrPct : null, regime:reg ? [reg.trend,reg.vol].join("/") : null, newsLean:r.newsRead ? r.newsRead.side : null}})) js = jstate(); } catch (e) {} }
+    if(J) try { J.observe(sym,o,now,m.config); } catch(e) {}
     let mine = []; try { mine = J ? J.list().filter(e => e.symbol === sym && e.horizon === hz) : []; } catch (e) {}
     const open = mine.filter(e => e.taken && !e.outcome).pop(), same = s ? mine.find(e => e.id === s.id) : null, done = mine.filter(e => e.taken && e.outcome && now - e.outcome.exitT <= 10 * KEngine.TF_SEC[H.trg]).pop();   // a paper exit stays on the card for ten trigger candles
     o.paper = open || same || done || null;
@@ -486,7 +487,7 @@ const sig = d => { const m = d.mtf; return m ? JSON.stringify([mode, m.auto, m.d
 function headline() { const d = data, t = tick[d.symbol]; $("sname").textContent = d.symbol + " · " + d.name; $("sprice").textContent = fmt(d.price, d.digits);
   const e = $("schg"); if (t) { e.className = t.chg >= 0 ? "up" : "dn"; e.textContent = (t.chg >= 0 ? "▲ " : "▼ ") + Math.abs(t.chg).toFixed(2) + "% today"; } else e.textContent = ""; }
 function vtext(d) { const hz = hzNow(), o = hz && d.mtf.horizons[hz], s = o && o.setup, when = (watchT ? "watching · " : "") + "checked " + new Date(d.as_of_utc.replace(" ", "T") + "Z").toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", second:"2-digit", hour12:false});
-  return s && o.decision === "READY" ? s.side + " · entry " + fmt(s.entry, d.digits) + " · SL " + fmt(s.stop, d.digits) + " · TP1 " + fmt(s.t1, d.digits) + " · TP2 " + fmt(s.t2, d.digits) : when; }
+  return s && o.decision === "READY" ? s.side + " · entry " + fmt(s.entry, d.digits) + " · SL " + fmt(s.stop, d.digits) + " · TP1 " + fmt(s.t1, d.digits) + (s.singleTarget ? "" : " · TP2 " + fmt(s.t2, d.digits)) : when; }
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 function card(hz) { const d = data, m = d.mtf, o = m.horizons[hz], H = KEngine.CFG.horizons[hz], s = o.setup, g = o.risk, p = o.paper, f = v => fmt(v, m.digits), T = KEngine.TF_TAG;
   const box = el("details", "card" + (hz === d.hz ? " sel" : "") + (o.shown === ST.ENTRY ? " go" : "")), sm = el("summary"), badge = el("em", tone(o.shown), o.shown);
@@ -500,8 +501,10 @@ function card(hz) { const d = data, m = d.mtf, o = m.horizons[hz], H = KEngine.C
     line("Context", "RSI "+i.rsi14+" · ADX "+i.adx14+(i.vwap!=null?" · UTC VWAP "+f(i.vwap):""));
   }
   if (s) { box.append(el("p", "side " + s.side, `${s.side.toUpperCase()} · ${s.type} · ${s.trendFollowing ? "with the trend" : "countertrend"}`)); line("From", "the " + s.where + ".");
-    const kv = el("div", "kv"); [["Entry", f(s.entry)], ["Enter no worse than", f(s.entryMax)], ["Stop loss", f(s.stop)], ["Target 1", f(s.t1)], ["Target 2", f(s.t2)], ["Reward to risk after spread", s.rr1 + " R · " + s.rr2 + " R"],
-      ["Expected hold", span(s.holdMin[0]) + " to " + span(s.holdMin[1])], ["Time stop", s.timeStopBars + " " + T[H.trg] + " candles"], ["Spread used", f(s.spread)]].forEach(([a, b]) => kv.append(el("small", "", a), el("b", "", b))); box.append(kv);
+    const rr=g?.netRR ?? [s.rr1,s.rr2];
+    const kv = el("div", "kv"); [["Signal close", f(s.entry)], ["Enter no worse than", f(s.entryMax)], ["Stop loss", f(s.stop)], ["Target 1", f(s.t1)], ["Target 2", s.singleTarget?"None":f(s.t2)], [g?.netRR?"Estimated net reward to risk":"Reward to risk after spread", rr[0]+" R"+(s.singleTarget?"":" · "+rr[1]+" R")],
+      ["Planning window", span(s.holdMin[0]) + " to " + span(s.holdMin[1])], ["Time stop", s.timeStopBars + " " + T[H.trg] + " candles"], ["Spread used", f(s.spread)]].forEach(([a, b]) => kv.append(el("small", "", a), el("b", "", b))); box.append(kv);
+    if(g?.plan) line("Paper model", "Bid "+f(g.plan.entry)+" · spread + ¼ spread per fill + $7 per lot round trip. Broker terms may differ.");
     line("Target 1 is", s.t1Name + "."); }
   else if (o.trend) line("Trend", `${KEngine.TF_TAG[H.ctx]} ${wordOf(o.trend.context)} · ${KEngine.TF_TAG[H.set]} ${wordOf(o.trend.setup)} · ${KEngine.TF_TAG[H.trg]} ${wordOf(o.trend.trigger)}`);
   if (o.plan) line("Plan", o.plan); if(o.decision!=="NO TRADE") line(o.decision === "READY" ? "Now" : "Waiting for", o.next ? o.next + "." : "");
@@ -516,7 +519,7 @@ function card(hz) { const d = data, m = d.mtf, o = m.horizons[hz], H = KEngine.C
     else if (g.ok) { gb.classList.add("ok"); gb.textContent = `Risk gate: allowed · ${g.lots} lots · loses ${usd(g.lossUsd)} at the stop.` + min; }
     else { gb.classList.add("no"); gb.textContent = "Risk gate: blocked · " + g.blocks.map(b => b.text).join("; ") + "." + min; }
     box.append(gb); const ev = KB.evidence(s.evidenceKey, d.symbol); let own = null; try { own = J ? J.stats()[s.evidenceKey] : null; } catch (e) {}
-    line("Tested record", (ev ? cap(ev) + "." : "none in its favour. This method did not pass its backtest.") + (own ? ` On this device: ${own.n} settled paper ${own.n === 1 ? "entry" : "entries"}, ${own.note}.` : "")); }
+    line("Tested record", (ev ? cap(ev) + "." : "No matching validated record for this setup.") + (own ? ` On this device: ${own.n} settled paper ${own.n === 1 ? "entry" : "entries"}, ${own.note}.` : "")); }
   box.append(el("p", "tag", "Paper only · " + d.spreadNote)); return box; }
 const wordOf = t => t === "bull" ? "up" : t === "bear" ? "down" : "unclear";
 let lastSig = "";

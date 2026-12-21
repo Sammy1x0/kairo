@@ -51,12 +51,18 @@ Keep paper-only. Preserve deterministic facts and separate interpretation, avoid
 - `index.html`, `kairo-knowledge.js` present four horizons, indicators and gated READY/WAIT/NO TRADE/INVALIDATED decisions. Board reviews are unsized. Corrected journal regime and labeled earlier evidence. `backtest/replay.mjs` now retains alignment counts for zero trades (an initial test caught this missing shape).
 - Passed 12/12 via `node --test tests/intelligence.test.mjs tests/feed.test.mjs tests/track3.test.mjs` plus inline script parse. No evidence of profitability.
 
+### Capital and replay checkpoint (parent 915aab8e verified on GitHub)
+
+- `kairo-risk.js` shares economic calculations with `kairo-journal.js` and `backtest/replay.mjs`. USD-based FX converts P&L at the exit. Bid-chart model charges spread once, adverse 0.25 spread per side and $7 per lot round trip. These are paper assumptions. Unknown contracts, stale/missing spread, expired or late signals, target/stop errors, missing calendar or journal in the UI, and sub-1R net first targets on engine plans block sizing. Open risk reserves portfolio (2%), daily and drawdown capacity. No live risk changes.
+- `kairo-data.js`, `index.html`, `kairo-engine.js` pass fresh calendar, current quote and observed bar into risk checks, show net RR and avoid synthetic target multiples. Journal preserves first decision, records transitions, context, entry drift, costs, signals, invalidations and gap losses. Default performance excludes rejections. Use `J.breakdown(["config","symbol","horizon","strategy","marketRegime","session"])`. Per-trade mean/SD is descriptive only.
+- Replay reuses settlement, enters only on trigger close, reports rejected/censored counts, supports timestamped calendar availability and expanding history in `walkForwardFolds` before 20% holdout. Unsized simulations exclude portfolio effects. Broker contract ticks, time-varying fees, margin, swap and intrabar path remain unverified. A forming bar may include earlier extremes in excursion metrics.
+- 22/22 passed via `node --test tests/{capital,track1,track3,intelligence,feed}.test.mjs`. New `tests/capital.test.mjs` includes tiny balances, USDJPY, no backfills, net exits, capped losses, chronological folds.
+
 ## Outstanding work in priority order
 
-1. Align KRisk, journal and replay execution costs, caps, outcomes, holdout boundaries and metrics. Run focused track 1 and 3 tests.
-2. Bound Gemini calls, carry tool IDs and signatures, gate analytical context, check news. Mock track 2.
-3. Smoke-test stored origin/feed data, causal replay and rendered desktop/mobile flows. Run `node --test tests/*.test.mjs` then check branch SHA.
-4. Live MT5, Gemini, external feeds unverified. Chromium wrapper target missing, try installed WebKit. Shell push has no GitHub credentials, authenticated GitHub connector works. No deployment.
+1. Bound Gemini calls, carry tool IDs and signatures, gate analytical context, check news. Mock track 2.
+2. Smoke-test stored origin/feed data, causal replay and rendered desktop/mobile flows. Run `node --test tests/*.test.mjs` then check branch SHA.
+3. Live MT5, Gemini, external feeds unverified. Chromium wrapper target missing, try installed WebKit. Shell push has no GitHub credentials, authenticated GitHub connector works. No deployment.
 
 ## Checkpoint policy
 

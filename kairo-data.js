@@ -152,9 +152,11 @@ const KData = (() => {
   /* high-importance news in the next 24 hours, from the broker feed: [{t, cur, name}] soonest first */
   const news = () => (lv && Array.isArray(lv.news) ? lv.news : []).filter(n => Array.isArray(n) && n[0] * 1000 > Date.now() - 60000).map(n => ({t:n[0], cur:String(n[1]), name:String(n[2])})).sort((a, b) => a.t - b.t);
   // Upcoming display stays separate from the risk window after a release.
+  const calendarFresh = () => !!lv && sec()>=lv.t && sec()-lv.t<=300 && Array.isArray(lv.news) &&
+    lv.news.every(n=>Array.isArray(n) && Number.isFinite(n[0]) && /^[A-Z]{3}$/.test(n[1]));
   const events = () => [...(Array.isArray(lv?.news) ? lv.news : []).filter(Array.isArray)
     .map(([t,cur,name]) => ({t,cur,name})), ...released()].filter(n => Number.isFinite(n.t) &&
     typeof n.cur === "string" && /^[A-Z]{3}$/.test(n.cur) && Math.abs(n.t - sec()) <= 1800);
-  return {LOCAL, events, validateFrames, validateRaw, read, extra, tape, key, setKey, needsKey, digits, symbols, board, news, released, TYPICAL};
+  return {LOCAL, events, calendarFresh, validateFrames, validateRaw, read, extra, tape, key, setKey, needsKey, digits, symbols, board, news, released, TYPICAL};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = KData;

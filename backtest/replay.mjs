@@ -7,12 +7,12 @@ const ROOT = path.resolve(import.meta.dirname, "..");
 const KEngine = require(path.join(ROOT, "kairo-engine.js"));
 const KRisk = require(path.join(ROOT, "kairo-risk.js"));
 
+const KJournal = require(path.join(ROOT, "kairo-journal.js"));
 export const TF_SEC = { M1: 60, M5: 300, M15: 900, H1: 3600, H4: 14400, D1: 86400 };
 
 export const DEFAULT_COSTS = {
   spread: { EURUSD: 0.00008, GBPUSD: 0.00010, XAUUSD: 0.26, USDJPY: 0.012, AUDUSD: 0.00012, NZDUSD: 0.00016, USDCAD: 0.00016, USDCHF: 0.00014, BTCUSD: 30 },
-  slippageFracOfSpread: 0.25, // adverse slippage per fill (entry + exit)
-  commissionUsdPerLot: 7.0,   // round-turn commission per 1.00 standard lot
+  ...KRisk.COSTS,
   rolloverSpreadMult: 1.8,    // wider spread during 21:00-22:00 UTC rollover
 };
 
@@ -47,56 +47,22 @@ export function isRolloverUtc(tSec) {
 export function computeCostPrice(sym, entryPrice, spreadBase, asOfSec, costs = DEFAULT_COSTS) {
   const mult = isRolloverUtc(asOfSec) ? (costs.rolloverSpreadMult || 1) : 1;
   const spread = spreadBase * mult;
-  const slip = spread * (costs.slippageFracOfSpread || 0); // per side; total 2 * slip on round-trip
-  const usdPer1Lot = (KRisk.usdPer(sym, entryPrice) || 1000) * 100; // usdPer() is per 0.01 lot
-  const commPrice = usdPer1Lot > 0 ? (costs.commissionUsdPerLot || 0) / usdPer1Lot : 0;
-  return { spread, slipPerSide: slip, commPrice, totalRoundTripCost: spread + 2 * slip + commPrice };
+  return KRisk.executionCost(sym,entryPrice,spread,costs);
 }
 
-function summarizeTrades(trades) {
-  const n = trades.length;
-  if (!n) {
-    const empty = {n:0,wins:0,avgR:null,totalR:0};
-    return {...empty,winRate:null,profitFactor:null,maxDrawdownR:0,sharpeR:null,avgMae:null,avgMfe:null,
-      byHtfAlignment:{withTrend:{...empty},counterTrend:{...empty}}};
-  }
-  let wins = 0, totalR = 0, grossWin = 0, grossLoss = 0, eq = 0, peak = 0, maxDd = 0, maeSum = 0, mfeSum = 0;
+export function summarizeTrades(trades) {
+  const stats=rows=>KJournal.performance(rows.map(t=>t.r));
+  const summary=stats(trades), byCondition={};
+  const cells=new Map();
   for (const t of trades) {
-    const r = t.r;
-    totalR += r;
-    if (r > 0) { wins++; grossWin += r; } else if (r < 0) grossLoss += Math.abs(r);
-    eq += r;
-    if (eq > peak) peak = eq;
-    if (peak - eq > maxDd) maxDd = peak - eq;
-    maeSum += t.mae || 0;
-    mfeSum += t.mfe || 0;
+    const key=[t.symbol,t.horizon,t.strategy,t.regime,t.session].join("|");
+    if(!cells.has(key)) cells.set(key,[]);
+    cells.get(key).push(t);
   }
-  const avgR = totalR / n;
-  const variance = n > 1 ? trades.reduce((s, t) => s + (t.r - avgR) ** 2, 0) / (n - 1) : 0;
-  const sd = Math.sqrt(variance);
-  const sharpeR = sd > 0 ? (avgR / sd) * Math.sqrt(n) : 0;
-  const r2 = (v) => Math.round(v * 100) / 100;
-  const sub = (arr) => {
-    if (!arr.length) return { n: 0, wins: 0, avgR: 0, totalR: 0 };
-    const tot = arr.reduce((s, t) => s + t.r, 0);
-    return { n: arr.length, wins: arr.filter((t) => t.r > 0).length, avgR: r2(tot / arr.length), totalR: r2(tot) };
-  };
-  return {
-    n,
-    wins,
-    winRate: r2((wins / n) * 100),
-    totalR: r2(totalR),
-    avgR: r2(avgR),
-    profitFactor: grossLoss > 0 ? r2(grossWin / grossLoss) : grossWin > 0 ? Infinity : 0,
-    maxDrawdownR: r2(maxDd),
-    sharpeR: r2(sharpeR),
-    avgMae: r2(maeSum / n),
-    avgMfe: r2(mfeSum / n),
-    byHtfAlignment: {
-      withTrend: sub(trades.filter((t) => t.trendFollowing === true)),
-      counterTrend: sub(trades.filter((t) => t.trendFollowing === false)),
-    },
-  };
+  for(const [key,rows] of cells) byCondition[key]=stats(rows);
+  const mean=field=>trades.length?trades.reduce((s,t)=>s+t[field],0)/trades.length:null;
+  return {...summary,avgMae:mean("mae"),avgMfe:mean("mfe"),byCondition,
+    byHtfAlignment:{withTrend:stats(trades.filter(t=>t.trendFollowing)),counterTrend:stats(trades.filter(t=>!t.trendFollowing))}};
 }
 
 /**
@@ -121,7 +87,16 @@ export function runReplay({
     throw new Error(`Insufficient ${trgTf} bars for ${symbol} (${trgBars ? trgBars.length : 0})`);
   }
 
-  const baseSpread = costs.spread[symbol] ?? 0.0001;
+  const baseSpread = costs.spread[symbol];
+  if (!Number.isFinite(baseSpread) || baseSpread<0) throw Error("Missing spread for "+symbol);
+  for(const [tf,rows] of Object.entries(frames)) {
+    if(!TF_SEC[tf]) continue;
+    if(!Array.isArray(rows) || rows.some((r,i)=>!Array.isArray(r) || r.length<5 || !Number.isFinite(r[0]) ||
+       (i && r[0]<=rows[i-1][0]) || !r.slice(1,5).every(p=>Number.isFinite(p)&&p>0) ||
+       Math.min(r[1],r[4])<r[3] || Math.max(r[1],r[4])>r[2])) throw Error("Invalid history "+tf);
+  }
+  const cache=new Map(), decisions={}, rejected={};
+  let evaluated=0;
   const seenIds = new Set();
   const trades = [];
   let openTrade = null;
@@ -133,80 +108,16 @@ export function runReplay({
     if (closeT < startTime) continue;
     if (closeT > endTime) break;
 
-    // 1. Update open trade on this closed trigger bar
-    if (openTrade && t >= openTrade.confirmedT) {
-      const tr = openTrade;
-      const adv = tr.dir > 0 ? (tr.entry - l) / tr.risk : (h - tr.entry) / tr.risk;
-      const fav = tr.dir > 0 ? (h - tr.entry) / tr.risk : (tr.entry - l) / tr.risk;
-      tr.mae = Math.max(tr.mae, adv);
-      tr.mfe = Math.max(tr.mfe, fav);
-
-      let exitReason = null, exitPrice = null;
-      if (tr.expiresT && t >= tr.expiresT) {
-        exitReason = "time";
-        exitPrice = o - tr.dir * tr.slipPerSide;
-      } else if (!tr.t1Hit) {
-        if (tr.dir > 0 ? o <= tr.stopChart : o >= tr.stopChart) {
-          exitReason = "stop_gap";
-          exitPrice = o - tr.dir * tr.slipPerSide;
-        } else if (tr.dir > 0 ? l <= tr.stopChart : h >= tr.stopChart) {
-          exitReason = "stop";
-          exitPrice = tr.stopChart - tr.dir * tr.slipPerSide;
-        } else if (tr.dir > 0 ? h >= tr.t1Chart : l <= tr.t1Chart) {
-          if (!tr.hasT2) {
-            exitReason = "target1";
-            exitPrice = tr.t1Chart;
-          } else {
-            tr.t1Hit = { price: tr.t1Chart, r: (tr.dir * (tr.t1Chart - tr.entry) - tr.costRPrice) / tr.risk };
-            if (tr.dir > 0 ? h >= tr.t2Chart : l <= tr.t2Chart) {
-              exitReason = "target2";
-              exitPrice = tr.t2Chart;
-            }
-          }
-        }
-      } else {
-        const be = tr.dir > 0 ? tr.entry + tr.spread : tr.entry - tr.spread;
-        if (tr.dir > 0 ? o <= be : o >= be) {
-          exitReason = "breakeven";
-          exitPrice = o - tr.dir * tr.slipPerSide;
-        } else if (tr.dir > 0 ? l <= be : h >= be) {
-          exitReason = "breakeven";
-          exitPrice = be;
-        } else if (tr.dir > 0 ? h >= tr.t2Chart : l <= tr.t2Chart) {
-          exitReason = "target2";
-          exitPrice = tr.t2Chart;
-        }
-      }
-
-      if (!exitReason && tr.expiresT && closeT >= tr.expiresT) {
-        exitReason = "time";
-        exitPrice = c - tr.dir * tr.slipPerSide;
-      }
-
-      if (exitReason) {
-        let r = (tr.dir * (exitPrice - tr.entry) - tr.costRPrice) / tr.risk;
-        if (tr.t1Hit && exitReason !== "target1") {
-          r = 0.5 * tr.t1Hit.r + 0.5 * r;
-        }
-        trades.push({
-          id: tr.id,
-          symbol,
-          horizon,
-          type: tr.type,
-          side: tr.side,
-          trendFollowing: tr.trendFollowing,
-          htfTrend: tr.htfTrend,
-          entryT: tr.confirmedT,
-          exitT: closeT,
-          entry: tr.entry,
-          exitPrice,
-          reason: exitReason,
-          r: Math.round(r * 1000) / 1000,
-          mae: Math.round(tr.mae * 1000) / 1000,
-          mfe: Math.round(tr.mfe * 1000) / 1000,
-          costTotal: tr.costRPrice,
-        });
-        openTrade = null;
+    // Grade through the paper journal to keep gaps, partial exits, MAE/MFE and costs identical.
+    if(openTrade) {
+      const [e]=openTrade.journal.update(symbol,{now:closeT},{[trgTf]:[bar]});
+      if(e?.outcome) {
+        const x=e.outcome;
+        trades.push({id:e.id,symbol,horizon,type:e.type,side:e.side,strategy:e.strategy,regime:e.marketRegime,
+          session:e.session,trendFollowing:e.trend==="with",htfTrend:openTrade.trend,
+          entryT:e.confirmedT,exitT:x.exitT,entry:e.entry,exitPrice:x.exitPrice,reason:x.reason,r:x.r,
+          mae:x.mae,mfe:x.mfe,costTotal:e.plan.cost.totalRoundTripCost});
+        openTrade=null;
       }
     }
 
@@ -216,54 +127,52 @@ export function runReplay({
       if (!causalFrames[H.ctx]?.length || !causalFrames[H.set]?.length || causalFrames[trgTf].length < KEngine.CFG.minBars) {
         continue;
       }
-      const causalNews = news.filter((n) => n.t <= closeT);
+      // Use future calendar times only when their publication time is known.
+      const causalNews = news.filter(n=>Number.isFinite(n.t) && (Number.isFinite(n.knownT)?n.knownT:n.t)<=closeT)
+        .map(({t,cur})=>({t,cur}));
       const costInfo = computeCostPrice(symbol, c, baseSpread, closeT, costs);
       const read = KEngine.read(symbol, causalFrames, {
-        now: closeT, closedOnly: true, bid: c,
+        now: closeT, closedOnly: true, bid: c, cache,
         spread: costInfo.spread,
         news: causalNews,
         digits: symbol === "XAUUSD" || symbol === "BTCUSD" ? 2 : symbol.endsWith("JPY") ? 3 : 5,
       });
       const hzRead = read.horizons[horizon];
       const s = hzRead && hzRead.setup;
-      if (s && hzRead.status === KEngine.STATUS.ENTRY && s.status === KEngine.STATUS.ENTRY && !seenIds.has(s.id)) {
-        seenIds.add(s.id);
-        const entryWithSlip = s.entry + s.dir * costInfo.slipPerSide;
-        const t2Chart = Number.isFinite(s.t2) ? (s.dir > 0 ? s.t2 : s.t2 - s.spread) : null;
-        const hasT2 = gradeT2 && Number.isFinite(t2Chart) && s.dir * (t2Chart - s.t1Chart) > 0;
-        openTrade = {
-          id: s.id,
-          type: s.type,
-          side: s.side,
-          dir: s.dir,
-          trendFollowing: Boolean(s.trendFollowing),
-          htfTrend: hzRead.trend || null,
-          confirmedT: s.confirmedT,
-          expiresT: s.expiresT,
-          entry: entryWithSlip,
-          stopChart: s.stopChart,
-          t1Chart: s.t1Chart,
-          t2Chart,
-          hasT2,
-          risk: s.risk,
-          spread: costInfo.spread,
-          slipPerSide: costInfo.slipPerSide,
-          costRPrice: costInfo.spread + costInfo.commPrice,
-          mae: 0,
-          mfe: 0,
-          t1Hit: null,
-        };
-      }
+      evaluated++;
+      decisions[hzRead.status]=(decisions[hzRead.status]||0)+1;
+      for (const block of hzRead.blocks) rejected[block.code]=(rejected[block.code]||0)+1;
+      if (!s || s.confirmedT!==closeT || hzRead.status!==KEngine.STATUS.ENTRY || seenIds.has(s.id)) continue;
+      seenIds.add(s.id);
+      const plan=KRisk.economics(s,symbol,costInfo.spread,costs);
+      if(!(plan.rr[0]>=KEngine.CFG.minRR)) {rejected.NET_RR=(rejected.NET_RR||0)+1;continue}
+      // Isolated, unsized strategy simulation. Never write to a user's journal.
+      let stored=null;
+      const journal=KJournal.create({get:()=>stored,set:(_,v)=>{stored=v}});
+      journal.record({...s,singleTarget:s.singleTarget || !gradeT2},{plan},{symbol,now:closeT});
+      openTrade={journal,trend:hzRead.trend};
     }
   }
 
-  return { symbol, horizon, triggerTf: trgTf, trades, summary: summarizeTrades(trades) };
+  const audit={evaluated,decisions,rejected,censored:openTrade?1:0,calendarProvided:news.length>0};
+  return { symbol, horizon, triggerTf: trgTf, trades, summary: {...summarizeTrades(trades),audit} };
 }
 
 /**
  * Splits trigger bars into In-Sample (60%), Out-of-Sample (20%), and Holdout (20%) by timestamp
  * and runs causal replay across each window.
  */
+// Optional expanding-window evaluations. Rules stay fixed. History warms each fold,
+ // open outcomes are censored at its end, and the last 20% is never read for tuning.
+export function walkForwardFolds(opts,count=3) {
+  const tf=KEngine.CFG.horizons[opts.horizon || "intraday"].trg, bars=opts.frames[tf], n=bars.length;
+  if(!Number.isInteger(count) || count<1 || count>10 || n<100) throw Error("Invalid fold count or history");
+  const at=i=>bars[Math.floor(n*(.4+.4*i/count)+1e-8)][0];
+  return Array.from({length:count},(_,i)=>{
+    const startTime=at(i)+1,endTime=at(i+1);
+    return {startTime,endTime,...runReplay({...opts,startTime,endTime}).summary};
+  });
+}
 export function walkForwardSplit(opts) {
   const { frames, horizon = "intraday" } = opts;
   const H = KEngine.CFG.horizons[horizon];
@@ -323,7 +232,7 @@ export function verifyNoLookahead(symbol, frames, asOfSec, horizon = "intraday")
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.meta.filename)) {
   const args = process.argv.slice(2);
   if (args.includes("--help") || args.length === 0) {
-    console.log("Usage: node backtest/replay.mjs --file <mt5.json> [--symbol EURUSD] [--horizon scalp|intraday|swing] [--wf]");
+    console.log("Usage: node backtest/replay.mjs --file <mt5.json> [--symbol EURUSD] [--horizon scalp|intraday|swing|position] [--wf]");
     process.exit(0);
   }
   const getArg = (flag, def) => { const i = args.indexOf(flag); return i >= 0 && args[i + 1] ? args[i + 1] : def; };
@@ -332,7 +241,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.met
   const hz = getArg("--horizon", "intraday");
   const wf = args.includes("--wf");
   const raw = JSON.parse(fs.readFileSync(file, "utf8"));
-  const frames = raw.symbols ? raw.symbols[sym]?.frames : raw.frames || raw;
+  let frames = raw.symbols ? raw.symbols[sym]?.frames : raw.frames || raw;
+  if (frames && raw.symbols && Number.isFinite(raw.t)) {
+    frames=Object.fromEntries(Object.entries(frames).map(([tf,rows])=>[tf,rows.filter(b=>b[0]+TF_SEC[tf]<=raw.t)]));
+  }
   if (!frames) { console.error(`No frames found for ${sym}`); process.exit(1); }
   const out = wf ? walkForwardSplit({ symbol: sym, frames, horizon: hz }) : runReplay({ symbol: sym, frames, horizon: hz });
   console.log(JSON.stringify(wf ? { inSample: out.inSample, outOfSample: out.outOfSample, holdout: out.holdout } : out.summary, null, 2));
