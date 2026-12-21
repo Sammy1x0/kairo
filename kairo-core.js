@@ -44,7 +44,7 @@ const Kairo = (() => {
 
   /* ---- the desk: other standard readings, with their tested record ---- */
   function rsi(c, n = 14) { let g = 0, l = 0; for (let i = 1; i <= n; i++) { const d = c[i] - c[i-1]; d > 0 ? g += d : l -= d; } g /= n; l /= n;
-    for (let i = n + 1; i < c.length; i++) { const d = c[i] - c[i-1]; g = (g * (n - 1) + Math.max(d, 0)) / n; l = (l * (n - 1) + Math.max(-d, 0)) / n; } return l === 0 ? 100 : 100 - 100 / (1 + g / l); }
+    for (let i = n + 1; i < c.length; i++) { const d = c[i] - c[i-1]; g = (g * (n - 1) + Math.max(d, 0)) / n; l = (l * (n - 1) + Math.max(-d, 0)) / n; } return l === 0 ? (g === 0 ? 50 : 100) : 100 - 100 / (1 + g / l); }
   function adx(b, n = 14) { let trS = 0, pS = 0, mS = 0, adxV = NaN, dxSum = 0, cnt = 0;
     for (let i = 1; i < b.length; i++) { const up = b[i][2] - b[i-1][2], dn = b[i-1][3] - b[i][3], tr = Math.max(b[i][2] - b[i][3], Math.abs(b[i][2] - b[i-1][4]), Math.abs(b[i][3] - b[i-1][4])), p = up > dn && up > 0 ? up : 0, m = dn > up && dn > 0 ? dn : 0;
       if (i <= n) { trS += tr; pS += p; mS += m; if (i < n) continue; } else { trS = trS - trS / n + tr; pS = pS - pS / n + p; mS = mS - mS / n + m; }
@@ -114,5 +114,6 @@ const Kairo = (() => {
         say.push(`All seven steps are done. That is a ${side} setup: entry ${f(e)}, stop loss ${f(stop)}.`, where, `Short target ${f(t1)}, the same distance as the stop. Long target ${f(tgt)}, about ${out.setup.rr} times the risk.`, ...(usd != null ? [`At the smallest lot, 0.01, that stop is about ${usd.toFixed(2)} dollars.`] : []), (counter ? "It goes against the daily trend, and trading the short-term direction without the daily did not make money when I tested it on past years. Paper trade only." : "This call is live and has not played out yet. The rule behind it did not make money when I tested it on past years, so take it as a paper trade and let the scorecard show how the live ones go.")); }
       else say.push(`${done} of ${steps.length} steps are done. Next I need: ${nxt.name}.`, planLine()); }
     return Object.assign(out, {steps, marks, speech:say, annotations:ann}); }
-  return {analyse, structure, checklist, atr, desk, fmt, NAMES};
+  return {analyse, structure, checklist, atr, desk, fmt, NAMES, ema, rsi, adx};
 })();
+if (typeof module !== "undefined" && module.exports) module.exports = Kairo;

@@ -44,8 +44,8 @@ const KData = (() => {
     if (!d) throw new Error("the price feed sent nothing readable"); return d; }
   async function binance(sym) { const fr = {};
     await Promise.all(Object.entries(BI).map(async ([tf, [iv, n]]) => { const d = await j(`https://data-api.binance.vision/api/v3/klines?symbol=${BIN[sym]}&interval=${iv}&limit=${n}`);
-      if (!Array.isArray(d)) throw new Error(d.msg || "the price feed refused the request"); fr[tf] = d.map(k => [k[0] / 1000, +k[1], +k[2], +k[3], +k[4]]); }));
-    return {frames:fr, bid:null, feedT:sec(), source:sym === "XAUUSD" ? "Binance PAXG (gold token, a stand-in for spot gold; can sit a few dollars away from your broker)" : "Binance BTC/USDT"}; }
+      if (!Array.isArray(d)) throw new Error(d.msg || "the price feed refused the request"); fr[tf] = d.map(k => [k[0] / 1000, +k[1], +k[2], +k[3], +k[4], +k[5]]); }));
+    return {frames:fr, bid:null, feedT:sec(), volumeKind:"traded", source:sym === "XAUUSD" ? "Binance PAXG (gold token, a stand-in for spot gold; can sit a few dollars away from your broker)" : "Binance BTC/USDT"}; }
   const TTL = {D1:3600e3, H4:1800e3, H1:600e3, M15:100e3, M5:100e3, M1:50e3}, tfc = {};
   async function twelve(sym) { const k = key(); if (!k) { const e = new Error("I need your price feed key for forex. Open Settings to add it."); e.needKey = true; throw e; }
     const fr = {}, s = sym.slice(0, 3) + "/" + sym.slice(3);
@@ -118,7 +118,7 @@ const KData = (() => {
   function engine(sym, raw) { const known = Number.isFinite(raw.bid) && Number.isFinite(raw.ask) && raw.ask >= raw.bid, typ = TYPICAL[sym] || 0;
     const spreadNote = known ? "live spread from the feed" : typ ? "typical spread" + (MEASURED.includes(sym) ? " (the broker's usual figure, not live)" : " (an assumed figure, not live)") : "spread unknown";
     if (typeof KEngine === "undefined") return {mtf:null, spreadNote, engineError:"Analysis unavailable. No trade."};
-    const opts = {digits:digits(sym), feedT:raw.feedT, news:events(), cache:ecache[sym] || (ecache[sym] = new Map())}; if (Number.isFinite(raw.bid)) opts.bid = raw.bid; if (known) opts.spread = raw.ask - raw.bid; else opts.typicalSpread = typ;
+    const opts = {volumeKind:raw.volumeKind, digits:digits(sym), feedT:raw.feedT, news:events(), cache:ecache[sym] || (ecache[sym] = new Map())}; if (Number.isFinite(raw.bid)) opts.bid = raw.bid; if (known) opts.spread = raw.ask - raw.bid; else opts.typicalSpread = typ;
     let mtf = null; try { mtf = KEngine.read(sym, raw.frames, opts); } catch (e) { return {mtf:null, spreadNote, engineError:"Analysis failed. No trade."}; }
     return {mtf, spreadNote}; }
   /* fast charts (M5, M1) for viewing only, when the main source has no such bars (an older broker feed). The read does not use these. */

@@ -57,7 +57,7 @@ const KB = (() => {
   /* EVIDENCE:END */
   const evidence = (key, sym) => { const hz = String(key || "").split("|")[0], s = String(sym || "").replace(/\..*$/, ""), e = EVIDENCE[hz + "|" + s];
     if (!e) return hz && s ? `the ${hz} read was not tested on ${s}, so there is no record either way` : null;
-    return `in the backtest the ${hz} read on ${s} averaged ${e.avgR >= 0 ? "plus" : "minus"} ${Math.abs(e.avgR)} R a trade after costs over ${e.n} out-of-sample trades, and ${e.holdR >= 0 ? "plus" : "minus"} ${Math.abs(e.holdR)} R over ${e.holdN} trades in the final holdout. Verdict: ${e.verdict === "INCONCLUSIVE" ? "too few trades to judge, and negative" : e.verdict.toLowerCase()}`; };
+    return `under the earlier baseline rules the ${hz} read on ${s} averaged ${e.avgR >= 0 ? "plus" : "minus"} ${Math.abs(e.avgR)} R a trade after costs over ${e.n} out-of-sample trades, and ${e.holdR >= 0 ? "plus" : "minus"} ${Math.abs(e.holdR)} R over ${e.holdN} trades in the final holdout. Verdict: ${e.verdict === "INCONCLUSIVE" ? "too few trades to judge, and negative" : e.verdict.toLowerCase()}`; };
   /* the horizon on screen, with what the page attached to it: risk (the KRisk result), paper (a journal entry), shown (status after the journal) */
   const cur = d => { const m = d && d.mtf; if (!m) return null; const hz = d.hz && m.horizons[d.hz] ? d.hz : m.auto; return {hz, o:m.horizons[hz], H:KEngine.CFG.horizons[hz]}; };
   const dollars = v => (Math.round(v * 100) / 100).toFixed(2) + " dollars";
@@ -73,7 +73,7 @@ const KB = (() => {
   const newsSay = (d, side) => { try { return typeof KNews !== "undefined" && d && d.newsRead ? KNews.say(d.newsRead, d.symbol, Math.floor(Date.now() / 1000), side || null) : []; } catch (e) { return []; } };
   const sideOf = o => o.setup ? o.setup.side : o.candidate ? o.candidate.side : null;
   function read(d, hz) { const m = d && d.mtf; if (!m) return ["I could not compute the multi-timeframe read for " + (d ? d.name : "this market") + "."]; hz = m.horizons[hz] ? hz : cur(d).hz; const o = m.horizons[hz], out = KEngine.say(m, hz, d.name);
-    if (o.setup) { const ev = evidence(o.setup.evidenceKey, m.symbol); out.splice(Math.min(2, out.length), 0, "Before the levels, the record: " + (ev || "this way of reading did not pass its backtest") + ". So this is paper only, not a trade."); }   // the record comes before any entry line
+    if (o.setup) { const ev = evidence(o.setup.evidenceKey, m.symbol); out.splice(Math.min(2, out.length), 0, "Before the levels, the record: " + (ev || "this setup has no validated performance record") + ". So this is paper only, not a trade."); }   // the record comes before any entry line
     out.push(...newsSay(d, sideOf(o)));
     const p = paperSay(o, m.digits); if (p) out.push(p); const g = o.status === KEngine.STATUS.ENTRY ? gateSay(o) : null; if (g) out.push(g);
     if (o.setup) out.push("I do not place trades.");
@@ -105,7 +105,7 @@ const KB = (() => {
     for (const tf of [H.ctx, H.set, H.trg]) { const S = m.tf[tf]; if (!S) continue; const nm = KEngine.TF_SAY[tf], to = S.trend === "bull" ? S.flipDown : S.trend === "bear" ? S.flipUp : null;
       out.push(`The ${nm} trend is ${w(S.trend)}.` + (to != null ? ` It turns ${S.trend === "bull" ? "down" : "up"} when a ${nm} candle closes ${S.trend === "bull" ? "below" : "above"} ${f(to)}.` : S.trend ? " It needs a fresh swing, then a close beyond it, before it can turn." : "")); }
     if (o.plan && !o.setup) out.push(o.plan); if (o.paper) out.push(paperSay(o, m.digits));
-    if (o.setup) { const ev = evidence(o.setup.evidenceKey, m.symbol); out.push("Before the levels, the record: " + (ev || "this way of reading did not pass its backtest") + ". So this is paper only, not a trade.", ...KEngine.say(m, hz, d.name).slice(2)); }
+    if (o.setup) { const ev = evidence(o.setup.evidenceKey, m.symbol); out.push("Before the levels, the record: " + (ev || "this setup has no validated performance record") + ". So this is paper only, not a trade.", ...KEngine.say(m, hz, d.name).slice(2)); }
     else if (o.next) out.push("What I am waiting for: " + o.next + ".");
     out.push(...newsSay(d, sideOf(o)));
     const g = o.status === KEngine.STATUS.ENTRY ? gateSay(o) : null; if (g) out.push(g);

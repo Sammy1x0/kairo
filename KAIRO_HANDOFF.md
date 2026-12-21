@@ -44,41 +44,19 @@ Initial handoff 8b6980a7 recovered, no interrupted edits. Current SHA is always 
 
 Keep paper-only. Preserve deterministic facts and separate interpretation, avoid invented volume, forecasts and confidence. Keep existing UI, charts, alerts and watchlists. Evaluate HH/HL/LH/LL, BOS/CHoCH, supply/demand, gaps, liquidity, failures, candles, EMA20/50, volatility and momentum on closed bars. Only report VWAP with verified volume. Match strategy to trend, boundary, confirmed breakout, sweep or reversal. Abstain under uncertainty, cost, volatility, spread or news risk. Use D1/H4 context, H1 bias, M15 setup, M5 confirmation and optional M1 precision. Keep local stops, structural targets, net RR, risk budgets, holding windows and invalidation explicit. Cover swing and position independently. Log decisions, rejections and excursion/outcome data. Split replay chronologically with costs and report sample, expectancy, drawdown, risk-adjusted returns and limitations. Never auto-promote, loosen live controls, pay for services or expose keys. Let Gemini explain only validated evidence and preserve tool signatures. Use compact bounded requests, no polling.
 
-## Next files
+### Adaptive decision checkpoint (parent f34f3f04 verified on GitHub)
 
-- `KAIRO_HANDOFF.md` — persistent progress, validation and continuation record.
-- `kairo-data.js` — schema validation, safe normalization and actionable feed errors.
-- `kairo-engine.js` — deterministic EMA/RSI/ADX/VWAP-aware context, candle confirmation, internal/external structure, premium/discount and adaptive decision metadata.
-- `kairo-brain.js` — bounded retries, model capability discovery/cache and thought-signature/function-response preservation.
-- `index.html` — journal feature-regime label correction only if required.
-- `tests/track4.test.mjs` — targeted regression tests for the new intelligence and Gemini compatibility.
+- `kairo-core.js` reuses EMA, Wilder RSI/ADX with neutral flat RSI. `kairo-data.js` identifies traded Binance volume. `kairo-engine.js` adds confirmed internal/external structure, equal levels, candle context, displacement origins (proxy), 50-bar premium/discount, EMA alignment/slope/cross/touch, momentum, ATR rank, and complete-day-only UTC VWAP. Unknown volume stays unavailable.
+- Adaptive paper rules require specific setup/trigger evidence for trend pullbacks, inside-range turns, displaced breakout retests and sweep shifts. Block volatility extremes, conflicts, rollover, nearby high-impact news and unsupported countertrend entries. D1/H4/H1 inform short reads, local levels set risk. Added separate D1/H4 position horizon and `kairo-risk.js` freshness limit. No live strategy promotion.
+- `index.html`, `kairo-knowledge.js` present four horizons, indicators and gated READY/WAIT/NO TRADE/INVALIDATED decisions. Board reviews are unsized. Corrected journal regime and labeled earlier evidence. `backtest/replay.mjs` now retains alignment counts for zero trades (an initial test caught this missing shape).
+- Passed 12/12 via `node --test tests/intelligence.test.mjs tests/feed.test.mjs tests/track3.test.mjs` plus inline script parse. No evidence of profitability.
 
-## Outstanding tasks in priority order
+## Outstanding work in priority order
 
-1. Continue with KEngine context and strategy eligibility. Do not repeat feed recovery.
-2. Add deterministic, non-duplicative market context and regime/strategy metadata to KEngine.
-3. Fix journal regime feature capture and expose READY/WAIT/NO TRADE/INVALIDATED decision aliases.
-4. Improve Gemini model routing, bounded retries and tool-call thought-signature preservation without extra paid calls.
-5. Run targeted tests, then the existing regression suite and a causal replay/walk-forward smoke test with committed feed data.
-6. Update this handoff, commit and push each meaningful milestone, then verify the remote SHA.
-
-## Known bugs or blockers
-
-- Browser visual E2E is blocked by the environment's missing Chromium binary, so desktop/mobile rendering remains statically validated only.
-- Live MT5, Gemini, and external data feeds still untested. Check browser fixtures with installed WebKit and dummy Xorg if available.
-- `KEngine` does not yet expose all requested deterministic indicator/structure context.
-- Journal feature capture uses a regime field that does not match the engine's current regime shape.
-- Gemini model IDs are partly hard-coded and tool responses do not yet explicitly carry returned call IDs/signatures.
-- Direct Git push is blocked by the environment: after bypassing its self-signed certificate, Git has no configured GitHub username/token. The authenticated GitHub connector was used to create the continuation branch and will be used for later checkpoints if shell push remains unavailable.
-
-## Exact continuation commands
-
-```bash
-cd /workspace/scratch/kairo-full
-node --test tests/*.test.mjs
-node --check kairo-data.js && node --check kairo-engine.js && node --check kairo-brain.js
-# after implementation, run the focused track-4 test and the replay smoke test documented here
-```
+1. Align KRisk, journal and replay execution costs, caps, outcomes, holdout boundaries and metrics. Run focused track 1 and 3 tests.
+2. Bound Gemini calls, carry tool IDs and signatures, gate analytical context, check news. Mock track 2.
+3. Smoke-test stored origin/feed data, causal replay and rendered desktop/mobile flows. Run `node --test tests/*.test.mjs` then check branch SHA.
+4. Live MT5, Gemini, external feeds unverified. Chromium wrapper target missing, try installed WebKit. Shell push has no GitHub credentials, authenticated GitHub connector works. No deployment.
 
 ## Checkpoint policy
 

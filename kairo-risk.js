@@ -18,7 +18,7 @@ const KRisk = (() => {
   /* dollars per 1.0 of price move at 0.01 lot: the same table as LOT in kairo-core.js */
   const LOT = Object.freeze({XAUUSD:1, BTCUSD:.01, EURUSD:1000, GBPUSD:1000, AUDUSD:1000, NZDUSD:1000});
   const GROUPS = [["EURUSD", "GBPUSD", "AUDUSD", "NZDUSD", "XAUUSD"], ["USDCHF", "USDCAD", "USDJPY"]];
-  const STALE = Object.freeze({scalp:150, intraday:480, swing:2700});   // seconds; the same limits as KEngine.CFG.horizons[*].staleSec
+  const STALE = Object.freeze({scalp:150, intraday:480, swing:2700, position:2700});   // seconds; the same limits as KEngine.CFG.horizons[*].staleSec
   const MIN_LOT = 0.01, NEWS_SEC = 1800, MIN_STOP_SPREADS = 3;
   const fin = Number.isFinite, r2 = v => Math.round(v * 100) / 100;
   const norm = s => String(s || "").toUpperCase().replace(/[^A-Z].*$/, "");                // EURUSD.m -> EURUSD

@@ -96,7 +96,7 @@
   li.done { color:var(--ink); } li.done::before { background:var(--up); border-color:var(--up); box-shadow:0 0 12px rgba(61,220,151,.7); }
   li.next { color:var(--gold); } li.next::before { border-color:var(--gold); animation:pulse 1.6s infinite; }
   @keyframes pulse { 0% { box-shadow:0 0 0 0 rgba(255,207,107,.55); } 100% { box-shadow:0 0 0 10px rgba(255,207,107,0); } }
-  #bias { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin-top:14px; }
+  #bias { display:grid; grid-template-columns:repeat(auto-fit,minmax(78px,1fr)); gap:6px; margin-top:14px; }
   #bias button { all:unset; cursor:pointer; padding:9px 6px; border-radius:12px; border:1px solid var(--edge); background:rgba(255,255,255,.03); text-align:center; transition:.2s; }
   #bias button:hover { border-color:var(--a); } #bias small { display:block; font:10px var(--num); letter-spacing:.14em; color:var(--dim); } #bias b { font-size:13px; }
   #fine { margin-top:14px; font-size:11.5px; color:var(--faint); line-height:1.45; }
@@ -193,7 +193,7 @@
       <div id="tabs"><button data-tf="D1">Daily</button><button data-tf="H4">4H</button><button data-tf="H1">1H</button><button data-tf="M15">15m</button><button data-tf="M5">5m</button><button data-tf="M1">1m</button></div>
     </div>
     <div id="cwrap"><canvas id="chart"></canvas><div id="tip"></div>
-      <div id="hero"><h1>Ask me about a market.</h1><p>I read six timeframes, from the daily down to the one minute, as a scalp, an intraday and a swing read. I draw what each chart shows and tell you plainly whether there is anything to do. Paper only.</p>
+      <div id="hero"><h1>Ask me about a market.</h1><p>I read six timeframes, from the daily down to the one minute, for scalp, intraday, swing and position reads. I draw what each chart shows and tell you plainly whether there is anything to do. Paper only.</p>
         <div class="chips"><button data-say="analyse gold">Analyse gold</button><button data-say="analyse euro">Euro dollar</button><button data-say="analyse bitcoin">Bitcoin</button><button data-say="analyse pound">Pound dollar</button></div></div>
     </div>
   </section>
@@ -209,7 +209,7 @@
       <div id="prog"><i></i></div><div id="count"><span id="clab">Steps</span><span id="cnum">0 / 6</span></div>
       <ol id="steps"></ol>
       <div id="deskh" hidden>Other reads · tested record</div><div id="desk"></div>
-      <div id="fine">A chart read on three horizons (scalp, intraday, swing), each from its own three timeframes. The rules were fixed before testing, and the backtest did not pass on gold, EURUSD or GBPUSD, so every opportunity is paper only and not a signal. The older checklist was rejected too. Kairo reads prices only and never places trades.</div><div id="src"></div>
+      <div id="fine">Paper only. The earlier three-horizon rules failed validation. The adaptive rules and position horizon have no established edge. Kairo never places trades.</div><div id="src"></div>
       <details><summary>Transcript</summary><div id="log"></div></details>
     </div>
   </aside>
@@ -261,9 +261,9 @@ const SYMS = {XAUUSD:"gold", BTCUSD:"bitcoin", EURUSD:"euro dollar", GBPUSD:"pou
 const WORDS = {XAUUSD:["gold","xau"], BTCUSD:["bitcoin","btc"], EURUSD:["euro","eurusd"], GBPUSD:["pound","cable","gbp"], USDJPY:["yen","jpy"], AUDUSD:["aussie","aud"], NZDUSD:["kiwi","nzd"], USDCAD:["cad","canadian","loonie"], USDCHF:["swiss","franc","chf"]};
 const TFS = {D1:"Daily", H4:"4 hour", H1:"1 hour", M15:"15 minute", M5:"5 minute", M1:"1 minute"};
 let data = null, tf = "H1", state = "sleeping", voiceOn = true, runId = 0, listening = false, rec = null, energy = 0, tick = {}, mode = "auto";
-try { const m0 = localStorage.getItem("kairo_mode"); if (["auto", "scalp", "intraday", "swing"].includes(m0)) mode = m0; } catch (e) {}
+try { const m0 = localStorage.getItem("kairo_mode"); if (["auto", "scalp", "intraday", "swing", "position"].includes(m0)) mode = m0; } catch (e) {}
 /* the risk gate and the paper journal are separate files; if one has not loaded, the page still reads the chart, sizes nothing and logs nothing */
-const ST = KEngine.STATUS, HZS = ["scalp", "intraday", "swing"], RISK = typeof KRisk !== "undefined", J = (() => { try { return typeof KJournal !== "undefined" ? KJournal.create() : null; } catch (e) { return null; } })();
+const ST = KEngine.STATUS, HZS = ["scalp", "intraday", "swing", "position"], RISK = typeof KRisk !== "undefined", J = (() => { try { return typeof KJournal !== "undefined" ? KJournal.create() : null; } catch (e) { return null; } })();
 for (const s in SYMS) { const o = document.createElement("option"); o.value = s; o.textContent = s; $("sym").appendChild(o); }
 const fmt = (x, dg) => Number(x).toLocaleString("en-US", {minimumFractionDigits:dg, maximumFractionDigits:dg, useGrouping:dg <= 2});
 const HUE = {sleeping:[232,.5], listening:[158,1], thinking:[42,1], speaking:[196,1]};
@@ -322,7 +322,7 @@ const overlayFor = t => data && data.mtf && data.mtf.tf[t] && !(data.viewOnly &&
 function oppFor(t) { const m = data && data.mtf, hz = hzNow(); if (!m || !hz || (data.viewOnly && data.viewOnly[t])) return null; const o = m.horizons[hz], H = KEngine.CFG.horizons[hz]; if (![H.ctx, H.set, H.trg].includes(t)) return null;
   const out = {area:null, lines:[], dim:false}, s = o.setup, p = o.paper && o.paper.taken && !o.paper.outcome ? o.paper : null, G = "#3ddc97", R = "#ff5d73", A = "#5ee7ff", Y = "#ffcf6b";
   if (p && !(s && s.id === p.id)) out.lines.push({price:p.entry, label:"PAPER ENTRY", col:A}, {price:p.stop, label:"STOP", col:R}, {price:p.t1, label:"TP1", col:G});
-  else if (s) { out.dim = !(s.status === ST.ENTRY || o.shown === ST.MANAGE); out.area = {lo:s.zone.lo, hi:s.zone.hi, label:"FROM"};
+  else if (s) { out.dim = !(o.decision === "READY" || o.shown === ST.MANAGE); out.area = {lo:s.zone.lo, hi:s.zone.hi, label:"FROM"};
     out.lines.push({price:s.entry, label:"ENTRY", col:A}); if (s.status === ST.ENTRY) out.lines.push({price:s.entryMax, label:"NO WORSE", col:Y});
     out.lines.push({price:s.stop, label:"STOP", col:R}, {price:s.t1, label:"TP1", col:G}, {price:s.t2, label:"TP2", col:G}); }
   else if (o.candidate) { const k2 = o.candidate; out.area = {lo:k2.lo, hi:k2.hi, label:"WAIT FOR"}; if (k2.trigger != null) out.lines.push({price:k2.trigger, label:k2.side === "buy" ? "CONFIRM ABOVE" : "CONFIRM BELOW", col:Y}); }
@@ -465,16 +465,18 @@ function process(r) { const m = r.mtf, calls = []; if (!m) return calls; const s
   const st = RISK ? KRisk.settings() : null, jstate = () => { try { return J ? J.state(now, st ? st.balanceUsd : null, {dayOffsetSec:st ? (st.dayOffsetHrs || 0) * 3600 : 0}) : {}; } catch (e) { return {}; } }; let js = jstate();
   for (const hz of HZS) { const o = m.horizons[hz], s = o.setup, H = KEngine.CFG.horizons[hz]; o.risk = null; o.paper = null; o.shown = o.status;
     if (s && st) { try { o.risk = KRisk.evaluate(s, {settings:st, symbol:sym, now, spread:m.spread, spreadKnown:m.spreadKnown, dataAgeSec:Math.max(0, now - r.feedT), news:KData.events(), journal:js}); } catch (e) { o.risk = null; } }
+    o.decision = KEngine.decision(o, o.risk);
+    if (o.status === ST.ENTRY && o.decision !== "READY") o.shown = ST.NONE;
     if (s && s.status === ST.ENTRY && J) { try { const setTf = m.tf && m.tf[H.set], reg = setTf && setTf.regime;
       if (J.record(s, o.risk || {}, {symbol:sym, now, engine:m.version, config:m.config, balanceUsd:st ? st.balanceUsd : null,
-        features:{er:reg ? reg.er : null, atrPct:reg ? reg.atrPct : null, regime:reg ? reg.label : null, newsLean:r.newsRead ? r.newsRead.side : null}})) js = jstate(); } catch (e) {} }
+        features:{er:reg ? reg.er : null, atrPct:reg ? reg.atrPct : null, regime:reg ? [reg.trend,reg.vol].join("/") : null, newsLean:r.newsRead ? r.newsRead.side : null}})) js = jstate(); } catch (e) {} }
     let mine = []; try { mine = J ? J.list().filter(e => e.symbol === sym && e.horizon === hz) : []; } catch (e) {}
     const open = mine.filter(e => e.taken && !e.outcome).pop(), same = s ? mine.find(e => e.id === s.id) : null, done = mine.filter(e => e.taken && e.outcome && now - e.outcome.exitT <= 10 * KEngine.TF_SEC[H.trg]).pop();   // a paper exit stays on the card for ten trigger candles
     o.paper = open || same || done || null;
-    if (open) o.shown = s && s.id === open.id && s.status === ST.ENTRY ? ST.ENTRY : ST.MANAGE; else if (o.status !== ST.ENTRY && ((same && same.taken && same.outcome) || done)) { o.shown = ST.EXIT; if (!(same && same.taken && same.outcome)) o.paper = done; }
+    if (open) o.shown = s && s.id === open.id && o.decision === "READY" ? ST.ENTRY : ST.MANAGE; else if (o.status !== ST.ENTRY && ((same && same.taken && same.outcome) || done)) { o.shown = ST.EXIT; if (!(same && same.taken && same.outcome)) o.paper = done; }
     if (!o.id) continue;
     if (o.status === ST.CONFIRM || o.status === ST.ENTRY) mark(o.id + "|seen");
-    if (o.status === ST.ENTRY && s && mark(o.id + "|entry")) { const g = KB.gateSay(o);
+    if (o.decision === "READY" && s && mark(o.id + "|entry")) { const g = KB.gateSay(o);
       calls.push(`Entry confirmed on ${r.name}: a ${H.say} ${s.side}${s.trendFollowing ? " with the trend" : ", against the " + KEngine.TF_SAY[H.ctx] + " trend"}.`, `Entry ${f(s.entry)}, stop loss ${f(s.stop)}, first target ${f(s.t1)}. Good only up to ${f(s.entryMax)}.`, ...(g ? [g] : []), "Paper only."); }
     else if (o.status === ST.INVALID && said.includes(o.id + "|seen") && mark(o.id + "|invalid")) calls.push(`Setup invalidated on ${r.name}: the ${H.say} ${s ? s.side + " " : ""}idea is finished.`); }
   return calls; }
@@ -484,18 +486,25 @@ const sig = d => { const m = d.mtf; return m ? JSON.stringify([mode, m.auto, m.d
 function headline() { const d = data, t = tick[d.symbol]; $("sname").textContent = d.symbol + " · " + d.name; $("sprice").textContent = fmt(d.price, d.digits);
   const e = $("schg"); if (t) { e.className = t.chg >= 0 ? "up" : "dn"; e.textContent = (t.chg >= 0 ? "▲ " : "▼ ") + Math.abs(t.chg).toFixed(2) + "% today"; } else e.textContent = ""; }
 function vtext(d) { const hz = hzNow(), o = hz && d.mtf.horizons[hz], s = o && o.setup, when = (watchT ? "watching · " : "") + "checked " + new Date(d.as_of_utc.replace(" ", "T") + "Z").toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", second:"2-digit", hour12:false});
-  return s && o.status === ST.ENTRY ? s.side + " · entry " + fmt(s.entry, d.digits) + " · SL " + fmt(s.stop, d.digits) + " · TP1 " + fmt(s.t1, d.digits) + " · TP2 " + fmt(s.t2, d.digits) : when; }
+  return s && o.decision === "READY" ? s.side + " · entry " + fmt(s.entry, d.digits) + " · SL " + fmt(s.stop, d.digits) + " · TP1 " + fmt(s.t1, d.digits) + " · TP2 " + fmt(s.t2, d.digits) : when; }
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 function card(hz) { const d = data, m = d.mtf, o = m.horizons[hz], H = KEngine.CFG.horizons[hz], s = o.setup, g = o.risk, p = o.paper, f = v => fmt(v, m.digits), T = KEngine.TF_TAG;
   const box = el("details", "card" + (hz === d.hz ? " sel" : "") + (o.shown === ST.ENTRY ? " go" : "")), sm = el("summary"), badge = el("em", tone(o.shown), o.shown);
   box.open = hz === d.hz; sm.append(el("span", "", `${H.say} · ${T[H.ctx]} / ${T[H.set]} / ${T[H.trg]}`), badge); box.append(sm);
   const line = (label, text) => { if (!text) return; const pp = el("p"); pp.append(el("b", "", label + " "), text); box.append(pp); };
+  line("Decision", [o.decision, o.strategy, o.marketRegime, o.session].filter(Boolean).join(" · "));
+  const z=m.tf[H.set], i=z?.indicators;
+  if(i) {
+    line(T[H.set]+" EMA 20 / 50", f(i.ema20)+" / "+f(i.ema50)+" · "+i.alignment+(i.cross?" · "+i.cross+" cross":""));
+    line("Structure", "external "+wordOf(z.trend)+" · internal "+wordOf(z.structure.internal.trend)+" · "+z.location.zone);
+    line("Context", "RSI "+i.rsi14+" · ADX "+i.adx14+(i.vwap!=null?" · UTC VWAP "+f(i.vwap):""));
+  }
   if (s) { box.append(el("p", "side " + s.side, `${s.side.toUpperCase()} · ${s.type} · ${s.trendFollowing ? "with the trend" : "countertrend"}`)); line("From", "the " + s.where + ".");
     const kv = el("div", "kv"); [["Entry", f(s.entry)], ["Enter no worse than", f(s.entryMax)], ["Stop loss", f(s.stop)], ["Target 1", f(s.t1)], ["Target 2", f(s.t2)], ["Reward to risk after spread", s.rr1 + " R · " + s.rr2 + " R"],
       ["Expected hold", span(s.holdMin[0]) + " to " + span(s.holdMin[1])], ["Time stop", s.timeStopBars + " " + T[H.trg] + " candles"], ["Spread used", f(s.spread)]].forEach(([a, b]) => kv.append(el("small", "", a), el("b", "", b))); box.append(kv);
     line("Target 1 is", s.t1Name + "."); }
   else if (o.trend) line("Trend", `${KEngine.TF_TAG[H.ctx]} ${wordOf(o.trend.context)} · ${KEngine.TF_TAG[H.set]} ${wordOf(o.trend.setup)} · ${KEngine.TF_TAG[H.trg]} ${wordOf(o.trend.trigger)}`);
-  if (o.plan) line("Plan", o.plan); line(o.status === ST.ENTRY ? "Now" : "Waiting for", o.next ? o.next + "." : "");
+  if (o.plan) line("Plan", o.plan); if(o.decision!=="NO TRADE") line(o.decision === "READY" ? "Now" : "Waiting for", o.next ? o.next + "." : "");
   if (o.blocks.length) line("Engine blocks it", o.blocks.map(b => b.text).join("; ") + ".");
   if (s) { line("For", s.reasonsFor.join("; ") + "."); if (s.against.length) line("Against", s.against.join("; ") + "."); line("Invalid if", s.invalidIf.join("; or ") + "."); }
   if (!s && o.plan) { const ev = KB.evidence(hz, d.symbol); if (ev) line("Tested record", cap(ev) + "."); }   /* a plan is shown with the horizon's measured record too, not only a full setup */
@@ -517,7 +526,7 @@ function render() { const d = data, m = d.mtf; $("hero").classList.add("gone"); 
   const hz = hzNow(), o = m.horizons[hz], H = KEngine.CFG.horizons[hz]; d.hz = hz;
   v.className = o.shown === ST.ENTRY ? "go" : ""; v.firstElementChild.textContent = (o.shown === ST.ENTRY ? "Paper entry, not a trade" : title(o.shown)) + " · " + H.say; v.lastElementChild.textContent = vtext(d);
   const dl = $("daily"); dl.textContent = ""; dl.append("Daily bias ", el("b", m.daily.trend === "bull" ? "up" : m.daily.trend === "bear" ? "dn" : "", m.daily.trend === "bull" ? "▲ up" : m.daily.trend === "bear" ? "▼ down" : "— unclear"), m.daily.level != null ? " since the " + (m.daily.kind === "CHoCH" ? "change of character" : "break") + " at " + fmt(m.daily.level, m.digits) : "");
-  [["auto", "AUTO"], ["scalp", "SCALP"], ["intraday", "INTRADAY"], ["swing", "SWING"]].forEach(([k2, lab]) => { const b = el("button", mode === k2 ? "on" : ""), sh = k2 === "auto" ? m.auto : SHORT[m.horizons[k2].shown] || "", t = el("b", k2 === "auto" ? "" : tone(m.horizons[k2].shown), sh);
+  [["auto", "AUTO"], ["scalp", "SCALP"], ["intraday", "INTRADAY"], ["swing", "SWING"], ["position", "POSITION"]].forEach(([k2, lab]) => { const b = el("button", mode === k2 ? "on" : ""), sh = k2 === "auto" ? m.auto : SHORT[m.horizons[k2].shown] || "", t = el("b", k2 === "auto" ? "" : tone(m.horizons[k2].shown), sh);
     b.append(el("small", "", lab), t); b.title = k2 === "auto" ? "Show whichever read is furthest along" : KEngine.CFG.horizons[k2].say + " read"; b.onclick = () => setMode(k2); bx.appendChild(b); });
   for (const h of HZS) cards.append(card(h));
   const done = o.steps.filter(s => s.done).length, nxt = o.steps.findIndex(s => !s.done); $("clab").textContent = cap(H.say) + " steps";
@@ -532,7 +541,7 @@ async function analyse(sym) { hush(); const id = runId; $("sym").value = sym; se
   try { const r = await KData.read(sym); if (id !== runId) return; process(r); data = r; try { localStorage.setItem("kairo_last", sym); } catch (e) {} render(); tape(); const hz = hzNow(); await setTf("D1", "Daily bias"); kick();
     await sayAll(KB.read(r, hz), pickTab(hz));
   } catch (e) { setState("sleeping"); const m = KData.LOCAL ? "I could not read the market. Check that MetaTrader 5 is open." : "I could not read " + SYMS[sym] + ": " + e.message + "."; log("Kairo", m + " (" + e.message + ")"); await sayAll([m]); if (e.needKey) openFeed(); } }
-const MODEW = [["scalp", /\bscalp/], ["intraday", /\bintra ?day|day ?trad/], ["swing", /\bswing/], ["auto", /\bauto/]];
+const MODEW = [["scalp", /\bscalp/], ["intraday", /\bintra ?day|day ?trad/], ["swing", /\bswing/], ["position", /\bposition/], ["auto", /\bauto/]];
 function handle(raw) { const t = raw.toLowerCase().trim(); if (!t) return;
   if (/\b(stop|quiet|enough)\b/.test(t)) return hush();
   const few = t.split(/\s+/).length <= 3, mw = few && data ? MODEW.find(p => p[1].test(t)) : null; if (mw) { log("You", raw); return setMode(mw[0], true); }
@@ -547,7 +556,7 @@ function handle(raw) { const t = raw.toLowerCase().trim(); if (!t) return;
   if (/analy[sz]e|look at|check|again|update|refresh/.test(t)) return analyse($("sym").value);
   if (/how are you|hello|\bhi\b|\bhey\b|good (morning|afternoon|evening)/.test(t)) return sayAll(["I'm here and ready. Tell me which market to look at."]);
   const any = KB.answer(raw, data) || KB.status(raw, data); if (any) { log("You", raw); return sayAll(any); }
-  sayAll(["I can analyse a market, switch between the scalp, intraday and swing reads, tell you what I am waiting for, or answer from what has been tested. Try: analyse gold, or, what works?"]); }
+  sayAll(["I can analyse a market, switch between the scalp, intraday, swing and position reads, tell you what I am waiting for, or answer from what has been tested. Try: analyse gold, or, what works?"]); }
 for (const m in KBrain.MODELS) { const o = document.createElement("option"); o.value = m; o.textContent = KBrain.MODELS[m]; $("brainmodel").appendChild(o); }
 function openFeed() { $("brainmodel").value = KBrain.model(); pickVoice(); $("voiceinfo").textContent = KVoice.status(); keyFormShow(false); renderKeys(); riskFill(); $("feedbox").showModal(); }
 /* API keys: one list; "Add API key" picks the service. Each key stays in this browser and is sent only to its own service. */
@@ -624,13 +633,13 @@ async function boardTick(speak) { if (Date.now() - boardT < 25000) return; board
   const bd = $("board"); bd.hidden = rows.length < 2; bd.textContent = ""; const calls = []; let openSyms = []; try { openSyms = J ? J.list().filter(e => !e.outcome).map(e => e.symbol) : []; } catch (e) {}
   for (const r of rows) { const bt = document.createElement("button"), a = document.createElement("b"), c2 = document.createElement("span"), other = !data || r.symbol !== data.symbol;
     const oh = r.mtf && r.mtf.horizons ? r.mtf.horizons[r.mtf.auto] : null, sn = oh && Array.isArray(oh.steps) && oh.steps.length ? oh.steps.filter(q => q.done).length + "/" + oh.steps.length : "";
-    a.textContent = r.symbol; c2.textContent = r.status ? (SHORT[r.status] || "") + (r.side ? " " + r.side : "") + (r.horizon && r.status !== ST.NONE && r.status !== ST.SCAN ? " · " + r.horizon : "") : "no read";
+    a.textContent = r.symbol; c2.textContent = r.status ? (r.status === ST.ENTRY ? "review" : SHORT[r.status] || "") + (r.side ? " " + r.side : "") + (r.horizon && r.status !== ST.NONE && r.status !== ST.SCAN ? " · " + r.horizon : "") : "no read";
     const top = document.createElement("span"), seg = document.createElement("i"); top.className = "t1"; seg.className = "seg";
     if (sn) { const [dn, tot] = sn.split("/").map(Number); for (let q = 0; q < tot; q++) { const u = document.createElement("s"); if (q < dn) u.className = "on"; seg.append(u); } seg.title = sn + " steps"; seg.setAttribute("aria-label", dn + " of " + tot + " steps done"); const nn = document.createElement("small"); nn.textContent = sn; seg.append(nn); }
     top.append(a, seg); if (r.side) c2.className = r.side;
-    bt.className = (r.side || "") + (!other ? " cur" : "") + (r.status === ST.ENTRY ? " go" : ""); bt.append(top, c2); bt.onclick = () => analyse(r.symbol); bd.append(bt);
+    bt.className = (r.side || "") + (!other ? " cur" : ""); bt.append(top, c2); bt.onclick = () => analyse(r.symbol); bd.append(bt);
     if (other && J && r.mtf && openSyms.includes(r.symbol)) { let ch = []; try { ch = J.update(r.symbol, r.mtf, r.frames) || []; } catch (e) {} calls.push(...exitCalls(ch, r.name, r.digits)); }   // paper trades on the other markets are settled here too
-    if (other && r.status === ST.ENTRY && r.id && mark(r.id + "|entry")) calls.push("Heads up: " + r.name + " has a confirmed " + r.horizon + " " + r.side + " entry. Tap it on the list to see the plan. Paper only.");
+    if (other && r.status === ST.ENTRY && r.id && mark(r.id + "|review")) calls.push(r.name + " has a pattern to review. Paper risk checks are pending.");
     if (Math.abs(r.spike) >= 1.5 && spikeSaid[r.symbol] !== r.bar) { spikeSaid[r.symbol] = r.bar; calls.unshift(moveSay(r)); } }
   const nw = KData.news(); if (nw.length) { const n = nw[0], d = document.createElement("small"); d.style.cssText = "grid-column:1/-1;color:var(--dim);font-size:11px;padding:2px 2px 0"; d.textContent = "Next big news: " + n.cur + " at " + new Date(n.t * 1000).toTimeString().slice(0, 5) + " · " + n.name; bd.append(d); bd.hidden = false; }
   for (const n of nw) { const left = n.t * 1000 - Date.now(), k = n.cur + n.t; if (left > 0 && left <= 15 * 60000 && !newsSaid[k]) { newsSaid[k] = 1; calls.unshift("Big " + n.cur + " news in about " + Math.max(1, Math.round(left / 60000)) + " minutes: " + n.name + ". Expect a sudden move and a wide spread."); } }

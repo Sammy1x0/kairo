@@ -55,7 +55,11 @@ export function computeCostPrice(sym, entryPrice, spreadBase, asOfSec, costs = D
 
 function summarizeTrades(trades) {
   const n = trades.length;
-  if (!n) return { n: 0, wins: 0, winRate: 0, totalR: 0, avgR: 0, profitFactor: 0, maxDrawdownR: 0, sharpeR: 0, avgMae: 0, avgMfe: 0 };
+  if (!n) {
+    const empty = {n:0,wins:0,avgR:null,totalR:0};
+    return {...empty,winRate:null,profitFactor:null,maxDrawdownR:0,sharpeR:null,avgMae:null,avgMfe:null,
+      byHtfAlignment:{withTrend:{...empty},counterTrend:{...empty}}};
+  }
   let wins = 0, totalR = 0, grossWin = 0, grossLoss = 0, eq = 0, peak = 0, maxDd = 0, maeSum = 0, mfeSum = 0;
   for (const t of trades) {
     const r = t.r;
