@@ -6,6 +6,12 @@ Updated: 2026-12-21 (Africa/Lagos)
 
 Continue the Kairo intelligence upgrade without rebuilding working components. Preserve Antigravity's fixes, repair data/chart regressions, improve deterministic market structure, indicators, adaptive regime/strategy selection, multi-timeframe decisions, risk controls, KJournal/backtesting, Gemini tool calling and usage efficiency. Kairo must prefer `NO TRADE` when evidence or data is insufficient, never invent market facts, and must not enable automated live trading or incur unapproved costs.
 
+## Standing requirements for every continuation
+
+- Resume from this handoff, git status -sb, git log -5 --oneline and the relevant diffs. Preserve verified Astra, Claude and Antigravity work. Reuse tests and evidence, avoid repeated audits, unnecessary agents, research, rewrites and Gemini calls. Batch targeted checks before full regression. Never trade away accuracy, testing or capital protection to conserve usage.
+- On each instrument evaluate applicable strategies together and all four horizons independently. Compare actual confirmation, internal/external structure, regime fit, local obstacles, net R after costs, matched historical expectancy and execution feasibility. Choose the best supported eligible paper opportunity or wait. Never force direction, tiny stops, distant targets or approval from scarce samples. Explain alternatives, missing evidence, source, freshness and invalidation. Preserve chart studies, monitor, feeds and forward validation.
+- At every meaningful milestone record files, decisions and rationale, evidence, open tasks, blockers and exact continuation commands here. Commit and push only tested changes on the authorized continuation branch. Verify remote HEAD equals the commit and local tree. Checkpoint early if resources run low. Keep incomplete work isolated, record any push failure and preserve a patch. No history rewrites, secrets, unapproved spend, live automation or production deployment.
+
 ## Recovered repository state
 
 - Authoritative checkout: `/workspace/scratch/kairo-full`
@@ -94,10 +100,18 @@ Keep paper-only. Preserve deterministic facts and separate interpretation, avoid
 - kairo-position.js and index.html use the existing canvas and risk model. Engine plans and open paper positions draw automatic entry, SL, TP areas and R, with costs and cash estimates for sized plans. Long/short copies accept manual order, entry, stop, target, lots and optional broker inputs. No top-up of missing balances or inferred margin. No submission, decision override or journal writes from this tool.
 - WebKit caught delayed spoken narration replacing a manually chosen interval. Manual chart controls now take priority. Extended tests/chart-smoke.js passed at 1366×850 and 390×844 (python3 tests/webkit_smoke.py 926d52b7 under GTK). Verified both actual shaded canvas regions, long/short quote sides, edits, pending threshold semantics, minimum size, invalid reset, unchanged decisions, all chart/navigation and expiry checks. Synthetic UI levels are test-only.
 
+### Observation time and forward measurement (parent badb4c6e verified on GitHub)
+
+- kairo-engine.js ends confirmation on the next trigger interval even if the next bar is delayed. index.html distinguishes the observed bid from the signal close. kairo-risk.js rejects a quote from outside the forming trigger candle or before confirmation.
+- kairo-journal.js uses the observed bid and excludes extrema already present on entry, and excludes undated exit-bar extremes. Plan-based MAE/MFE are lower bounds. Kept legacy excursion semantics for older records. tests/capital.test.mjs added synchronization and path regressions.
+- 25/25 passed with node --test tests/{capital,track2,intelligence}.test.mjs.
+
 ## Outstanding work in priority order
 
-1. Consolidate validation. Run node --test tests/*.test.mjs. Report split/condition metrics from node backtest/snapshot.mjs a5e13c0b USDCAD EURUSD GBPUSD BTCUSD. Check candle and cost parity, censoring, forward testing and remaining execution edge cases.
-2. Live MT5 account, Gemini and external providers unverified. Obtain longer synchronized history and archived event times. Shell push lacks credentials, authenticated connector works. No deployment.
+1. Replace timeframe-order ties and pre-risk candidate picking in kairo-engine.js opportunity/read and index.html process with evidence and feasibility comparison before recording any entries. Preserve hard conflict gates, prohibit unverified strategy promotion. Exercise simultaneous horizons, alternatives, historical filters and insufficient data.
+2. Align alerts/check.mjs timing and paper settlement with KRisk/KJournal. Test offline only. It still uses legacy eligibility and duplicates exit logic. No messages.
+3. Add split/condition metrics to backtest/snapshot.mjs. Run node backtest/snapshot.mjs a5e13c0b USDCAD EURUSD GBPUSD BTCUSD, node --test tests/*.test.mjs and python3 tests/webkit_smoke.py 926d52b7 under GTK.
+4. Live MT5 account, Gemini and external providers unverified. Need longer synchronized history and archived event times. Authenticated connector works for checkpoints. No deployment.
 
 ## Checkpoint policy
 

@@ -470,7 +470,7 @@ const KEngine = (() => {
     let hitStop = false, hitT1 = false; for (let u = c.trig.i + 1; u < T.n && !hitStop && !hitT1; u++) { const b = T.bars[u]; if (dir > 0 ? b[3] <= stopChart : b[2] >= stopChart) hitStop = true; else if (dir > 0 ? b[2] >= t1.p : b[3] <= t1.p) hitT1 = true; }
     if (!hitStop && !hitT1) { if (dir > 0 ? px <= stopChart : px >= stopChart) hitStop = true; else if (dir > 0 ? px >= t1.p : px <= t1.p) hitT1 = true; }
     const ageBars = T.n - 1 - c.trig.i, moved = Rm > 0 ? dir * (px - entry) / Rm : 0, entryMax = entry + dir * cfg.chase * Rm;
-    const status = hitStop ? STATUS.INVALID : hitT1 || ageBars > 0 || moved > cfg.chase ? STATUS.MISSED : blocks.length ? STATUS.NONE : STATUS.ENTRY;
+    const status = hitStop ? STATUS.INVALID : hitT1 || ageBars > 0 || ctx.now >= cut + TF_SEC[H.trg] || moved > cfg.chase ? STATUS.MISSED : blocks.length ? STATUS.NONE : STATUS.ENTRY;
     const live = status === STATUS.ENTRY || (status === STATUS.NONE && !hitStop && !hitT1 && ageBars === 0 && moved <= cfg.chase);
     const want = dir > 0 ? "bull" : "bear", withContext = Cx.trend === want, withSetup = Sx.trend === want, withDaily = Dx ? Dx.trend === want : null, word = t => t === "bull" ? "up" : t === "bear" ? "down" : "unclear";
     forIt.push(`${TF_SAY[H.trg]} candle closed ${dir > 0 ? "above" : "below"} ${f(c.trig.br.level)} (${c.trig.br.kind === "CHoCH" ? "change of character" : "break of structure"})`);
@@ -551,8 +551,8 @@ const KEngine = (() => {
     else if (o.status === STATUS.SETUP || o.status === STATUS.CONFIRM || (o.status === STATUS.INVALID && !s)) lines.push(o.plan);
     else if (o.blocks.length && !s) lines.push(`No ${H.say} read: ${o.blocks[0].text}.`);
     else if (s) { lines.push(`${s.status === STATUS.ENTRY ? "Entry confirmed" : s.status === STATUS.MISSED ? "Entry missed" : s.status === STATUS.INVALID ? "Setup invalidated" : "No trade"}: a ${H.say} ${s.side}${s.trendFollowing ? " with the trend" : ", against the " + TF_SAY[H.ctx] + " trend"}, from the ${s.where}.`);
-      lines.push(`Entry ${f(s.entry)}, stop loss ${f(s.stop)}, first target ${f(s.t1)}, which is ${s.rr1} times the risk after the spread, second target ${s.singleTarget?"unavailable":f(s.t2)}.`);
-      if (s.status === STATUS.ENTRY) lines.push(`It is good only up to ${f(s.entryMax)}. Past that, leave it.`);
+      lines.push(`Signal close ${f(s.entry)}, stop loss ${f(s.stop)}, first target ${f(s.t1)}, which is ${s.rr1} times the risk after the spread, second target ${s.singleTarget?"unavailable":f(s.t2)}.`);
+      if (s.status === STATUS.ENTRY) lines.push(`Review bid limit ${f(s.entryMax)}. A fresh quote and risk approval are still required.`);
       else if (s.status === STATUS.MISSED) lines.push("Price has already moved on or too much time has passed, so I do not chase it.");
       else if (s.status === STATUS.INVALID) lines.push("Price reached the stop level, so that idea is finished.");
       else lines.push(`I block it because ${s.blocks.map(b => b.text).join(", and ")}.`);

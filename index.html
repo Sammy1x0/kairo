@@ -540,7 +540,7 @@ function process(r) { const m = r.mtf, calls = []; if (!m) return calls; const s
     if (!o.id) continue;
     if (o.status === ST.CONFIRM || o.status === ST.ENTRY) mark(o.id + "|seen");
     if (o.decision === "READY" && s && mark(o.id + "|entry")) { const g = KB.gateSay(o);
-      calls.push(`Entry confirmed on ${r.name}: a ${H.say} ${s.side}${s.trendFollowing ? " with the trend" : ", against the " + KEngine.TF_SAY[H.ctx] + " trend"}.`, `Entry ${f(s.entry)}, stop loss ${f(s.stop)}, first target ${f(s.t1)}. Good only up to ${f(s.entryMax)}.`, ...(g ? [g] : []), "Paper only."); }
+      calls.push(`Entry confirmed on ${r.name}: a ${H.say} ${s.side}${s.trendFollowing ? " with the trend" : ", against the " + KEngine.TF_SAY[H.ctx] + " trend"}.`, `Paper bid ${f(o.risk.plan.entry)}, stop loss ${f(s.stop)}, first target ${f(s.t1)}. Bid limit ${f(s.entryMax)}.`, ...(g ? [g] : []), "Paper only."); }
     else if (o.status === ST.INVALID && said.includes(o.id + "|seen") && mark(o.id + "|invalid")) calls.push(`Setup invalidated on ${r.name}: the ${H.say} ${s ? s.side + " " : ""}idea is finished.`); }
   return calls; }
 const sig = d => { const m = d.mtf; return m ? JSON.stringify([mode, m.auto, m.daily.trend, KEngine.TFS.map(t=>m.tf[t]?.lastT), d.newsRead?.t, d.newsRead?.pending, HZS.map(hz => { const o = m.horizons[hz]; return [o.id, o.decision, o.risk?.plan?.entry, o.status, o.shown, o.next, o.blocks.map(b => b.code), o.risk ? [o.risk.ok, o.risk.lots, o.risk.blocks.map(b => b.code)] : 0, o.paper ? o.paper.status : 0]; })]) : "none"; };

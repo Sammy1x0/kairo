@@ -112,7 +112,15 @@ const KJournal = (() => {
     }
 
     const result=(e,p)=>e.plan?riskMath.unitPnl(e.plan,p)/e.plan.lossPerStep:(e.dir*(p-e.entry)-e.spread)/e.risk;
+    // Price excursion in risk units. With OHLC alone the path inside the exit
+    // candle is unknown. Report bounds from prices known to precede settlement.
+    function excursion(e,high,low) {
+      const adv=e.dir>0 ? e.entry-low : high-e.entry, fav=e.dir>0 ? high-e.entry : e.entry-low;
+      e.mae=r3(Math.max(e.mae || 0,adv/e.risk));
+      e.mfe=r3(Math.max(e.mfe || 0,fav/e.risk));
+    }
     function settle(d, e, reason, price, t) {
+      if(e.plan) excursion(e,price,price);
       let r = !e.plan && reason === "stop" && !e.t1Hit && (e.dir > 0 ? price >= e.stopChart : price <= e.stopChart) ? -1 : result(e,price);
       if (e.t1Hit) { const w=e.firstFraction??.5; r = w * result(e,e.t1Chart) + (1-w) * r; }
       const usd = e.taken && fin(e.lossUsd) ? r2(r * e.lossUsd) : null;
@@ -132,11 +140,16 @@ const KJournal = (() => {
         const sec = TF_SEC[e.triggerTf], bs = cache[e.triggerTf] || (cache[e.triggerTf] = closedBars(e.triggerTf, read, bars)); let touched = false;
         const t2Chart = fin(e.t2Chart) ? e.t2Chart : fin(e.t2) ? (e.dir > 0 ? e.t2 : e.t2 - e.spread) : null;
         const hasT2 = fin(t2Chart) && e.dir * (t2Chart - e.t1Chart) > 0;
-        for (const b of bs) { const [t, o, h, l, c] = b; if (t < e.confirmedT || t <= e.lastBarT) continue; touched = true;
+        for (const b of bs) { let [t, o, h, l, c] = b; if (t < e.confirmedT || t <= e.lastBarT) continue; touched = true;
+          const before=e.plan?.observed;
+          if(before?.t===t) {
+            o=e.entry;
+            if(h<=before.high) h=Math.max(o,c);
+            if(l>=before.low) l=Math.min(o,c);
+          }
           if (fin(e.expiresT) && t >= e.expiresT) { settle(d, e, "time", o, t); break; }                                                  // data gap past the time stop: out at the first price seen
-          const adv = e.dir > 0 ? (e.entry - l) / e.risk : (h - e.entry) / e.risk;
-          const fav = e.dir > 0 ? (h - e.entry) / e.risk : (e.entry - l) / e.risk;
-          e.mae = r3(Math.max(e.mae || 0, adv)); e.mfe = r3(Math.max(e.mfe || 0, fav));
+          if(e.plan) e.excursionMode="observed lower bound";
+          else excursion(e,h,l); // legacy journal convention
           if (!e.t1Hit) {
             if (e.dir > 0 ? o <= e.stopChart : o >= e.stopChart) { settle(d, e, "stop", o, t); break; }                                   // opened beyond the stop: filled at the open, worse than 1 R
             if (e.dir > 0 ? l <= e.stopChart : h >= e.stopChart) { settle(d, e, "stop", e.stopChart, t + sec); break; }                   // stop first when one bar touches both
@@ -152,6 +165,7 @@ const KJournal = (() => {
             if (e.dir > 0 ? l <= be : h >= be) { settle(d, e, "breakeven", be, t + sec); break; }
             if (e.dir > 0 ? h >= t2Chart : l <= t2Chart) { settle(d, e, "target2", t2Chart, t + sec); break; }
           }
+          if(e.plan) excursion(e,h,l);
           if (fin(e.expiresT) && t + sec >= e.expiresT) { settle(d, e, "time", c, t + sec); break; }
           e.lastBarT = t; e.barsHeld++; if (e.status === ST.ENTRY) { e.status = ST.MANAGE; e.history.push({status:ST.MANAGE, t:t + sec}); } }
         if (touched) changed.push(e); }

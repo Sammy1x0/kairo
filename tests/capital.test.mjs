@@ -166,3 +166,20 @@ test("TP1 closes the minimum lot and odd volumes split by whole steps",()=>{
     assert.ok(Math.abs(out.usd-a.profitUsd)<.01);
   }
 });
+
+test("require the observed quote inside the exact current trigger candle",()=>{
+  const obs={now:1040,price:1.1,forming:[1000,1.099,1.103,1.0985,1.1]};
+  for(const x of [{forming:null},{forming:[700,1.1,1.1,1.1,1.1]}, {price:1.0984},{dataAgeSec:41}])
+    assert.ok(gate({...obs,...x}).blocks.some(b=>b.code==="SYNC"));
+  const risk=gate(obs), j=J.create();
+  assert.ok(risk.ok);
+  j.record(s,risk,{now:obs.now});
+  const [e]=j.update("EURUSD",{now:1300},{M5:[[1000,1.099,1.103,1.0985,1.1005]]});
+  assert.equal(e.mae,0);
+  assert.equal(e.mfe,.225);
+  const [done]=j.update("EURUSD",{now:1600},{M5:[[1300,1.1005,1.13,1.09,1.105]]});
+  assert.equal(done.outcome.reason,"stop");
+  assert.equal(done.outcome.mfe,.225); // no favorable post-exit extreme
+  assert.equal(done.outcome.mae,.901);
+  assert.equal(done.outcome.r,-1);
+});

@@ -201,8 +201,17 @@ const KRisk = (() => {
       out.plan=plan;
       if (!(chart>0 && fin(stop) && stop>0 && dir*(setup.entry-setup.stop)>0 && fin(plan.risk))) block("STOP","invalid structural stop");
       const observed=state.forming;
-      if(observed && (dir===1 ? observed[3]<=stop || observed[2]>=p1 : observed[2]>=stop || observed[3]<=p1))
-        block("MISSED","a boundary was reached before paper observation");
+      // The live quote must belong to the first candle after confirmation.
+      // Keep the extrema already seen so the journal can exclude pre-observation moves.
+      if(state.price!=null || observed!=null){
+        if(!Array.isArray(observed) || observed[0]!==setup.confirmedT ||
+           !(now-state.dataAgeSec>=setup.confirmedT) || ![observed[2],observed[3]].every(fin) ||
+           observed[3]>entry || observed[2]<entry)
+          block("SYNC","the current bid and trigger candle are not synchronized");
+        else if(dir===1 ? observed[3]<=stop || observed[2]>=p1 : observed[2]>=stop || observed[3]<=p1)
+          block("MISSED","a boundary was reached before paper observation");
+        else plan.observed={t:observed[0],high:observed[2],low:observed[3]};
+      }
       if (fin(setup.entryMax) && dir*(entry-setup.entryMax)>0) block("CHASE","price is past the entry limit");
       if (chart < MIN_STOP_SPREADS*spread) block("SPREAD","stop distance is under three spreads");
       if (![p1,p2].every(x=>fin(x)&&x>0) || dir*(p2-p1)<0 || !(rr[0]>0)) block("TARGET","invalid or uneconomic targets");
