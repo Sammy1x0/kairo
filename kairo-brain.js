@@ -45,7 +45,7 @@ const KBrain = (() => {
     return JSON.stringify({market:d.symbol, name:d.name, price:m.price, spread:m.spread, spread_source:d.spreadNote, read_time_utc:d.as_of_utc, price_source:d.source, engine:m.version, config:m.config, paper_only:true,
       news_read:d.newsRead ? {lean:d.newsRead.side, lean_starts_utc_epoch:d.newsRead.from, lean_ends_utc_epoch:d.newsRead.until, rule_tested_on_this_market:d.newsRead.tested, tested_record:d.newsRead.record, releases:d.newsRead.events.map(e => ({currency:e.cur, name:e.name, actual:e.actual, forecast:e.forecast, versus_forecast:e.s === null ? "no forecast" : e.s > 0 ? "above" : e.s < 0 ? "below" : "in line", past_releases_learned_from:e.n, used_in_lean:e.counts}))} : null,
       sudden_move:d.move && Math.abs(d.move.x) >= 1.5 ? {direction:d.move.move < 0 ? "down" : "up", times_a_normal_15_minute_candle:Math.round(Math.abs(d.move.x) * 10) / 10, from:d.move.from, to:d.move.to} : null,
-      daily_bias:{trend:w(m.daily.trend), since_break_at:m.daily.level, break_kind:m.daily.kind}, timeframe_trends:tfs, selected_horizon:d.hz || m.auto, best_horizon_now:m.auto, horizons:hzs,
+      daily_bias:{trend:w(m.daily.trend), since_break_at:m.daily.level, break_kind:m.daily.kind}, timeframe_trends:tfs, selected_horizon:d.hz || m.auto, best_horizon_now:m.auto, comparison:m.comparison || null, horizons:hzs,
       other_readings:(d.desk || []).map(x => ({reading:x.k, value:x.v, tested_record:x.ev}))}); }
   function collectAllowedNumbers(data, extra) {
     const allowed = new Set([0, 0.01, 0.1, 0.25, 0.35, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 10, 14, 15, 20, 30, 45, 60, 100, 120, 200, 300]);
@@ -81,7 +81,7 @@ const KBrain = (() => {
     const outputs = [];
     const decls = [
       {name:"get_journal_stats", description:"Get paper journal summary stats (settled count, win rate, average R by setup type).", parameters:{type:"OBJECT", properties:{}}},
-      {name:"get_horizon_detail", description:"Get full computed details for a specific horizon (scalp, intraday, or swing).", parameters:{type:"OBJECT", properties:{horizon:{type:"STRING", enum:["scalp", "intraday", "swing"]}}, required:["horizon"]}},
+      {name:"get_horizon_detail", description:"Get full computed details for a specific horizon (scalp, intraday, swing, or position).", parameters:{type:"OBJECT", properties:{horizon:{type:"STRING", enum:["scalp", "intraday", "swing", "position"]}}, required:["horizon"]}},
       {name:"get_news_read", description:"Get the current news-surprise read and upcoming/recent releases.", parameters:{type:"OBJECT", properties:{}}}
     ];
     const exec = (name, args) => {
