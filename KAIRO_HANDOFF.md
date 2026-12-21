@@ -23,67 +23,54 @@ Updated: 2026-12-21T20:11:00Z
      - Updated `kairo-brain.js` `SYSTEM` prompt to all four horizons (`scalp`, `intraday`, `swing`, `position` + `M30`) and added `confirmation_status`, `competing_candidates`, `empirical_standing`, and `stop_setup_atr` to `context()`.
   4. **Safety**: Live order execution remains disabled (`paper only`). No uncalibrated win probabilities are presented.
 
-- **Track 7 Completed in This Session (Autonomous, Zero PC/VPS Dependency)**:
-  1. **Autonomous Public Historical Data Validator (`backtest/public_history.mjs`)**:
-     - Fetches genuine, closed OHLCV + volume bars from Binance public REST API (`https://api.binance.com/api/v3/klines`) for `BTCUSDT` (`BTCUSD` proxy), `PAXGUSDT` (`XAUUSD` proxy), and `EURUSDT` (`EURUSD` proxy).
-     - Strictly tagged `source: "external_binance_spot"`, `brokerSpecific: false` so external proxy data is **never** mixed with or allowed to overwrite broker-specific MT5 `KB.EVIDENCE`.
-     - Skipped `stooq.com` (PoW bot verification gate, not bypassed) and `query1.finance.yahoo.com` (HTTP 429).
-  2. **Causal Market Reassessment (`KEngine.reassess` + `index.html`)**:
-     - Added pure deterministic `KEngine.reassess(prevRead, nextRead)` detecting `daily_trend` flips, `status_change`, `side_flip`, `block_change`, `preferred_horizon` shifts, and `conflict_change`.
-     - Wired into `watchTick()` in `index.html`: displays `reassessment.headline` inside `#comp` (`.creass`, `textContent` only) and queues deduplicated spoken alerts for daily trend flips and new pending confirmations.
-  3. **Owner Learning & Technical-vs-Empirical Distinction (`kairo-knowledge.js`, `kairo-brain.js`)**:
-     - Updated `KB.RULES` multi-timeframe engine entry to accurately state **7 timeframes (including M30) and 4 horizons (including position)**.
-     - Added `KB.standingLabel()` separating `"technically supported on this chart, but empirically unvalidated (paper only)"` from `"rejected in broker walk-forward testing"` and `"statistically validated out of sample"` so incomplete historical validation never disables normal market analysis.
-     - Added `KB.teach(d, hz)` and wired learning/comparison prompts (`teach me`, `bullish vs bearish`, `both sides`, `walk me through`, etc.) in `KB.answer()` to explain structure, exact daily flip level, invalidation/stop logic, market regime, competing scenarios, and empirical standing.
-     - Updated `KBrain` `SYSTEM` prompt to mirror both rules.
-  4. **Safety**: Live order execution remains disabled (`paper only`). No paid infrastructure or credentials added.
+- **Track 8 Completed — Stable Release (`e01be20` → Track 8, No Track 9 Initiated)**:
+  1. **`triggerVolume` Propagation & Causal `H4` Derivation (`backtest/replay.mjs`)**:
+     - Propagated `s.triggerVolume || null` onto `openTrade` and completed trade objects in `runReplay()`.
+     - Preserved optional column-5 volume in `deriveM30FromM15` and added exported causal `deriveH4FromH1(h1)`.
+  2. **Actual FX/Gold Public Historical Validation (`backtest/public_history.mjs`)**:
+     - Added Yahoo Finance provider (`--provider yahoo`) for actual `GBPUSD=X`, `EURUSD=X`, and `GC=F` (COMEX Gold Futures proxy with real volume), strictly tagged `source: "external_yahoo_finance"`, `brokerSpecific: false`.
+     - Added local disk caching under `/tmp/kairo_cache/` (6h TTL, `--no-cache` override), fixed `auditOk` and `maxDrawdownR` reporting, and added research-only `--scalp-diag` (`targetMode: "nearest"` vs `"beyond"` without altering production `CFG`).
+  3. **Broker-vs-External Price & Freshness Distinction (`index.html`, `kairo-brain.js`)**:
+     - `#src` now explicitly labels `Broker MT5` vs `External reference feed` with bar age (`fresh`, `Xm old`, `· stale for fast horizons`).
+     - `KBrain.context()` now exposes `broker_feed` and `data_age_minutes`.
+  4. **Safety & Primary Mission**: Kairo remains operational as an interactive multi-timeframe analysis assistant and trading tutor (`KB.teach`, `KB.standingLabel`, `KEngine.reassess`). Live order execution remains disabled (`paper only`). No manual MT5 exports or paid infrastructure required.
 
-## Autonomous External Public-Data Validation (`external_binance_spot`, `brokerSpecific: false`)
-Ran `node backtest/public_history.mjs --symbols BTCUSDT,PAXGUSDT,EURUSDT --out /tmp/public_validation.json` (`D1: 1000`, `H4/H1/M15: 2000`, `M30 (derived): 1000`, `M5: 1500`, `M1: 1200`; **106 total replayed trades**):
-- **Causal no-lookahead check**: `causalNoLookahead: true` on **12/12** `(symbol, horizon)` pairs.
-- **Results (distinct from broker MT5 feeds; conservative spot spreads applied)**:
-  - `BTCUSDT` (`BTCUSD` proxy, `n=42`): `scalp` `n=12, avgR=-0.16R` (`oos n=3, -0.16R`, `hold n=4, -0.76R`); `intraday` `n=5, avgR=+0.12R` (`oos n=2, +1.04R`); `swing` `n=11, avgR=-0.35R` (`breakout 3:+0.59R`, `range 6:-0.61R`); `position` `n=14, avgR=-0.11R` (`breakout 2:+1.06R`, `range 9:-0.34R`). All `inconclusive`.
-  - `PAXGUSDT` (`XAUUSD` proxy, `n=33`): `scalp` `n=4, avgR=-0.49R`; `intraday` `n=10, avgR=+0.48R` (`oos n=2, +0.47R`, `hold n=3, +0.51R`); `swing` `n=11, avgR=-0.32R`; `position` `n=8, avgR=+0.76R` (`breakout 2:+2.67R`). All `inconclusive`/`untested`.
-  - `EURUSDT` (`EURUSD` proxy, `n=31`): `scalp` `n=5, avgR=-0.86R, avgCostR=0.43R`; `intraday` `n=7, avgR=+0.20R, avgCostR=0.29R`; `swing` `n=13, avgR=-0.43R, avgCostR=0.08R`; `position` `n=6, avgR=+0.44R, avgCostR=0.02R`. All `inconclusive`.
-- **Key Findings**:
-  - Short-duration cost drag on `EURUSDT` was **0.43R/trade on scalp** vs **0.02R/trade on position** (~21x difference).
-  - External samples remain below the statistical gate (`OOS n < 30` per cell), so production parameters and broker MT5 `KB.EVIDENCE` were **not** altered.
-  - Note: `backtest/replay.mjs` trade records do not yet propagate `setup.triggerVolume`, so `byVolumeState` reported `unknown` (flagged for Track 8).
+## Autonomous External FX/Gold Validation (`external_yahoo_finance`, `brokerSpecific: false`)
+Ran `node backtest/public_history.mjs --provider yahoo --symbols GBPUSD,EURUSD,XAUUSD --scalp-diag --out /tmp/yahoo_fx_gold_validation.json` (`D1: 1000`, `H1: 2500`, `H4 (derived): 644–675`, `M15: 1800`, `M30 (derived): 901`, `M5: 2000`; **66 total replayed trades**):
+- **Causal no-lookahead check**: `causalNoLookahead: true` on **9/9** `(symbol, horizon)` pairs.
+- **Results (distinct from broker MT5 feeds; conservative spreads + \$7/lot commission)**:
+  - `GBPUSD` (`GBPUSD=X`, `auditOk: false` — minor external FX bar quirks, `n=16`): `intraday` `n=6, avgR=-0.04R, maxDD=2.20R, cost=0.26R` (`untested`); `swing` `n=8, avgR=-0.49R, maxDD=5.13R, cost=0.06R` (`untested`); `position` `n=2, avgR=-1.02R, maxDD=2.04R, cost=0.03R` (`inconclusive`).
+  - `EURUSD` (`EURUSD=X`, `auditOk: false`, `n=23`): `intraday` `n=8, avgR=-0.55R, maxDD=4.46R, cost=0.30R` (`inconclusive`); `swing` `n=10, avgR=-0.38R, maxDD=3.78R, cost=0.07R` (`inconclusive`); `position` `n=5, avgR=+0.24R, maxDD=1.01R, cost=0.02R` (`inconclusive`).
+  - `XAUUSD` (`GC=F`, `auditOk: true`, real COMEX volume, `n=27`): `intraday` `n=8, avgR=-0.55R, maxDD=4.40R, cost=0.04R` (`range 7:-0.71R`, `vol: expanding 2:-1.02R, normal 6:-0.39R`); `swing` `n=14, avgR=-0.17R, maxDD=6.22R, cost=0.01R` (`breakout 2:+1.23R, range 9:-0.40R`, `vol: expanding 3:+0.49R, normal 6:-0.70R, thin 4:+0.35R, unknown 1:-1.00R`); `position` `n=5, avgR=-0.63R, maxDD=3.15R, cost=0.00R` (`vol: expanding 2:-0.21R, normal 3:-0.91R`). All `inconclusive`.
+- **Scalping / Intraday Negative Expectancy Diagnosis (no overfitting, production `CFG` unchanged)**:
+  - **Cost drag dominates short-duration FX**: `0.26R–0.30R/trade` on Yahoo intraday (`0.43R/trade` on Binance `EURUSDT` scalp) vs `0.02R–0.03R/trade` on position (~10–21× higher).
+  - **On gold (`GC=F`)**, cost drag was tiny (`0.04R`), but `range` trades lost `-0.71R` (n=7).
+  - Research-only `targetMode: "nearest"` vs `"beyond"` yielded **identical** counts and expectancy on all three pairs, so no parameter change is justified.
 
-## Genuine Broker MT5 Data Validation Results (`GBPUSD`, `EURUSD`, `XAUUSD`)
-Validated via `node backtest/mt5_workflow.mjs --mt5 /tmp/feed_mt5.json --fast /tmp/feed_fast.json --symbols GBPUSD,EURUSD,XAUUSD`:
-- **Causal no-lookahead check**: `causalNoLookahead: true` on **all 12** `(symbol, horizon)` pairs.
-- **Rolling live feed window**: `D1: 285`, `H4: 516`, `H1: 690`, `M30 (derived): 345`, `M15: 690`, `M5: 300`, `M1: 300`.
-- **Rolling-window replay results (net of spread, rollover, slippage, and \$7/lot commission)**:
-  - `GBPUSD`: `scalp` `n=1, avgR=-1.17R, maxDD=1.17R, cost=0.32R` (`untested`); `intraday` `n=0` (`untested`); `swing` `n=5, avgR=+0.08R, maxDD=2.06R, cost=0.05R` (`breakout:3, range:2`, `inconclusive`); `position` `n=3, avgR=-0.46R, maxDD=2.03R, cost=0.02R` (`pullback:1, range:2`, `untested`).
-  - `EURUSD`: `scalp` `n=0` (`untested`); `intraday` `n=0` (`untested`); `swing` `n=4, avgR=+0.15R, maxDD=2.08R, cost=0.06R` (`breakout:1, momentum:1, range:2`, `inconclusive`); `position` `n=3, avgR=+0.24R, maxDD=0.50R, cost=0.02R` (`breakout:1, pullback:1, range:1`, `inconclusive`).
-  - `XAUUSD`: `scalp` `n=2, avgR=-0.39R, maxDD=0.82R, cost=0.09R` (`untested`); `intraday` `n=1, avgR=-0.62R, maxDD=0.62R, cost=0.04R` (`untested`); `swing` `n=5, avgR=+0.59R, maxDD=1.71R, cost=0.01R` (`breakout:1, range:3, sweep:1`, `inconclusive`); `position` `n=1, avgR=+2.79R, maxDD=0R, cost=0.01R` (`breakout:1`, `inconclusive`).
-- **Empirical Confidence Gate Decision**: Every rolling-window pair returned `sampleAdequateForLiveOverride: false` (`untested` / `inconclusive`), preserving the larger pre-registered `KB.EVIDENCE` baseline (`OOS n=25..275`, all `REJECTED` or `INCONCLUSIVE`).
-- **Live `GBPUSD` duplicate check**: `intraday.others` now contains unique candidates only (`range sell`, `sweep sell`, `range buy`, `pullback buy`).
+## Earlier Validation Snapshots (Preserved)
+- **Binance public spot (`external_binance_spot`, `brokerSpecific: false`, 106 trades, `causalNoLookahead: 12/12`)**:
+  - `BTCUSDT` (`n=42`): `scalp` −0.16R, `intraday` +0.12R, `swing` −0.35R, `position` −0.11R.
+  - `PAXGUSDT` (`XAUUSD` proxy, `n=33`): `scalp` −0.49R, `intraday` +0.48R, `swing` −0.32R, `position` +0.76R.
+  - `EURUSDT` (`EURUSD` proxy, `n=31`): `scalp` −0.86R (`cost 0.43R`), `intraday` +0.20R (`cost 0.29R`), `swing` −0.43R (`cost 0.08R`), `position` +0.44R (`cost 0.02R`).
+- **Broker MT5 rolling feed (`GBPUSD`, `EURUSD`, `XAUUSD`, `causalNoLookahead: 12/12`)**: all rolling windows remained `n=0–5` (`untested`/`inconclusive`); pre-registered `KB.EVIDENCE` baseline (`OOS n=25–275`, all `REJECTED`/`INCONCLUSIVE`) remains preserved.
 
-## Implemented & Tested vs Unvalidated
-- **Implemented & unit/integration tested (`30/30` passing)**: Multi-horizon engine (`scalp`, `intraday`, `swing`, `position`), `M1..D1` including derived `M30`, 5 strategies (`pullback`, `breakout`, `sweep`, `range`, `momentum`), `maxStopATR` / `WIDE_STOP`, `minStopATR`, `SPREAD`, `RR`, `STALE`, `CONTRADICTION`, candidate deduplication, causal tick-volume diagnostics, `KEngine.reassess` live monitoring, `KB.teach` / `KB.standingLabel`, cross-horizon conflict reporting & `say()` parity, chart label parity (`BLOCKED`/`INVALID`/`MISSED`), brain context grounding, paper journal & risk gate, causal MT5 workflow, and autonomous Binance public-data validator.
-- **Unvalidated**: Statistical profitability/expectancy (`OOS n >= 30`, `Holdout n >= 15`) on longer datasets; volume-state expectancy breakdown (pending `triggerVolume` propagation in `backtest/replay.mjs`).
-
-## Modified / Added Files (Track 7)
-- `backtest/public_history.mjs` (new)
-- `kairo-engine.js`
-- `kairo-knowledge.js`
-- `kairo-brain.js`
+## Modified / Added Files (Track 8)
+- `backtest/replay.mjs`
+- `backtest/public_history.mjs`
 - `index.html`
-- `tests/track7.test.mjs` (new)
+- `kairo-brain.js`
+- `tests/track8.test.mjs` (new)
 - `CHECKPOINT.md`
 - `KAIRO_HANDOFF.md`
 
 ## Test Results
-- `node --test tests/*.test.mjs`: **30/30 passing** (Track 1: 6, Track 2: 4, Track 3: 4, Track 4: 2, Track 5: 5, Track 6: 5, Track 7: 4).
+- `node --test tests/*.test.mjs`: **34/34 passing** (Track 1: 6, Track 2: 4, Track 3: 4, Track 4: 2, Track 5: 5, Track 6: 5, Track 7: 4, Track 8: 4).
 
-## Unresolved Problems / Blockers
-- Live order execution remains disabled by requirement (`paper only`).
-- Owner has no PC/VPS for manual MT5 exports; future research should rely on autonomous cloud/public-data pulls (`backtest/public_history.mjs`) and the live GitHub `feed` branch.
-- `backtest/replay.mjs` does not yet copy `setup.triggerVolume` onto trade records, so `byVolumeState` in `public_history.mjs` currently buckets trades as `unknown`.
+## Known Limitations & Release Status
+- Live order execution remains **disabled (`paper only`)**.
+- No strategy has passed out-of-sample validation (`OOS n >= 30`, `Holdout n >= 15`, positive net expectancy). Kairo clearly separates *technically supported, empirically unvalidated* chart reads from statistically validated strategies.
+- External reference feeds (`external_yahoo_finance`, `external_binance_spot`) are not identical to broker MT5 pricing/swaps and `GBPUSD=X`/`EURUSD=X` lack tick volume.
+- **Stable release complete**: do not start another large development track unless real broker data or live paper-journal outcomes reveal a concrete defect.
 
-## Exact Next Steps (Track 8 — Autonomous)
-1. Propagate `setup.triggerVolume` onto trade objects in `backtest/replay.mjs`, then re-run `backtest/public_history.mjs` with deeper `H4`/`H1`/`M15` windows (e.g. `4000–6000` bars per symbol individually) to hit `OOS n >= 30` and evaluate real volume-state expectancy (`expanding` vs `normal` vs `thin`).
-2. Add a GitHub Actions scheduled research/snapshot note or keep accumulating rolling MT5 bars on `feed` so broker-specific history deepens automatically without a PC/VPS.
-3. Evaluate `targetMode: "beyond"` vs `"nearest"` on external public data and compare cost drag (especially `scalp` vs `position`) without overfitting production parameters.
+## Continuation Reference
+If continuing later: review settled paper-journal trades inside the app (`KJournal`), or re-run `node backtest/public_history.mjs --provider yahoo --symbols GBPUSD,EURUSD,XAUUSD` once fresher windows accumulate. Never alter production strategy parameters based on small samples.

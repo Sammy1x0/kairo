@@ -591,7 +591,9 @@ function render() { const d = data, m = d.mtf; $("hero").classList.add("gone"); 
   o.steps.forEach((s, i) => { const li = document.createElement("li"); li.className = s.done ? "done" : (i === nxt ? "next" : ""); li.style.animationDelay = (i * 70) + "ms"; li.textContent = cap(s.name); ol.appendChild(li); });
   $("cnum").textContent = done + " / " + (o.steps.length || 6); requestAnimationFrame(() => $("prog").firstElementChild.style.width = (o.steps.length ? done / o.steps.length * 100 : 0) + "%");
   const dk = $("desk"); dk.textContent = ""; $("deskh").hidden = !(d.desk || []).length; (d.desk || []).forEach(x => { const r = document.createElement("div"), a = document.createElement("small"), b = document.createElement("b"), e = document.createElement("em"); a.textContent = x.k; b.textContent = x.v; b.className = x.tone || ""; e.textContent = x.ev; r.append(a, b, e); dk.appendChild(r); });
-  $("src").textContent = "Prices: " + d.source + ". Spread: " + d.spreadNote + ". Read: " + m.version + " / " + m.config + "."; }
+  const feedTag = d.broker ? "Broker MT5" : "External reference feed";
+  const ageTag = Number.isFinite(d.data_age_min) ? (d.data_age_min <= 2 ? "fresh" : d.data_age_min + "m old" + (d.data_age_min > 15 ? " · stale for fast horizons" : "")) : "age unknown";
+  $("src").textContent = `${feedTag} (${ageTag}): ${d.source}. Spread: ${d.spreadNote}. Read: ${m.version} / ${m.config}.`; }
 function setMode(k2, speak) { mode = k2; try { localStorage.setItem("kairo_mode", k2); } catch (e) {} if (!data) return; render(); const hz = hzNow(); setTf(tabOf(hz)).then(() => kick()); if (speak && hz) { hush(); sayAll(KB.read(data, hz).slice(1), pickTab(hz)); } }
 /* while a read is spoken, show the tab each sentence is about */
 const pickTab = hz => s => { const H = KEngine.CFG.horizons[hz]; if (!H) return; if (/^On the daily/.test(s)) setTf("D1", "Daily bias"); else if (/^For the /.test(s)) setTf(H.ctx); else if (/^(Entry |It is good only)/.test(s)) setTf(H.trg); else if (/^(Nothing to work|Price is at|If price|No |Entry confirmed|Entry missed|Setup invalidated|The )/.test(s)) setTf(H.set); };

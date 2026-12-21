@@ -249,6 +249,7 @@ export function runReplay({
           mfe: Math.round(tr.mfe * 1000) / 1000,
           costTotal: roundTripCost,
           costR: tr.risk > 0 ? Math.round((roundTripCost / tr.risk) * 1000) / 1000 : 0,
+          triggerVolume: tr.triggerVolume || null,
         });
         openTrade = null;
       }
@@ -310,6 +311,7 @@ export function runReplay({
           mae: 0,
           mfe: 0,
           t1Hit: null,
+          triggerVolume: s.triggerVolume || null,
         };
       }
     }
@@ -439,8 +441,33 @@ export function deriveM30FromM15(m15) {
   const out = [];
   for (const b of m15) {
     const t30 = Math.floor(b[0] / 1800) * 1800, last = out.length ? out[out.length - 1] : null;
-    if (last && last[0] === t30) { if (b[2] > last[2]) last[2] = b[2]; if (b[3] < last[3]) last[3] = b[3]; last[4] = b[4]; }
-    else out.push([t30, b[1], b[2], b[3], b[4]]);
+    const hasVol = b.length > 5 && Number.isFinite(b[5]) && b[5] >= 0;
+    if (last && last[0] === t30) {
+      if (b[2] > last[2]) last[2] = b[2];
+      if (b[3] < last[3]) last[3] = b[3];
+      last[4] = b[4];
+      if (hasVol) last[5] = (last.length > 5 ? last[5] : 0) + b[5];
+    } else {
+      out.push(hasVol ? [t30, b[1], b[2], b[3], b[4], b[5]] : [t30, b[1], b[2], b[3], b[4]]);
+    }
+  }
+  return out;
+}
+
+export function deriveH4FromH1(h1) {
+  if (!Array.isArray(h1) || h1.length < 8) return [];
+  const out = [];
+  for (const b of h1) {
+    const t4 = Math.floor(b[0] / 14400) * 14400, last = out.length ? out[out.length - 1] : null;
+    const hasVol = b.length > 5 && Number.isFinite(b[5]) && b[5] >= 0;
+    if (last && last[0] === t4) {
+      if (b[2] > last[2]) last[2] = b[2];
+      if (b[3] < last[3]) last[3] = b[3];
+      last[4] = b[4];
+      if (hasVol) last[5] = (last.length > 5 ? last[5] : 0) + b[5];
+    } else {
+      out.push(hasVol ? [t4, b[1], b[2], b[3], b[4], b[5]] : [t4, b[1], b[2], b[3], b[4]]);
+    }
   }
   return out;
 }

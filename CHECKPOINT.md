@@ -20,12 +20,17 @@ Updated: 2026-12-21
   - `kairo-engine.js`: `KEngine.reassess(prevRead, nextRead)` detecting daily flips, status changes, side flips, block changes, preferred horizon shifts, and conflict changes.
   - `kairo-knowledge.js` & `kairo-brain.js`: 7-TF/4-horizon `KB.RULES` update, `KB.standingLabel()` (technical-vs-empirical distinction), `KB.teach()` grounded owner lessons (`teach me`, `bullish vs bearish`).
   - `index.html`: live reassessment wired into `watchTick()` and rendered safely via `textContent` in `#comp` (`.creass`), zero DOM XSS sinks.
+- **Track 8 — Stable Release (Verified — `4/4` tests in `tests/track8.test.mjs`, `34/34` total)**:
+  - `backtest/replay.mjs`: `triggerVolume` propagated onto completed trades; `deriveH4FromH1` added and volume summed in `deriveM30FromM15`.
+  - `backtest/public_history.mjs`: Yahoo Finance provider (`GBPUSD=X`, `EURUSD=X`, `GC=F` with real volume, `brokerSpecific: false`), `/tmp/kairo_cache/` caching, `auditOk` + `maxDrawdownR` fixes, research-only `--scalp-diag` (`nearest` vs `beyond` identical). Validated 66 trades, `causalNoLookahead: 9/9`.
+  - `index.html` & `kairo-brain.js`: explicit `Broker MT5` vs `External reference feed` + freshness display (`broker_feed`, `data_age_minutes`), zero DOM XSS sinks.
+  - Live execution disabled (`paper only`). No Track 9 initiated.
 
 ## Validation Command
 ```bash
 node --test tests/*.test.mjs
 ```
-(`30/30` passing)
+(`34/34` passing)
 
 ## Details & Next Steps
 See `KAIRO_HANDOFF.md` and `AGENTS.md`.
