@@ -464,7 +464,7 @@ function process(r) { const m = r.mtf, calls = []; if (!m) return calls; const s
   calls.push(...exitCalls(changed, r.name, m.digits));
   const st = RISK ? KRisk.settings() : null, jstate = () => { try { return J ? J.state(now, st ? st.balanceUsd : null, {dayOffsetSec:st ? (st.dayOffsetHrs || 0) * 3600 : 0}) : {}; } catch (e) { return {}; } }; let js = jstate();
   for (const hz of HZS) { const o = m.horizons[hz], s = o.setup, H = KEngine.CFG.horizons[hz]; o.risk = null; o.paper = null; o.shown = o.status;
-    if (s && st) { try { o.risk = KRisk.evaluate(s, {settings:st, symbol:sym, now, spread:m.spread, spreadKnown:m.spreadKnown, dataAgeSec:Math.max(0, now - r.feedT), news:KData.news(), journal:js}); } catch (e) { o.risk = null; } }
+    if (s && st) { try { o.risk = KRisk.evaluate(s, {settings:st, symbol:sym, now, spread:m.spread, spreadKnown:m.spreadKnown, dataAgeSec:Math.max(0, now - r.feedT), news:KData.events(), journal:js}); } catch (e) { o.risk = null; } }
     if (s && s.status === ST.ENTRY && J) { try { const setTf = m.tf && m.tf[H.set], reg = setTf && setTf.regime;
       if (J.record(s, o.risk || {}, {symbol:sym, now, engine:m.version, config:m.config, balanceUsd:st ? st.balanceUsd : null,
         features:{er:reg ? reg.er : null, atrPct:reg ? reg.atrPct : null, regime:reg ? reg.label : null, newsLean:r.newsRead ? r.newsRead.side : null}})) js = jstate(); } catch (e) {} }
@@ -513,7 +513,7 @@ const wordOf = t => t === "bull" ? "up" : t === "bear" ? "down" : "unclear";
 let lastSig = "";
 function render() { const d = data, m = d.mtf; $("hero").classList.add("gone"); $("watch").hidden = false; headline(); setTimeout(() => { boardT = 0; boardTick(false); }, 400);
   const v = $("verdict"), cards = $("cards"), ol = $("steps"), bx = $("bias"); cards.textContent = ""; ol.textContent = ""; bx.textContent = ""; lastSig = sig(d);
-  if (!m) { v.className = ""; v.firstElementChild.textContent = "No read"; v.lastElementChild.textContent = "the read engine did not load"; $("daily").textContent = ""; $("src").textContent = "Prices: " + d.source + "."; return; }
+  if (!m) { v.className = ""; v.firstElementChild.textContent = "No read"; v.lastElementChild.textContent = d.engineError || "the read engine did not load"; $("daily").textContent = ""; $("src").textContent = "Prices: " + d.source + "."; return; }
   const hz = hzNow(), o = m.horizons[hz], H = KEngine.CFG.horizons[hz]; d.hz = hz;
   v.className = o.shown === ST.ENTRY ? "go" : ""; v.firstElementChild.textContent = (o.shown === ST.ENTRY ? "Paper entry, not a trade" : title(o.shown)) + " · " + H.say; v.lastElementChild.textContent = vtext(d);
   const dl = $("daily"); dl.textContent = ""; dl.append("Daily bias ", el("b", m.daily.trend === "bull" ? "up" : m.daily.trend === "bear" ? "dn" : "", m.daily.trend === "bull" ? "▲ up" : m.daily.trend === "bear" ? "▼ down" : "— unclear"), m.daily.level != null ? " since the " + (m.daily.kind === "CHoCH" ? "change of character" : "break") + " at " + fmt(m.daily.level, m.digits) : "");
@@ -641,7 +641,11 @@ async function watchTick() { if (!data || state === "speaking" || state === "thi
     const nr = r.newsRead; if (nr && nr.side && !nr.pending && mark("news|" + sym + "|" + nr.t)) calls.push(...KB.newsSay(r, null));   // a new news lean on this market, said once
     data = r; if (sig(r) !== lastSig) render(); else { r.hz = hzNow(); headline(); $("verdict").lastElementChild.textContent = vtext(r); }
     if (r.viewOnly && r.viewOnly[tf]) KData.extra(sym, tf).then(b => { if (data === r) { r.candles[tf] = b; draw(); } }).catch(() => {});
-    setTf(tf); if (calls.length) sayAll(calls.slice(0, 5), () => {}); } catch (e) {} }
+    setTf(tf); if (calls.length) sayAll(calls.slice(0, 5), () => {}); } catch (e) {
+      if (data !== prev) return;
+      data = {...prev, mtf:null, engineError:"Price refresh failed. Chart frozen. No trade.", verdict:"NO TRADE", setup:null, speech:["Price refresh failed. No trade."]};
+      render(); draw();
+    } }
 $("watch").onclick = async () => { const w = $("watch"); if (watchT) { clearInterval(watchT); watchT = 0; try { localStorage.removeItem("kairo_watch"); } catch (e) {} w.classList.remove("on"); setState(state); w.textContent = "Watch the markets"; try { wake && wake.release(); } catch (e) {} wake = null; return; }
   watchT = setInterval(watchTick, 15000); try { localStorage.setItem("kairo_watch", "1"); } catch (e) {} w.classList.add("on"); w.textContent = "Watching · tap to stop"; try { wake = await navigator.wakeLock.request("screen"); } catch (e) {}
   sayAll(["I'm watching " + (data ? data.name : "the market") + ($("board").children.length > 1 ? " and the other markets on the list" : "") + ", checking every " + (data && data.broker ? (data.every > 200 ? "five minutes" : "minute") + ", on your broker's chart" : data && data.every > 60 ? "two minutes" : "fifteen seconds") + ". Keep me open and I'll speak up when an entry is confirmed, a setup is invalidated, or a paper trade reaches its target or stop."]); };

@@ -173,6 +173,11 @@ const KEngine = (() => {
     const C = R[H.ctx], S = R[H.set], T = R[H.trg], D = R.D1, base = {horizon:hz, tfs:{context:H.ctx, setup:H.set, trigger:H.trg}, status:STATUS.NONE, id:null, setup:null, plan:null, next:null, blocks:[], steps:[], others:[]};
     const miss = [H.ctx, H.set, H.trg].filter(tf => !R[tf]); if (miss.length) { base.blocks.push({code:"DATA", text:`not enough ${miss.map(t => TF_SAY[t]).join(" and ")} bars for the ${H.say} read`}); return base; }
     const live = frames[H.trg], age = now - live[live.length - 1][0] - TF_SEC[H.trg];
+    const stale = [H.ctx,H.set,H.trg].find(tf => now - R[tf].lastT - 2 * TF_SEC[tf] > H.staleSec);
+    if (stale || (ctx.feedT != null && (!Number.isFinite(ctx.feedT) || ctx.feedT > now || now-ctx.feedT > H.staleSec))) {
+      base.blocks.push({code:"STALE", text:(stale || "quote") + " data is too old or has an invalid timestamp"}); return base;
+    }
+    if (ctx.invalid) { base.blocks.push({code:"DATA",text:ctx.invalid}); return base; }
     base.dataAgeSec = Math.max(0, Math.round(now - live[live.length - 1][0])); base.trend = {daily:D ? D.trend : null, context:C.trend, setup:S.trend, trigger:T.trend};
     base.steps = [{name:`${TF_SAY[H.ctx]} trend is clear`, done:!!C.trend}, {name:"a place to trade from", done:false}, {name:"price reaches it", done:false}, {name:`${TF_SAY[H.trg]} close confirms the turn`, done:false}, {name:"costs and targets leave room", done:false}, {name:"still close enough to enter", done:false}];
     if (age > H.staleSec) { base.blocks.push({code:"STALE", text:`the last ${TF_SAY[H.trg]} bar is ${Math.round((now - live[live.length - 1][0]) / 60)} minutes old, so the market is closed or the data is late`}); return base; }
@@ -257,15 +262,26 @@ const KEngine = (() => {
 
   /* ---- the whole read ---- */
   function read(sym, frames, opts) { opts = opts || {}; const cfg = opts.config || CFG, cache = opts.cache || null, R = {};
-    const closedTo = (tf, cut) => { const fr = frames[tf]; if (!fr || fr.length < 2) return null; let j = fr.length - 2;
+    const now = Number.isFinite(opts.now) ? opts.now : Math.floor(Date.now() / 1000);
+    const closedTo = (tf, cut = now) => { const fr = frames[tf]; if (!fr || fr.length < 2) return null;
+      // Live providers include one forming bar. Replay supplies a closed-only prefix.
+      let j = fr.length - (opts.closedOnly ? 1 : 2);
       if (cut != null) { const sec = TF_SEC[tf]; while (j >= 0 && fr[j][0] + sec > cut) j--; } if (j + 1 < cfg.minBars) return null;
-      const from = Math.max(0, j + 1 - cfg.win[tf]), key = tf + "|" + fr[j][0] + "|" + (j + 1 - from) + "|" + cfg.id; if (cache && cache.has(key)) return cache.get(key);
-      const out = scan(fr.slice(from, j + 1), tf, cfg); if (cache) { cache.set(key, out); if (cache.size > 400) cache.delete(cache.keys().next().value); } return out; };
-    for (const tf of TFS) R[tf] = closedTo(tf, null);
+      const from = Math.max(0, j + 1 - cfg.win[tf]), key = sym + "|" + tf + "|" + fr[j][0] + "|" + (j + 1 - from) + "|" + cfg.id;
+      const hit = cache?.get(key);
+      // Corrections can arrive with the same timestamps. Compare all closed bars on a cache hit.
+      if (hit && hit.bars.every((b,i) => b.length === fr[from+i].length && b.every((x,k) => x === fr[from+i][k]))) return hit;
+      const bars = fr.slice(from, j + 1);
+      const out = scan(cache ? bars.map(b => b.slice()) : bars, tf, cfg); if (cache) { cache.set(key, out); if (cache.size > 400) cache.delete(cache.keys().next().value); } return out; };
+    for (const tf of TFS) R[tf] = closedTo(tf);
     const low = ["M1", "M5", "M15", "H1", "H4", "D1"].find(tf => frames[tf] && frames[tf].length), lf = low ? frames[low] : null;
-    const px = Number.isFinite(opts.bid) ? opts.bid : lf ? lf[lf.length - 1][4] : NaN, now = Number.isFinite(opts.now) ? opts.now : Math.floor(Date.now() / 1000), dg = opts.digits == null ? 5 : opts.digits;
+    const px = Number.isFinite(opts.bid) ? opts.bid : lf ? lf[lf.length - 1][4] : NaN, dg = opts.digits == null ? 5 : opts.digits;
     const spread = Number.isFinite(opts.spread) ? Math.max(0, opts.spread) : Number.isFinite(opts.ask) && Number.isFinite(opts.bid) ? Math.max(0, opts.ask - opts.bid) : Math.max(0, opts.typicalSpread || 0);
-    const ctx = {cfg, sym, dg, px, now, spread, frames, news:opts.news || [], asOf:(tf, cut) => closedTo(tf, cut)};
+    const invalid = !(Number.isFinite(px) && px > 0) || (opts.bid != null && !Number.isFinite(opts.bid)) ||
+      (opts.ask != null && (!Number.isFinite(opts.ask) || !(opts.ask >= opts.bid))) ||
+      (opts.spread != null && (!Number.isFinite(opts.spread) || opts.spread < 0)) ||
+      TFS.some(tf => frames[tf]?.at(-1)?.[0] > now) ? "inconsistent quote or future bar" : null;
+    const ctx = {cfg, sym, dg, px, now, spread, frames, invalid, feedT:opts.feedT, news:opts.news || [], asOf:(tf, cut) => closedTo(tf, cut)};
     const horizons = {}; for (const hz in cfg.horizons) horizons[hz] = opportunity(hz, R, ctx);
     const score = o => ({[STATUS.ENTRY]:5, [STATUS.CONFIRM]:4, [STATUS.SETUP]:3, [STATUS.NONE]:o.setup ? 2 : 0, [STATUS.MISSED]:1, [STATUS.INVALID]:1, [STATUS.SCAN]:0}[o.status] || 0);
     const auto = ["scalp", "intraday", "swing"].reduce((best, hz) => score(horizons[hz]) > score(horizons[best]) ? hz : best, "scalp");

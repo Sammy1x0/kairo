@@ -215,7 +215,7 @@ export function runReplay({
       const causalNews = news.filter((n) => n.t <= closeT);
       const costInfo = computeCostPrice(symbol, c, baseSpread, closeT, costs);
       const read = KEngine.read(symbol, causalFrames, {
-        now: closeT,
+        now: closeT, closedOnly: true, bid: c,
         spread: costInfo.spread,
         news: causalNews,
         digits: symbol === "XAUUSD" || symbol === "BTCUSD" ? 2 : symbol.endsWith("JPY") ? 3 : 5,
@@ -287,7 +287,9 @@ export function walkForwardSplit(opts) {
  * identical setup IDs and levels whether future bars after `asOfSec` exist in `frames` or not.
  */
 export function verifyNoLookahead(symbol, frames, asOfSec, horizon = "intraday") {
-  const prefixFrames = sliceCausalFrames(frames, asOfSec);
+  // Independent linear reference path, unlike the binary-search slicer under test.
+  const prefixFrames = Object.fromEntries(Object.entries(frames).filter(([tf]) => TF_SEC[tf])
+    .map(([tf, bars]) => [tf, bars.filter(b => b[0] + TF_SEC[tf] <= asOfSec).slice(-320)]));
   const fullPlusFuture = {};
   for (const tf of Object.keys(frames)) fullPlusFuture[tf] = frames[tf];
   const slicedFuture = sliceCausalFrames(fullPlusFuture, asOfSec);
@@ -300,12 +302,13 @@ export function verifyNoLookahead(symbol, frames, asOfSec, horizon = "intraday")
     }
   }
 
-  const r1 = KEngine.read(symbol, prefixFrames, { now: asOfSec });
-  const r2 = KEngine.read(symbol, slicedFuture, { now: asOfSec });
+  const r1 = KEngine.read(symbol, prefixFrames, { now: asOfSec, closedOnly: true });
+  const r2 = KEngine.read(symbol, slicedFuture, { now: asOfSec, closedOnly: true });
   const s1 = r1.horizons[horizon].setup;
   const s2 = r2.horizons[horizon].setup;
   return {
-    ok: noFutureBar && (s1 ? s1.id : null) === (s2 ? s2.id : null) && (s1 ? s1.entry : null) === (s2 ? s2.entry : null),
+    ok: noFutureBar && JSON.stringify(prefixFrames) === JSON.stringify(slicedFuture) &&
+      JSON.stringify(r1.horizons[horizon]) === JSON.stringify(r2.horizons[horizon]),
     noFutureBar,
     prefixId: s1 ? s1.id : null,
     futureId: s2 ? s2.id : null,
