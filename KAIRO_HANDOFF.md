@@ -12,6 +12,13 @@ Continue the Kairo intelligence upgrade without rebuilding working components. P
 - On each instrument evaluate applicable strategies together and all four horizons independently. Compare actual confirmation, internal/external structure, regime fit, local obstacles, net R after costs, matched historical expectancy and execution feasibility. Choose the best supported eligible paper opportunity or wait. Never force direction, tiny stops, distant targets or approval from scarce samples. Explain alternatives, missing evidence, source, freshness and invalidation. Preserve chart studies, monitor, feeds and forward validation.
 - At every meaningful milestone record files, decisions and rationale, evidence, open tasks, blockers and exact continuation commands here. Commit and push only tested changes on the authorized continuation branch. Verify remote HEAD equals the commit and local tree. Checkpoint early if resources run low. Keep incomplete work isolated, record any push failure and preserve a patch. No history rewrites, secrets, unapproved spend, live automation or production deployment.
 
+## Continuation index
+
+- [AGENTS.md](AGENTS.md) governs safety, scope, usage, delivery, test and synchronization requirements. [BUILD_STATUS.md](BUILD_STATUS.md) is the short current status. [METHODS.md](METHODS.md) records objective definitions, sources, limitations and study design. CHECKPOINT.md is historical.
+- Verified predecessor 8201637260b78069da544448d76875ef960722f3 on codex/kairo-intelligence. The exact latest checkpoint is the containing commit. Use git log -1 --format=%H -- KAIRO_HANDOFF.md and verify against the remote branch. A file cannot embed its own final commit SHA.
+- Keep the existing MT5 feed and infrastructure independent from optional manual execution estimates. Do not change credentials, account settings, connection or laptop configuration. Verify symbol-specific units, cent versus standard lots, quote side, conversion, costs and margin. Never infer suitability from market validity.
+- Persist intended techniques and acceptance criteria before substantive changes. Update both continuity files, test, commit, push, then compare remote SHA and tree at each milestone. Conserve usage permanently. Preserve dedicated mobile pages and separate settings categories. Keep research isolated until meaningful out-of-sample evidence and approval exist.
+
 ## Recovered repository state
 
 - Authoritative checkout: `/workspace/scratch/kairo-full`
@@ -131,11 +138,16 @@ Keep paper-only. Preserve deterministic facts and separate interpretation, avoid
 - backtest/snapshot.mjs emits split order, config, realized R, costs checks, cohort metrics, folds and censoring. It asserts timestamps stay in their own split. tests/capital.test.mjs verifies gap vs price jump, unresolved split and opposing directions. Focused capital, track3 and paper passed 24/24. node --test tests/*.test.mjs passed 58/58. python3 tests/webkit_smoke.py 926d52b7 passed 1366×850 and 390×844, no runtime faults.
 - Reproduce with git fetch origin feed then node backtest/snapshot.mjs a5e13c0b USDCAD EURUSD GBPUSD BTCUSD USDJPY AUDUSD NZDUSD USDCHF XAUUSD. Run in two batches here. All 36 symbol/horizon checks passed independent prefix comparisons. Fixed adaptive-paper-3 rules, assumed spreads, 1.8× modeled rollover, quarter-spread slip per fill and USD 7/lot round trip. No dated event calendar, account or actual fills. 7,598 / 3,249 / 3,244 evaluations across 60/20/20 windows. Only one simulated opening, USDJPY position holdout, censored for missing interval. Zero settled including all three folds. Expectancy, drawdown, profit factor and win rate unavailable. Do not infer a live edge or loosen filters.
 
+### Continuity and scope (verified parent 82016372)
+
+- Recovered clean 82016372 including the GBPUSD case, pinned replay and 58 passing tests. AGENTS.md and BUILD_STATUS.md did not exist. Added both, indexed METHODS.md research, acceptance tests and decisions. No application, account or deployment changes.
+- Checks — Verified GitHub head against local history, documentation targets and staged whitespace. Retain prior test results unchanged.
+
 ## Outstanding work in priority order
 
-1. Obtain longer synchronized broker history with bid/ask, time zone, verified sessions and dated calendar availability. Preserve config and collect prospective paper outcomes. Investigate low eligibility with per-strategy trigger counts and gap coverage before evaluating any rule change. Never tune on this holdout or promote automatically.
-2. Confirm contract, account FX conversion, margin, costs, pending-ticket exposure and broker restrictions with authorized read-only data before any feasibility claims. The chart is a manual USD study, separate from MT5. Live Gemini, delivery, deployment and account integration remain unverified.
-3. Resume with git status -sb and git log -3 --oneline. Compare HEAD to remote codex/kairo-intelligence. Run the pinned feed checks above only when relevant code changes. Maintain this file and verify each push. No production deployment or live execution.
+1. Add isolated account estimates using verified per-symbol inputs, separate from paper approval and AI. Cover currency conversion, lot steps, costs, leverage, margin and stale quotes with targeted tests.
+2. Integrate the study and dedicated mobile navigation. Add a causal M30 view, independent frame explanations and regime evidence. Retain existing monitor, risk gates and charts.
+3. Measure strategy rejection counts, gap coverage and losing streaks. Test research-only setups against pinned history. Preserve the zero-settlement result and avoid tuning. Longer synchronized tick and calendar history, verified broker terms, live Gemini and delivery remain unavailable or unverified.
 
 ## Checkpoint policy
 

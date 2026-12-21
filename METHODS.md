@@ -1,0 +1,25 @@
+# Kairo methods and research register
+
+Only closed, available candles count. All levels refer to the observed venue. Strategies are hypotheses. No broker action or empirical promotion follows from a detected pattern.
+
+## Existing decision path
+
+KEngine scans confirmed swing pivots at internal and external scales, compares successive highs and lows, and distinguishes a close through structure from a wick excursion. A break against established direction is a change of character. A turn on a faster scale is not evidence that a slower one reversed. See kairo-engine.js scan, policy, localConflict and finalise for authoritative thresholds. KB and Gemini may explain verified data only.
+
+- Trend continuation uses a pullback to a measured zone, reaction and trigger break. Range mean reversion requires a boundary turn with room before the middle or opposing edge. A sweep requires a breach and reclaim followed by a structural shift. A breakout needs displacement and a valid retest. Momentum, expansion, sessions and candle rejection are contextual evidence. Fractals need right-side confirmation. Supply, demand and three-bar imbalances are descriptive zones. A displacement origin cannot prove institutional orders.
+- Rank simultaneous horizons by real confirmation and feasibility, setup-specific fit, displacement, contextual structure, supported prior evidence, first-obstacle net R and costs. Conflict may block both. Do not stack votes from correlated indicators. Higher periods inform risk. A short-horizon stop uses local structure. Never manufacture R by skipping supply or demand. See KAIRO_HANDOFF.md for the GBPUSD and USDCAD cases.
+- Treat an untested countertrend idea as a separate research cohort. Require objective rejection, local shift and a clear path before considering any such candidate. Historical support and review are necessary to alter admission.
+- KJournal measures settled paper outcomes. Future records, unsized observations and incompatible configurations do not qualify as prior support. Record context at decision time. Score only after settlement. A missing interval can hide either exit. Report censoring, never substitute a win, loss or zero.
+
+## Planned increments and acceptance tests
+
+1. Isolate an optional private account study. Require verified symbol-specific economic units, tick grid, volume limits, loss conversion, executable quote, costs, leverage and margin. Convert account units once. Test equivalent USD and USC budgets, NGN FX conversion, invalid inputs, minimum volume, stale prices, bid/ask and margin. Fail closed on unsupported terms. Keep existing USD simulation independent.
+2. Add a synchronized closed M30 lens when two complete M15 children exist. Prefer validated direct data if available. Do not interpolate missing bars, backfill before the close or count derived bars as extra confirmation. Keep longer views conditional on sufficient reliable history. Show per-frame direction, state and invalidation and the reason for waiting on dedicated pages.
+3. Instrument rejection by strategy and interval coverage. Separate candidate counts from settled results. Assess momentum expansion, mean reversion, rejection, failed breaks and exhaustion with frozen labels. Investigate mechanical double turns using confirmed pivots and neckline closes. Defer flags, wedges, triangles and head-and-shoulders until swing count, boundary tolerances, neckline, expiry and evaluation protocol are fixed. Avoid fitting arbitrary lines or trying many variations on one holdout. No automatic admission.
+4. Use chronological splits and expanding folds with the same observable history, isolated outcomes and explicit costs. Add losing streaks, matched sample uncertainty and first-seen coverage. Test immutable archive inputs, decision timestamps, censoring and gaps. Keep regime, instrument, direction, session, timeframe and strategy distinct. State the fixed current watchlist selection limitation.
+
+## Source notes
+
+- [JustMarkets account comparison](https://justmarkets.com/trading/standard-accounts) distinguishes USC and cent-lot volumes. The marketing table is insufficient to identify the economic contract of a particular suffix, region or server.
+- [MetaQuotes symbol properties](https://www.mql5.com/en/docs/constants/environment_state/marketinfoconstants) defines per-symbol contract, tick size, tick value for loss/profit, volume, stop and order constraints. [Margin calculation](https://www.metatrader5.com/en/terminal/help/trading_advanced/margin_forex) varies by calculation mode, fixed initial margin and conversion. A leverage setting alone is insufficient.
+- [Lo, Mamaysky and Wang](https://www.nber.org/papers/w7613) show a reproducible statistical approach to chart shapes on US equities. Their results do not establish intraday spot FX expectancy. [Moskowitz, Ooi and Pedersen](https://www.aqr.com/insights/research/journal-article/time-series-momentum) examine much longer momentum horizons. Neither supplies tradable parameters here.
