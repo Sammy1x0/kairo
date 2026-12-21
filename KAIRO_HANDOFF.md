@@ -64,10 +64,16 @@ Keep paper-only. Preserve deterministic facts and separate interpretation, avoid
 - `index.html` checks the model list. `kairo-news.js` excludes invalid releases and duplicate/conflicting votes. `kairo-journal.js` allows like-for-like legacy comparisons, never mixed configurations.
 - 10/10 passed via `node --test tests/{track2,grounding}.test.mjs` with mocks only. Enabled models and tool support for a real key are unverified. No paid inference or live news requests. Numeric membership cannot establish semantic truth. AI remains explanatory only.
 
+### Frozen feed validation (parent 456f8eac verified on GitHub)
+
+- Run `node backtest/snapshot.mjs 934cad1e` after fetching the feed branch. Validated the board, bid, history, ATR and overlay for nine symbols and six timeframes per symbol as of the archived feed timestamp. Price accuracy against a separate venue remains unknown.
+- Ran EURUSD, GBPUSD and BTCUSD across all four horizons with fixed rules, modeled costs, 60/20/20 splits, three expanding-history folds and independent no-future checks at each 70% cut. 2,535 / 1,057 / 1,083 flat evaluations. Only one settled trade (EURUSD swing out-of-sample, -1R). One BTCUSD swing censored at the out-of-sample boundary. Zero settled holdout trades. The folds overlap the split sample and do not count as additional evidence. No archived event calendar. Insufficient evidence to select winners, adjust thresholds, promote or estimate profitability.
+- `python3 tests/webkit_smoke.py 934cad1e` on a local GTK display with WebKitGTK 4.1, Python standard library and git. `tests/chart-smoke.js` drives the actual app offline. Passed 1366×850 and 390×844. Restored BTCUSD, rendered nine symbols, switched to GBPUSD, clicked four horizons and six timeframe buttons, verified colored chart pixels and canvas data, zero runtime errors or horizontal overflow. This tests WebKit viewport sizes, not iOS hardware, CDN 3D face or microphone access.
+
 ## Outstanding work in priority order
 
-1. Smoke-test stored origin/feed data, causal replay and rendered desktop/mobile flows. Run `node --test tests/*.test.mjs` then check branch SHA.
-2. Live MT5, Gemini, external feeds unverified. Chromium wrapper target missing, try installed WebKit. Shell push has no GitHub credentials, authenticated GitHub connector works. No deployment.
+1. Guard browser journal persistence, prior exposure and concurrent snapshots against corrupt or blocked storage. Review replay versus forward fills. Run focused tests then `node --test tests/*.test.mjs`.
+2. Live MT5, Gemini and external providers unverified. Obtain longer synchronized history and archived event times before additional validation. Shell push has no GitHub credentials, authenticated GitHub connector works. No deployment.
 
 ## Checkpoint policy
 

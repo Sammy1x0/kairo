@@ -1,0 +1,58 @@
+// Offline only. Use a pinned feed commit for reproducibility, never the system clock.
+import {execFileSync} from "node:child_process";
+import {createRequire} from "node:module";
+import assert from "node:assert/strict";
+import {TF_SEC,verifyNoLookahead,walkForwardSplit,walkForwardFolds} from "./replay.mjs";
+const require=createRequire(import.meta.url);
+const ref=execFileSync("git",["rev-parse","--verify","--end-of-options",(process.argv[2]||"origin/feed")+"^{commit}"],{encoding:"utf8"}).trim();
+const fixtures={};
+for(const name of ["mt5.json","fast.json","live.json"])
+  fixtures[name]=execFileSync("git",["show",ref+":"+name],{encoding:"utf8",maxBuffer:8*1024*1024});
+const live=JSON.parse(fixtures["live.json"]);
+Date.now=()=>live.t*1000;
+globalThis.location={hostname:"localhost",search:"?feed=1"};
+globalThis.fetch=async url=>{
+  const name=new URL(url).pathname.split("/").at(-1);
+  assert.ok(Object.hasOwn(fixtures,name),"unexpected provider");
+  return new Response(fixtures[name]);
+};
+globalThis.Kairo=require("../kairo-core.js");
+globalThis.KEngine=require("../kairo-engine.js");
+globalThis.KNews=require("../kairo-news.js");
+const D=require("../kairo-data.js");
+const symbols=Object.keys(live.symbols);
+const rows=await D.board();
+assert.ok(symbols.length>1);
+assert.deepEqual(rows.map(r=>r.symbol).sort(),[...symbols].sort());
+const sample={};
+for(const symbol of symbols){
+  const d=await D.read(symbol);
+  assert.equal(d.feedT,live.t);
+  assert.equal(d.price,live.symbols[symbol].bid);
+  assert.ok(d.mtf,d.engineError);
+  sample[symbol]={};
+  for(const [tf,seconds] of Object.entries(TF_SEC)){
+    assert.ok(d.candles[tf]?.length>50,symbol+" "+tf);
+    assert.ok(Number.isFinite(d.mtf.tf[tf]?.atrLast),symbol+" "+tf+" ATR");
+    assert.ok(Array.isArray(KEngine.overlay(d.mtf,tf).swings));
+    // Exclude the final (forming) row even when the venue is closed.
+    sample[symbol][tf]=d.frames[tf].slice(0,-1).filter(b=>b[0]+seconds<=live.t);
+  }
+}
+console.log(JSON.stringify({ref,at:live.t,symbols:symbols.length,framesPerSymbol:Object.keys(TF_SEC).length,
+  limitations:"Frozen broker snapshot, modeled execution costs, no archived event calendar or portfolio simulation"}));
+for(const symbol of process.argv.length>3?process.argv.slice(3):["EURUSD","GBPUSD","BTCUSD"]){
+  const frames=sample[symbol];
+  for(const [horizon,H] of Object.entries(KEngine.CFG.horizons)){
+    const bars=frames[H.trg], opts={frames,symbol,horizon};
+    assert.ok(verifyNoLookahead(symbol,frames,bars[Math.floor(.7*bars.length)][0],horizon).ok);
+    const {inSample,outOfSample,holdout}=walkForwardSplit(opts);
+    const windows=[inSample,outOfSample,holdout], folds=walkForwardFolds(opts);
+    const totals={};
+    for(const w of windows) for(const [code,n] of Object.entries(w.audit.rejected))
+      totals[code]=(totals[code]||0)+n;
+    console.log(JSON.stringify({symbol,horizon,bars:bars.length,evaluated:windows.map(w=>w.audit.evaluated),
+      settled:windows.map(w=>w.n),avgR:windows.map(w=>w.avgR),censored:windows.map(w=>w.audit.censored),
+      foldN:folds.map(w=>w.n),blocks:totals}));
+  }
+}
