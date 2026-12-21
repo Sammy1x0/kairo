@@ -189,6 +189,21 @@
   #keyform p { font-size:12.5px; margin:0 0 10px; }
   #keyval { width:100%; box-sizing:border-box; padding:12px 14px; border-radius:12px; border:1px solid var(--edge); background:#05070b; color:var(--ink); font:14px var(--sans); margin-bottom:12px; }
   @media (prefers-reduced-motion:reduce) { * { animation-duration:.01s !important; } }
+  #accountPage {width:min(540px,96vw);padding:18px;overflow-wrap:anywhere;overscroll-behavior:contain}
+  #accountNav {display:flex;gap:6px;justify-content:space-between;margin:12px 0}
+  #accountNav button {flex:1;padding:10px 4px}
+  #accountNav [aria-pressed=true]{color:var(--a);border-color:var(--a)}
+  #accountUnit {color:var(--a);font-size:13px}
+  .accountGrid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  #accountPage label {font-size:13px;line-height:1.5;color:var(--dim)}
+  #accountPage input:not([type=checkbox]),#accountPage select {width:100%;min-width:0;display:block;margin:4px 0 0;font-size:16px;padding:9px}
+  #accountVerified {width:20px;vertical-align:middle;margin:0 8px 0 0;accent-color:var(--a)}
+  #accountPage .note {margin:8px 0 12px}
+  #accountTerms,#accountResult {margin:14px 0}
+  #accountResult {display:block;white-space:pre-line;line-height:1.5;font-size:14px;color:var(--gold)}
+  #accountPage .row {justify-content:space-between}
+  #accountPage [hidden] {display:none!important}
+  @media(max-width:600px){#accountPage {max-height:96dvh;width:100vw;padding-bottom:calc(22px + env(safe-area-inset-bottom))}}
 </style>
 </head>
 <body>
@@ -213,6 +228,7 @@
       <button id="signalView">Engine</button>
       <button id="longView">Long position</button>
       <button id="shortView">Short position</button>
+      <button id="accountOpen" hidden>Check my account</button>
       <div id="manualLevels" hidden>
         <div class="fields">
           <label>Order<select id="orderKind"><option value="market">Market</option><option value="limit">Limit</option><option value="stop">Stop</option></select></label>
@@ -220,7 +236,7 @@
           <label>Stop loss<input id="levelStop" type="number" step="any" inputmode="decimal"></label>
           <label>TP1<input id="levelT1" type="number" step="any" inputmode="decimal"></label>
           <label>TP2 optional<input id="levelT2" type="number" step="any" inputmode="decimal"></label>
-          <label>Total paper lots<input id="levelSize" type="number" min="0.01" step="0.01" inputmode="decimal"></label>
+          <label>Standard paper lots (USD)<input id="levelSize" type="number" min="0.01" step="0.01" inputmode="decimal"></label>
         </div>
         <details><summary>Check broker limits and margin</summary><div class="fields" id="brokerFields"></div></details>
       </div>
@@ -252,6 +268,16 @@
     <button id="feed" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.9 2.9l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.9-2.9l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.9-2.9l.1.1a1.7 1.7 0 0 0 1.8.3h0a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.9 2.9l-.1.1a1.7 1.7 0 0 0-.3 1.8v0a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
   </div>
 </footer>
+<dialog id="accountPage" aria-labelledby="accountTitle">
+  <div class="sh"><h3 id="accountTitle">Account study</h3><button class="ghost" id="accountClose">Close</button></div>
+  <p class="note" id="accountMarket"></p><p id="accountUnit"></p>
+  <nav id="accountNav" aria-label="Account study"></nav>
+  <div id="accountFields"></div>
+  <div id="accountTerms"><label><input id="accountVerified" type="checkbox" autocomplete="off">I verified these quotes, linear contract units, margin rule and allowed order on the execution account.</label></div>
+  <output id="accountResult" aria-live="polite"></output>
+  <div class="row"><button class="ghost" id="accountClear">Clear data</button><button class="go" id="accountNext">Next</button></div>
+  <p class="note">Estimate only. Assumes constant conversion and linear margin. Gaps, changing spreads, funding, portfolio offsets and broker rules can change the result. TP scenarios are separate.</p>
+</dialog>
 <dialog id="feedbox">
   <div class="sh"><h3>Settings</h3><button class="ghost" id="feedx">Close</button></div>
   <div class="set"><span>Market</span><select id="sym" title="Market"></select></div>
@@ -260,7 +286,7 @@
   <div class="set"><span>Get the latest version</span><button class="ghost" id="reload">Reload app</button></div>
   <div class="set"><span>Paper history</span><button class="ghost" id="histopen">Open history</button></div>
   <h4>Risk</h4>
-  <div class="set"><span>Account balance, US dollars</span><input id="r_bal" type="number" inputmode="decimal" min="0" step="any" placeholder="not set" autocomplete="off"></div>
+  <div class="set"><span>Paper balance in USD only</span><input id="r_bal" type="number" inputmode="decimal" min="0" step="any" placeholder="not set" autocomplete="off"></div>
   <div class="set"><span>Risk per trade, percent (1 at most)</span><input id="r_pct" type="number" inputmode="decimal" min="0" max="1" step="any" placeholder="1" autocomplete="off"></div>
   <div class="set"><span>Daily loss limit, percent (3 at most)</span><input id="r_day" type="number" inputmode="decimal" min="0" max="3" step="any" placeholder="3" autocomplete="off"></div>
   <div class="set"><span>Kill switch</span><button class="ghost" id="r_kill">Off</button></div>
@@ -283,7 +309,7 @@
   <h4>By kind of setup</h4><div id="histstats"></div>
   <h4>Entries</h4><div id="histlist"></div>
   <div class="row" style="margin-top:14px"><button class="ghost" id="histclear">Clear history</button><button class="go" id="histexport">Export</button></div></dialog>
-<script src="kairo-core.js"></script><script src="kairo-engine.js"></script><script src="kairo-risk.js"></script><script src="kairo-position.js"></script><script src="kairo-journal.js"></script><script src="kairo-news.js"></script><script src="kairo-knowledge.js"></script><script src="kairo-data.js"></script><script src="kairo-brain.js"></script>
+<script src="kairo-core.js"></script><script src="kairo-engine.js"></script><script src="kairo-risk.js"></script><script src="kairo-account.js"></script><script src="kairo-account-page.js"></script><script src="kairo-position.js"></script><script src="kairo-journal.js"></script><script src="kairo-news.js"></script><script src="kairo-knowledge.js"></script><script src="kairo-data.js"></script><script src="kairo-brain.js"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -350,6 +376,17 @@ const NO_OVERLAY = {swings:[], breaks:[], sweeps:[], zones:[], levels:[], box:nu
 const overlayFor = t => data && data.mtf && data.mtf.tf[t] && !(data.viewOnly && data.viewOnly[t]) ? KEngine.overlay(data.mtf, t) : NO_OVERLAY;
 /* what the selected horizon adds to tab t: the wait-for area and the trade levels. null on tabs that are not one of its three timeframes. */
 const planner = RISK && typeof KPosition!=="undefined" ? KPosition.create(draw) : null;
+if(planner && typeof KAccountPage!=="undefined" && typeof KAccount!=="undefined"){
+  $("accountOpen").onclick=KAccountPage.create(()=>{
+    const hz=hzNow(),o=data?.mtf?.horizons[hz]; if(!o)return null;
+    const s=planner.current(data,hz),manual=s?.manual,setup=o.setup;
+    return {symbol:data.symbol,digits:data.digits,hz,id:setup?.id,decision:o.decision,manual,
+      dir:manual||setup?.dir,order:manual?$("orderKind").value:"market",
+      entry:manual?$("levelEntry").valueAsNumber:null,stop:manual?$("levelStop").valueAsNumber:setup?.stop,
+      t1:manual?$("levelT1").valueAsNumber:setup?.t1,t2:manual?$("levelT2").valueAsNumber:setup?.singleTarget?null:setup?.t2};
+  });
+  $("accountOpen").hidden=false;
+}
 function oppFor(t) { const m = data && data.mtf, hz = hzNow(); if (!m || !hz || (data.viewOnly && data.viewOnly[t])) return null; const o = m.horizons[hz], H = KEngine.CFG.horizons[hz]; const study=planner?.current(data,hz);
   if(study?.manual) return study.overlay;
   if (![H.ctx, H.set, H.trg].includes(t)) return null;
@@ -737,7 +774,7 @@ $("histexport").onclick = async () => { if (!J) return; let text; try { text=J.e
 let histArm = 0; $("histclear").onclick = () => { const bt = $("histclear"); if (!J) return; if (!histArm) { bt.textContent = "Tap again to clear"; bt.style.color = "var(--dn)"; histArm = setTimeout(() => { histArm = 0; bt.textContent = "Clear history"; bt.style.color = ""; }, 4000); return; }
   clearTimeout(histArm); histArm = 0; bt.textContent = "Clear history"; bt.style.color = ""; try { J.clear(); } catch { $("histstats").textContent="Could not clear the paper journal."; return; } $("histbox").close(); regate(); caption("Paper history cleared on this device."); };
 $("feedx").onclick = () => $("feedbox").close();
-$("reload").onclick = async () => { $("reload").textContent = "Reloading…"; try { await Promise.all(["./", "kairo-core.js", "kairo-engine.js", "kairo-risk.js", "kairo-journal.js", "kairo-news.js", "kairo-knowledge.js", "kairo-data.js", "kairo-brain.js"].map(u => fetch(u, {cache:"reload"}))); } catch (e) {} location.reload(); };
+$("reload").onclick = async () => { $("reload").textContent = "Reloading…"; try { await Promise.all(["./", "kairo-core.js", "kairo-engine.js", "kairo-risk.js", "kairo-account.js", "kairo-account-page.js", "kairo-position.js", "kairo-journal.js", "kairo-news.js", "kairo-knowledge.js", "kairo-data.js", "kairo-brain.js"].map(u => fetch(u, {cache:"reload"}))); } catch (e) {} location.reload(); };
 $("feed").onclick = openFeed;
 $("feedsave").onclick = () => { KBrain.setModel($("brainmodel").value); try { localStorage.setItem("kairo_voice", $("voicesel").value); } catch (e) {} pickVoice(); KBrain.reset();
   if (RISK) { const num = id => { const v = parseFloat($(id).value); return Number.isFinite(v) && v > 0 ? v : null; }; const saved=KRisk.save({balanceUsd:num("r_bal"), riskPct:num("r_pct"), dailyLossPct:num("r_day")}); regate();

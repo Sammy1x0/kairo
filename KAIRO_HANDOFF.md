@@ -15,7 +15,7 @@ Continue the Kairo intelligence upgrade without rebuilding working components. P
 ## Continuation index
 
 - [AGENTS.md](AGENTS.md) governs safety, scope, usage, delivery, test and synchronization requirements. [BUILD_STATUS.md](BUILD_STATUS.md) is the short current status. [METHODS.md](METHODS.md) records objective definitions, sources, limitations and study design. CHECKPOINT.md is historical.
-- Verified predecessor 8201637260b78069da544448d76875ef960722f3 on codex/kairo-intelligence. The exact latest checkpoint is the containing commit. Use git log -1 --format=%H -- KAIRO_HANDOFF.md and verify against the remote branch. A file cannot embed its own final commit SHA.
+- Verified predecessor 06cc932f689043aaeea2e66e50e56fad2fb4698f on codex/kairo-intelligence. The exact latest checkpoint is the containing commit. Use git log -1 --format=%H -- KAIRO_HANDOFF.md and verify against the remote branch. A file cannot embed its own final commit SHA.
 - Keep the existing MT5 feed and infrastructure independent from optional manual execution estimates. Do not change credentials, account settings, connection or laptop configuration. Verify symbol-specific units, cent versus standard lots, quote side, conversion, costs and margin. Never infer suitability from market validity.
 - Persist intended techniques and acceptance criteria before substantive changes. Update both continuity files, test, commit, push, then compare remote SHA and tree at each milestone. Conserve usage permanently. Preserve dedicated mobile pages and separate settings categories. Keep research isolated until meaningful out-of-sample evidence and approval exist.
 
@@ -143,11 +143,17 @@ Keep paper-only. Preserve deterministic facts and separate interpretation, avoid
 - Recovered clean 82016372 including the GBPUSD case, pinned replay and 58 passing tests. AGENTS.md and BUILD_STATUS.md did not exist. Added both, indexed METHODS.md research, acceptance tests and decisions. No application, account or deployment changes.
 - Checks — Verified GitHub head against local history, documentation targets and staged whitespace. Retain prior test results unchanged.
 
+### Separate manual account scenarios from market analysis (verified parent 06cc932f)
+
+- kairo-account.js validates currency, explicit contract and lot type, price and volume grids, costs, reserve limits, execution side, quote age and margin. kairo-risk.js shares order rules. No account scenario can approve a trade.
+- index.html and kairo-account-page.js add Chart → Position → Check my account, with private Balance, Contract and Order pages. No access to the broker, AI, paper balance, persistent storage or feed settings. See METHODS.md for assumptions, limits and manual broker verification.
+- tests/account.test.mjs and tests/chart-smoke.js exercise denomination, split exposure, order feasibility, margin and page isolation. Account-specific results are unverified without direct user confirmation of the effective economic units and terms.
+- Checks — node --test tests/{account,capital}.test.mjs passed 20/20. WebKit with 380eab8e at 1366 and 390 px passed, 9 symbols, six charts, both sides, synthetic USC estimate and currency reset, no recorded faults. No live account access.
+
 ## Outstanding work in priority order
 
-1. Add isolated account estimates using verified per-symbol inputs, separate from paper approval and AI. Cover currency conversion, lot steps, costs, leverage, margin and stale quotes with targeted tests.
-2. Integrate the study and dedicated mobile navigation. Add a causal M30 view, independent frame explanations and regime evidence. Retain existing monitor, risk gates and charts.
-3. Measure strategy rejection counts, gap coverage and losing streaks. Test research-only setups against pinned history. Preserve the zero-settlement result and avoid tuning. Longer synchronized tick and calendar history, verified broker terms, live Gemini and delivery remain unavailable or unverified.
+1. Add an independent M30 view, regime explanations and dedicated mobile navigation with isolated settings, retaining all feed and risk gates.
+2. Measure strategy rejection counts, gap coverage and losing streaks. Test frozen hypotheses against pinned archives. Longer synchronized tick and calendar history, verified broker terms, live Gemini and delivery remain unavailable or unverified.
 
 ## Checkpoint policy
 

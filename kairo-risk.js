@@ -66,6 +66,12 @@ const KRisk = (() => {
     const n=Math.round(lots/MIN_LOT);
     return n>0?Math.ceil(n/2)/n:1;
   }
+  function orderRule(dir,order,entry,current,digits) {
+    const quote=dir>0?"Ask":"Bid",toward=order==="limit"?-dir:dir;
+    const text=order==="market"?"Reference "+quote+" at observation. Execution may differ.":
+      quote+(toward>0?" ≥ ":" ≤ ")+entry.toFixed(digits??5)+" is a trigger only. A fill is never guaranteed.";
+    return {text,toward,gap:toward*(entry-current)};
+  }
   // Inputs are order prices. Convert into the bid coordinates used by
   // economics() exactly once. A pending threshold is never a simulated fill.
   function study({symbol,dir,bid,spread,order="market",entry,stop,t1,t2,lots,digits,broker,costs,budgetUsd}) {
@@ -80,9 +86,7 @@ const KRisk = (() => {
     const targets=t2==null?[t1]:[t1,t2];
     if(![entry,stop,...targets].every(x=>fin(x) && x>0) || entry<=(buy?spread:0) || Math.min(stop,...targets)<=exitSpread)
       return empty("Enter positive order prices for entry, stop and target");
-    const toward=order==="limit"?-dir:dir;
-    const rule=pending?quote+(toward>0?" ≥ ":" ≤ ")+entry.toFixed(digits??5)+" is a trigger only. A fill is never guaranteed.":"Reference "+quote+" at observation. Execution may differ.";
-    const gap=toward*(entry-current), closeQuote=buy?bid:ask;
+    const {text:rule,gap,toward}=orderRule(dir,order,entry,current,digits),closeQuote=buy?bid:ask;
     if(pending && gap<spec.point*.5) issues.push(side+" "+order+" belongs "+(toward>0?"above ":"below ")+quote);
     if(dir*(entry-stop)<=0 || dir*(t1-entry)<=0 || (t2!=null && dir*(t2-t1)<=0))
       return empty("Stop and ordered targets must be on opposite sides of entry");
@@ -261,6 +265,6 @@ const KRisk = (() => {
     out.ok = !blocks.length; if (!out.ok) { out.lots = null; out.lossUsd = null; out.lossPct = null; }
     return out; }
 
-  return {KEY, defaults, COSTS, NEWS_SEC, contract, study, firstFraction, economics, executionCost, unitPnl, LOT, GROUPS, STALE, MIN_LOT, settings, save, evaluate, usdPer, groupOf, currencies, exposureClash, norm};
+  return {KEY, defaults, COSTS, NEWS_SEC, contract, orderRule, study, firstFraction, economics, executionCost, unitPnl, LOT, GROUPS, STALE, MIN_LOT, settings, save, evaluate, usdPer, groupOf, currencies, exposureClash, norm};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = KRisk;

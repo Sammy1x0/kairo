@@ -77,6 +77,19 @@ setTimeout(async()=>{
       set("levelStop",quote+dir*.003);
       check(oppFor("M5")===null,"invalid level clears study");
     }
+    const settingsBefore=localStorage.getItem(KRisk.KEY);
+    $("accountOpen").click();
+    check($("accountPage").open && !$("ac_balance").value,"private estimate");
+    for(const [name,v] of Object.entries({balance:10000,equity:10000,free:8000,riskPct:1,dayLoss:0,openRisk:0,
+      leverage:100,units:1000,minLot:.01,maxLot:1000,step:.01,tick:.00001,fee:0,minGap:0,slip:0,marginMode:"forex",
+      bid:1.24990,ask:1.25,stop:1.249,t1:1.252,t2:"",dir:1,order:"market"}))set("ac_"+name,v);
+    $("accountNext").click();$("accountNext").click();$("accountVerified").click();
+    check($("accountResult").textContent.includes("100.000 USC") && $("accountResult").textContent.includes("1.000 USD"),"cent estimate "+$("accountResult").textContent);
+    check($("accountPage").scrollWidth<=$("accountPage").clientWidth,"account overflow");
+    set("ac_currency","NGN");
+    check(!$("ac_balance").value && !$("accountVerified").checked,"conversion reset");
+    $("accountClose").click();
+    check(localStorage.getItem(KRisk.KEY)===settingsBefore,"paper settings changed");
     check(JSON.stringify(m.horizons)===original,"study mutated a decision");
     check(document.documentElement.scrollWidth<=innerWidth,"planner horizontal overflow");
     $("signalView").click();$("planner").open=false;
