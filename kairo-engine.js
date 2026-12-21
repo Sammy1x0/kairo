@@ -4,10 +4,11 @@
    Bars: [t, o, h, l, c] with t = bar open in UTC seconds, oldest first; the LAST bar of every frame is the bar in progress
    and is never used for structure. Everything on a timeframe is computed from that timeframe's own closed bars.
 
-   Three horizons, each with its own context / setup / trigger timeframe (definitions: Research_Reports/KAIRO_MTF_SPEC.md):
+   Four horizons, each with its own context / setup / trigger timeframe (definitions: Research_Reports/KAIRO_MTF_SPEC.md):
      scalp     context M15, setup M5,  trigger M1
      intraday  context H1,  setup M15, trigger M5
      swing     context D1,  setup H4,  trigger H1
+     position  context D1,  setup D1,  trigger H4
    A setup's entry, stop, targets and invalidation come only from its own three timeframes, fixed at the trigger bar.
    Nothing here places or sizes a trade; KRisk decides whether a setup may be taken at all. */
 "use strict";
@@ -36,10 +37,10 @@ const KEngine = (() => {
     minRR:1.0, fallbackRR:2.0, minStopSpread:3.0, targetMode:"nearest",                      // nearest: the first obstacle must leave 1 R of room or the setup is blocked; beyond: aim at the first obstacle that does
     levelTol:0.3, erTrend:0.35, erRange:0.20,
     horizons:{
-      scalp:   {ctx:"M15", set:"M5",  trg:"M1", timeStop:45,  hold:[5, 30],       staleSec:150,   say:"scalp"},
-      intraday:{ctx:"H1",  set:"M15", trg:"M5", timeStop:60,  hold:[30, 300],     staleSec:480,   say:"intraday"},
-      swing:   {ctx:"D1",  set:"H4",  trg:"H1", timeStop:120, hold:[360, 7200],   staleSec:2700,  say:"swing"},
-      position:{ctx:"D1",  set:"D1",  trg:"H4", timeStop:48,  hold:[2880, 20160], staleSec:21600, say:"position"},
+      scalp:   {ctx:"M15", set:"M5",  trg:"M1", timeStop:45,  hold:[5, 30],       staleSec:150,   maxStopATR:2.0, say:"scalp"},
+      intraday:{ctx:"H1",  set:"M15", trg:"M5", timeStop:60,  hold:[30, 300],     staleSec:480,   maxStopATR:2.5, say:"intraday"},
+      swing:   {ctx:"D1",  set:"H4",  trg:"H1", timeStop:120, hold:[360, 7200],   staleSec:2700,  maxStopATR:3.0, say:"swing"},
+      position:{ctx:"D1",  set:"D1",  trg:"H4", timeStop:48,  hold:[2880, 20160], staleSec:21600, maxStopATR:3.5, say:"position"},
     },
   });
   const fmt = (x, dg) => Number(x).toLocaleString("en-US", {minimumFractionDigits:dg, maximumFractionDigits:dg, useGrouping:dg <= 2});
@@ -100,9 +101,27 @@ const KEngine = (() => {
     for (const s of swings.slice(-30)) { const hit = levels.find(x => Math.abs(x.p - s.p) <= cfg.levelTol * wLast); if (hit) { hit.p = (hit.p * hit.n + s.p) / (hit.n + 1); hit.n++; hit.lastT = s.t; } else levels.push({p:s.p, n:1, lastT:s.t}); }
     let er = NaN; if (n > cfg.rangeN) { let path = 0; for (let i = n - cfg.rangeN + 1; i < n; i++) path += Math.abs(b[i][4] - b[i-1][4]); er = path > 0 ? Math.abs(b[last][4] - b[n - cfg.rangeN][4]) / path : 0; }
     const av = a.filter(Number.isFinite), atrPct = av.length > 50 ? Math.round(100 * av.filter(v => v <= wLast).length / av.length) : null;
+    const volume = barVolumeDiag(b, last);
     return {tf, n, bars:b, atr:a, atrLast:wLast, lastT:n ? b[last][0] : null, trend:bias, swings, breaks, breakAt, sweeps, zones, fvgs, boxes, box:boxes.length ? boxes[boxes.length - 1] : null,
-      levels:levels.filter(x => x.n >= 2), liqH, liqL, flipUp:sh ? sh.p : null, flipDown:sl ? sl.p : null,
-      regime:{er:Number.isFinite(er) ? r2(er) : null, trend:!Number.isFinite(er) ? null : er >= cfg.erTrend ? "trend" : er <= cfg.erRange ? "range" : "mixed", atrPct, vol:atrPct == null ? null : atrPct >= 75 ? "volatile" : atrPct <= 25 ? "quiet" : "normal"}}; }
+      levels:levels.filter(x => x.n >= 2), liqH, liqL, flipUp:sh ? sh.p : null, flipDown:sl ? sl.p : null, volume,
+      regime:{er:Number.isFinite(er) ? r2(er) : null, trend:!Number.isFinite(er) ? null : er >= cfg.erTrend ? "trend" : er <= cfg.erRange ? "range" : "mixed", atrPct, vol:atrPct == null ? null : atrPct >= 75 ? "volatile" : atrPct <= 25 ? "quiet" : "normal", volState:volume ? volume.state : null}}; }
+
+  /* Strictly causal optional tick-volume diagnostic at closed bar idx using only prior closed bars (no self-dilution). */
+  function barVolumeDiag(bars, idx) {
+    if (!bars || idx < 0 || idx >= bars.length) return null;
+    const cur = bars[idx];
+    if (!cur || cur.length <= 5 || !Number.isFinite(cur[5]) || cur[5] <= 0) return null;
+    const start = Math.max(0, idx - 20);
+    let sum = 0, cnt = 0;
+    for (let i = start; i < idx; i++) {
+      const v = bars[i] && bars[i].length > 5 ? bars[i][5] : NaN;
+      if (Number.isFinite(v) && v > 0) { sum += v; cnt++; }
+    }
+    if (cnt < 10) return null;
+    const avg = sum / cnt, ratio = cur[5] / avg;
+    const state = ratio >= 1.5 ? "expanding" : ratio <= 0.6 ? "thin" : "normal";
+    return {last:cur[5], avg:r2(avg), ratio:r2(ratio), state};
+  }
 
   /* every structure event of one timeframe with the bar on which it became known (for the event study) */
   function events(S) { const out = [], add = (i, type, dir, level) => out.push({i, t:S.bars[i][0], type, dir, level});
@@ -296,7 +315,16 @@ const KEngine = (() => {
     }
     for (const c of cs) c.score = scoreCandidate(c, lastI, cfg, evidence, sym, hz);
     const when = c => c.state === "triggered" ? c.trig.i : c.state === "tapped" ? c.tapI : c.state === "dead" ? c.deadI : -Math.abs(px - (c.dir > 0 ? c.hi : c.lo));
-    const ordered = cs.filter(c => c.score > 0).sort((p, q) => q.score - p.score || when(q) - when(p) || PREC[p.type] - PREC[q.type]);
+    const orderedRaw = cs.filter(c => c.score > 0).sort((p, q) => q.score - p.score || when(q) - when(p) || PREC[p.type] - PREC[q.type]);
+    const tol = Math.max(1e-5, (S.atrLast || 0) * 0.15), seenC = new Set(), ordered = [];
+    for (const c of orderedRaw) {
+      const k = c.state === "triggered"
+        ? `trig|${c.type}|${c.dir}|${c.trig.i}`
+        : `${c.state}|${c.type}|${c.dir}|${Math.round(c.lo / tol)}|${Math.round(c.hi / tol)}`;
+      if (seenC.has(k)) continue;
+      seenC.add(k);
+      ordered.push(c);
+    }
     const pick = ordered[0]; base.score = pick ? pick.score : 0;
     base.others = ordered.slice(1, 6).map(c => ({type:c.type, side:c.dir > 0 ? "buy" : "sell", state:c.state, where:c.where, status:c.setup ? c.setup.status : null, confirmationStatus:c.setup ? (c.setup.blocks.length ? "blocked" : confirmStageOf(c.setup.status)) : c.state === "tapped" ? "pending_confirmation" : c.state === "armed" ? "potential_setup" : "invalidated", score:c.score, rr1:c.setup ? c.setup.rr1 : null, spreadR:c.setup ? c.setup.spreadR : null}));
     if (!pick) { base.status = STATUS.SCAN; base.confirmationStatus = "none"; base.next = `a ${TF_SAY[H.set]} zone, range or swept level to work from`; return base; }
@@ -343,6 +371,10 @@ const KEngine = (() => {
     const rr1 = (dir * (t1.p - entry) - spread) / Rm, rr2 = (dir * (t2.p - entry) - spread) / Rm;
     const want = dir > 0 ? "bull" : "bear", opp = dir > 0 ? "bear" : "bull", withContext = Cx.trend === want, withSetup = Sx.trend === want, withDaily = Dx ? Dx.trend === want : null, word = t => t === "bull" ? "up" : t === "bear" ? "down" : "unclear";
     if (spread > 0 && riskChart < cfg.minStopSpread * spread) blocks.push({code:"SPREAD", text:`the stop is only ${r2(riskChart / spread)} spreads wide; under ${cfg.minStopSpread} the cost eats the trade`});
+    const stopSetATR = Number.isFinite(wS) && wS > 0 ? r2(riskChart / wS) : null;
+    if (Number.isFinite(wS) && wS > 0 && Number.isFinite(H.maxStopATR) && riskChart > H.maxStopATR * wS) {
+      blocks.push({code:"WIDE_STOP", text:`the stop is ${stopSetATR} ${TF_SAY[H.set]} ATRs wide, above the ${H.maxStopATR} ATR limit for a ${H.say} trade`});
+    }
     if (!(riskChart > 0)) blocks.push({code:"STOP", text:"the trigger closed beyond its own stop"});
     if (rr1 < cfg.minRR) blocks.push({code:"RR", text:`the first obstacle (${t1.name} at ${f(t1.p)}) is only ${r2(Math.max(rr1, 0))} times the risk away after costs`});
     /* contradictory setup guard: fighting both an active setup-timeframe trend AND opposing context trend with a weak (non-displacement) trigger candle is blocked */
@@ -360,6 +392,10 @@ const KEngine = (() => {
     if (withContext) forIt.push(`the ${TF_SAY[H.ctx]} trend is ${word(Cx.trend)}, the same way`); else against.push(`the ${TF_SAY[H.ctx]} trend is ${word(Cx.trend)}, so this is a countertrend ${side}`);
     if (hz !== "swing" && hz !== "position" && withDaily != null) (withDaily ? forIt : against).push(`the daily trend is ${word(Dx.trend)}`);
     if (c.trig.br.disp) forIt.push("the confirming candle was a strong one"); if (spread > 0 && Rm > 0) (spread / Rm > 0.15 ? against : forIt).push(`the spread is ${Math.round(100 * spread / Rm)} percent of the risk`);
+    const trigVolDiag = barVolumeDiag(T.bars, c.trig.i);
+    const triggerVolume = trigVolDiag ? {value:trigVolDiag.last, ratio:trigVolDiag.ratio, state:trigVolDiag.state} : null;
+    if (triggerVolume && triggerVolume.state === "expanding") forIt.push(`trigger candle volume expanded (${triggerVolume.ratio}x average)`);
+    if (triggerVolume && triggerVolume.state === "thin") against.push(`trigger candle volume was thin (${triggerVolume.ratio}x average)`);
     if (fallback) against.push("there is no nearby level to aim at, so the target is a plain multiple of the risk"); if (Sx.regime.vol === "volatile") against.push(`${TF_SAY[H.set]} volatility is high`);
     invalidIf.push(`price ${dir > 0 ? "falls to" : "rises to"} ${f(stop)}`, `not at the first target within ${H.timeStop} ${TF_SAY[H.trg]} candles`);
     const evidenceKey = `${hz}|${c.type}|${withContext ? "with" : "counter"}`;
@@ -368,10 +404,10 @@ const KEngine = (() => {
       contextTf:H.ctx, setupTf:H.set, triggerTf:H.trg, withContext, withSetup, withDaily, trendFollowing:withContext, where:c.where, zone:{lo:c.lo, hi:c.hi},
       confirmedT:cut, triggerBarT:tb[0], ageBars, ageSec:Math.max(0, Math.round(ctx.now - cut)),
       entry, entryMax, stop, stopChart, t1:dir > 0 ? t1.p : t1.p + spread, t1Chart:t1.p, t1Name:t1.name, t2:dir > 0 ? t2.p : t2.p + spread, t2Chart:t2.p, t2Name:t2.name, fallbackTarget:fallback,
-      risk:Rm, riskChart, spread, spreadR:Rm > 0 ? r2(spread / Rm) : null, rr1:r2(rr1), rr2:r2(rr2), moved:r2(moved),
+      risk:Rm, riskChart, stopSetATR, spread, spreadR:Rm > 0 ? r2(spread / Rm) : null, rr1:r2(rr1), rr2:r2(rr2), moved:r2(moved),
       timeStopBars:H.timeStop, expiresT:cut + H.timeStop * TF_SEC[H.trg], holdMin:H.hold, session:session(cut),
       regime:{setup:Sx.regime, context:Cx.regime}, strongTrigger:!!c.trig.br.disp, triggerKind:c.trig.br.kind, triggerLevel:c.trig.br.level,
-      evidenceKey, empirical, reasonsFor:forIt, against, invalidIf}; }
+      triggerVolume, evidenceKey, empirical, reasonsFor:forIt, against, invalidIf}; }
 
   const session = t => { const h = new Date(t * 1000).getUTCHours(); return h < 7 ? "Asia" : h < 12 ? "London" : h < 16 ? "Overlap" : h < 21 ? "New York" : "Late"; };
 
@@ -475,9 +511,15 @@ const KEngine = (() => {
       else if (s.status === STATUS.INVALID) lines.push("Price reached the stop level, so that idea is finished.");
       else lines.push(`I block it because ${s.blocks.map(b => b.text).join(", and ")}.`);
       if (s.against.length && s.status === STATUS.ENTRY) lines.push(`Against it: ${s.against.slice(0, 2).join("; ")}.`); }
-    if (read.comparison && hz === read.auto) {
-      if (read.comparison.conflicts.length) lines.push(`Conflict check: ${read.comparison.conflicts[0]}.`);
-      if (read.comparison.preferredReason && s && s.status === STATUS.ENTRY) lines.push(read.comparison.preferredReason);
+    if (read.comparison) {
+      if (hz === read.auto) {
+        if (read.comparison.conflicts.length) lines.push(`Conflict check: ${read.comparison.conflicts[0]}.`);
+        if (read.comparison.preferredReason && s && s.status === STATUS.ENTRY) lines.push(read.comparison.preferredReason);
+      } else {
+        const hzConflict = read.comparison.conflicts.find(c => c.includes(hz)) || (s && s.withDaily === false && read.daily.trend ? `${hz} ${s.side} runs against the daily ${w(read.daily.trend)} trend` : null);
+        if (hzConflict) lines.push(`Conflict check: ${hzConflict}.`);
+        if (read.comparison.preferredReason) lines.push(`Across horizons: ${read.comparison.preferredReason}`);
+      }
     }
     return lines.filter(Boolean); }
 

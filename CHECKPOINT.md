@@ -10,12 +10,17 @@ Updated: 2026-12-21
   - `kairo-risk.js`, `kairo-journal.js`, `alerts/check.mjs`: `position` staleness (`21600s`) and `M30` (`1800s`) parity.
   - `index.html`: `#comp` comparison card (`preferredReason`, `conflicts`, confirmation/actionability badge, clickable `rankedHorizons`), per-card `Confirmation`, `Empirical standing`, `Competing on <horizon>`, dynamic `#tabM30`, zero DOM XSS sinks, live execution disabled.
   - `backtest/replay.mjs`, `backtest/mt5_workflow.mjs`, `backtest/export_mt5_history.py`: `position` & `momentum` causal replay, strategy/evidence breakdowns, `avgCostR`, MT5 CSV/JSON import + audit + walk-forward validator.
+- **Track 6 (Verified — `5/5` tests in `tests/track6.test.mjs`, `26/26` total)**:
+  - `kairo-engine.js`: per-horizon `maxStopATR` (`scalp:2.0`, `intraday:2.5`, `swing:3.0`, `position:3.5`) with `WIDE_STOP` block + `stopSetATR`, candidate deduplication before `others`, strictly causal optional tick-volume diagnostics (`barVolumeDiag`, `scan().volume`, `regime.volState`, `setup.triggerVolume`), and cross-horizon conflict/context reporting in `KEngine.say()` for non-auto horizons.
+  - `index.html`: chart line label parity (`BLOCKED`/`INVALID`/`MISSED` instead of `ENTRY`), journal `reg.trend` fix, `M30` voice/text command patterns, zero DOM XSS sinks.
+  - `kairo-brain.js`: 4-horizon `SYSTEM` prompt (`position` + `M30`) and Track 5/6 fields (`confirmation_status`, `competing_candidates`, `empirical_standing`, `stop_setup_atr`) in `context()`.
+  - Real MT5 validation (`GBPUSD`, `EURUSD`, `XAUUSD`): `causalNoLookahead: true` on all 12 `(symbol, horizon)` pairs; all rolling-window pairs kept at `untested` / `inconclusive`.
 
 ## Validation Command
 ```bash
 node --test tests/*.test.mjs
 ```
-(`21/21` passing)
+(`26/26` passing)
 
 ## Details & Next Steps
 See `KAIRO_HANDOFF.md` and `AGENTS.md`.

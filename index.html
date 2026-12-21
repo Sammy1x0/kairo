@@ -343,7 +343,8 @@ function oppFor(t) { const m = data && data.mtf, hz = hzNow(); if (!m || !hz || 
   const out = {area:null, lines:[], dim:false}, s = o.setup, p = o.paper && o.paper.taken && !o.paper.outcome ? o.paper : null, G = "#3ddc97", R = "#ff5d73", A = "#5ee7ff", Y = "#ffcf6b";
   if (p && !(s && s.id === p.id)) out.lines.push({price:p.entry, label:"PAPER ENTRY", col:A}, {price:p.stop, label:"STOP", col:R}, {price:p.t1, label:"TP1", col:G});
   else if (s) { out.dim = !(s.status === ST.ENTRY || o.shown === ST.MANAGE); out.area = {lo:s.zone.lo, hi:s.zone.hi, label:"FROM"};
-    out.lines.push({price:s.entry, label:"ENTRY", col:A}); if (s.status === ST.ENTRY) out.lines.push({price:s.entryMax, label:"NO WORSE", col:Y});
+    const entryLab = s.status === ST.ENTRY || o.shown === ST.MANAGE ? "ENTRY" : s.status === ST.INVALID ? "INVALID" : s.status === ST.MISSED ? "MISSED" : "BLOCKED";
+    out.lines.push({price:s.entry, label:entryLab, col:s.status === ST.ENTRY || o.shown === ST.MANAGE ? A : Y}); if (s.status === ST.ENTRY) out.lines.push({price:s.entryMax, label:"NO WORSE", col:Y});
     out.lines.push({price:s.stop, label:"STOP", col:R}, {price:s.t1, label:"TP1", col:G}, {price:s.t2, label:"TP2", col:G}); }
   else if (o.candidate) { const k2 = o.candidate; out.area = {lo:k2.lo, hi:k2.hi, label:"WAIT FOR"}; if (k2.trigger != null) out.lines.push({price:k2.trigger, label:k2.side === "buy" ? "CONFIRM ABOVE" : "CONFIRM BELOW", col:Y}); }
   return out.area || out.lines.length ? out : null; }
@@ -464,7 +465,7 @@ async function sayAll(lines, pick) { const id = ++runId; paused = null; const sh
     lines = lines.slice(done); }   // Google voice failed part-way: finish with the device voice
   setState("speaking"); for (let i = 0; i < lines.length; i++) { if (id !== runId) return; saying = {lines, pick, i}; const t = lines[i]; if (pick) pick(t); log("Kairo", t); caption(t); await speakDevice(t); }
   if (id === runId) { saying = null; setState(listening ? "listening" : "sleeping"); } }
-/* ---------- the read: three horizons, the paper journal and the risk gate ---------- */
+/* ---------- the read: four horizons, the paper journal and the risk gate ---------- */
 const hzNow = () => data && data.mtf ? (mode === "auto" || !data.mtf.horizons[mode] ? data.mtf.auto : mode) : null;
 const tabOf = hz => hz ? KEngine.CFG.horizons[hz].set : "H1";
 const SHORT = {[ST.SCAN]:"scanning", [ST.SETUP]:"wait setup", [ST.CONFIRM]:"wait confirm", [ST.ENTRY]:"entry", [ST.MISSED]:"missed", [ST.INVALID]:"invalid", [ST.MANAGE]:"manage", [ST.EXIT]:"exit", [ST.NONE]:"no trade"};
@@ -487,7 +488,7 @@ function process(r) { const m = r.mtf, calls = []; if (!m) return calls; const s
     if (s && st) { try { o.risk = KRisk.evaluate(s, {settings:st, symbol:sym, now, spread:m.spread, spreadKnown:m.spreadKnown, dataAgeSec:Math.max(0, now - r.feedT), news:KData.news(), journal:js}); } catch (e) { o.risk = null; } }
     if (s && s.status === ST.ENTRY && J) { try { const setTf = m.tf && m.tf[H.set], reg = setTf && setTf.regime;
       if (J.record(s, o.risk || {}, {symbol:sym, now, engine:m.version, config:m.config, balanceUsd:st ? st.balanceUsd : null,
-        features:{er:reg ? reg.er : null, atrPct:reg ? reg.atrPct : null, regime:reg ? reg.label : null, newsLean:r.newsRead ? r.newsRead.side : null}})) js = jstate(); } catch (e) {} }
+        features:{er:reg ? reg.er : null, atrPct:reg ? reg.atrPct : null, regime:reg ? reg.trend : null, newsLean:r.newsRead ? r.newsRead.side : null}})) js = jstate(); } catch (e) {} }
     let mine = []; try { mine = J ? J.list().filter(e => e.symbol === sym && e.horizon === hz) : []; } catch (e) {}
     const open = mine.filter(e => e.taken && !e.outcome).pop(), same = s ? mine.find(e => e.id === s.id) : null, done = mine.filter(e => e.taken && e.outcome && now - e.outcome.exitT <= 10 * KEngine.TF_SEC[H.trg]).pop();   // a paper exit stays on the card for ten trigger candles
     o.paper = open || same || done || null;
@@ -600,17 +601,17 @@ function handle(raw) { const t = raw.toLowerCase().trim(); if (!t) return;
   if (/\b(stop|quiet|enough)\b/.test(t)) return hush();
   const few = t.split(/\s+/).length <= 3, mw = few && data ? MODEW.find(p => p[1].test(t)) : null; if (mw) { log("You", raw); return setMode(mw[0], true); }
   if (few && /\b(history|journal)\b/.test(t)) return openHist();
-  if (KBrain.on()) { const s2 = Object.keys(WORDS).find(s => WORDS[s].some(w => t.includes(w))), cmd = /analy[sz]e|look at|\bcheck\b|refresh|update|\bagain\b/.test(t), short = few && /daily|hour|minute|fifteen|15|4h|1h|5m|1m|m5|m1/.test(t);
+  if (KBrain.on()) { const s2 = Object.keys(WORDS).find(s => WORDS[s].some(w => t.includes(w))), cmd = /analy[sz]e|look at|\bcheck\b|refresh|update|\bagain\b/.test(t), short = few && /daily|hour|minute|thirty|30m|m30|fifteen|15|4h|1h|5m|1m|m5|m1/.test(t);
     const q2 = /^(what|whats|why|how|did|does|do|is|are|which|explain|tell|should|can|define|list)\b|\?\s*$/.test(t); if (s2 && (cmd || (!q2 && (!data || data.symbol !== s2)))) return analyse(s2); if (cmd && data && !s2) return analyse(data.symbol); if (!short) return brainAsk(raw); }
   const q = /^(what|whats|why|how|did|does|do|is|are|which|explain|tell|should|can|define|list)\b|\?\s*$/.test(t), ans = q ? KB.status(raw, data) || KB.answer(raw, data) : null; if (ans) { log("You", raw); return sayAll(ans); }
   const sym = Object.keys(WORDS).find(s => WORDS[s].some(w => t.includes(w))); if (sym) return analyse(sym);
-  const tfw = [["D1", /daily|day chart/], ["H4", /four hour|4 hour|4h/], ["H1", /one hour|1 hour|hourly|1h/], ["M15", /fifteen|15/], ["M5", /five minute|5 minute|\b5m\b|\bm5\b/], ["M1", /one minute|1 minute|\b1m\b|\bm1\b/]].find(p => p[1].test(t));
+  const tfw = [["D1", /daily|day chart/], ["H4", /four hour|4 hour|4h/], ["H1", /one hour|1 hour|hourly|1h/], ["M30", /thirty|30 minute|\b30m\b|\bm30\b/], ["M15", /fifteen|15/], ["M5", /five minute|5 minute|\b5m\b|\bm5\b/], ["M1", /one minute|1 minute|\b1m\b|\bm1\b/]].find(p => p[1].test(t));
   if (tfw && data) { return setTf(tfw[0]).then(() => { const n = overlayFor(tfw[0]).notes; return sayAll([n.length ? cap(n.join(", ")) + "." : "Here is the " + TFS[tfw[0]] + " chart. I have no read on it from this price source."]); }); }
   if (/wait|next|missing|need/.test(t) && data && data.mtf) { const hz = hzNow(), o = data.mtf.horizons[hz]; return sayAll(["On the " + KEngine.CFG.horizons[hz].say + " read the status is " + o.shown.toLowerCase() + "." + (o.next ? " I am waiting for " + o.next + "." : "")], () => setTf(tabOf(hz))); }
   if (/analy[sz]e|look at|check|again|update|refresh/.test(t)) return analyse($("sym").value);
   if (/how are you|hello|\bhi\b|\bhey\b|good (morning|afternoon|evening)/.test(t)) return sayAll(["I'm here and ready. Tell me which market to look at."]);
   const any = KB.answer(raw, data) || KB.status(raw, data); if (any) { log("You", raw); return sayAll(any); }
-  sayAll(["I can analyse a market, switch between the scalp, intraday and swing reads, tell you what I am waiting for, or answer from what has been tested. Try: analyse gold, or, what works?"]); }
+  sayAll(["I can analyse a market, switch between the scalp, intraday, swing and position reads, tell you what I am waiting for, or answer from what has been tested. Try: analyse gold, or, what works?"]); }
 for (const m in KBrain.MODELS) { const o = document.createElement("option"); o.value = m; o.textContent = KBrain.MODELS[m]; $("brainmodel").appendChild(o); }
 function openFeed() { $("brainmodel").value = KBrain.model(); pickVoice(); $("voiceinfo").textContent = KVoice.status(); keyFormShow(false); renderKeys(); riskFill(); $("feedbox").showModal(); }
 /* API keys: one list; "Add API key" picks the service. Each key stays in this browser and is sent only to its own service. */
