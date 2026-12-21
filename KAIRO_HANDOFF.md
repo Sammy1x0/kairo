@@ -70,10 +70,17 @@ Keep paper-only. Preserve deterministic facts and separate interpretation, avoid
 - Ran EURUSD, GBPUSD and BTCUSD across all four horizons with fixed rules, modeled costs, 60/20/20 splits, three expanding-history folds and independent no-future checks at each 70% cut. 2,535 / 1,057 / 1,083 flat evaluations. Only one settled trade (EURUSD swing out-of-sample, -1R). One BTCUSD swing censored at the out-of-sample boundary. Zero settled holdout trades. The folds overlap the split sample and do not count as additional evidence. No archived event calendar. Insufficient evidence to select winners, adjust thresholds, promote or estimate profitability.
 - `python3 tests/webkit_smoke.py 934cad1e` on a local GTK display with WebKitGTK 4.1, Python standard library and git. `tests/chart-smoke.js` drives the actual app offline. Passed 1366×850 and 390×844. Restored BTCUSD, rendered nine symbols, switched to GBPUSD, clicked four horizons and six timeframe buttons, verified colored chart pixels and canvas data, zero runtime errors or horizontal overflow. This tests WebKit viewport sizes, not iOS hardware, CDN 3D face or microphone access.
 
+### Browser safeguards (parent 56b7b2ce verified on GitHub)
+
+- `kairo-journal.js` validates stored records, verifies writes, retains recent realized losses, detects changed exposure revisions before paper fills and isolates non-exposure observations. Optimistic browser storage checks reduce cross-tab races without guaranteeing atomicity.
+- `kairo-risk.js` rejects mismatched, timed-out or blocked setups and latches the kill switch after a failed settings write. `index.html` requires a verified journal save before READY. Browser clock, quote, trigger and calendar deadlines remove outdated permissions even with watch off. Failed refresh and cross-tab changes invalidate cached reads. `kairo-data.js` exposes calendar deadlines. `kairo-brain.js` answers execution requests with no usable read locally.
+- Passed 19/19 via `node --test tests/{capital,grounding,feed}.test.mjs` including broken storage, revisions, timing and unavailable inputs. `tests/chart-smoke.js` validated expiry and preserved longer horizons on both WebKit sizes with simulated clock advancement.
+
 ## Outstanding work in priority order
 
-1. Guard browser journal persistence, prior exposure and concurrent snapshots against corrupt or blocked storage. Review replay versus forward fills. Run focused tests then `node --test tests/*.test.mjs`.
-2. Live MT5, Gemini and external providers unverified. Obtain longer synchronized history and archived event times before additional validation. Shell push has no GitHub credentials, authenticated GitHub connector works. No deployment.
+1. Investigate the reported USDCAD scalp with M15 context, M5 local breaks and M1 confirmation. Preserve causal indicators, explain rejected alternatives, add volatility-scaled structural zones and verify feed synchronization.
+2. Add native long/short chart planning with paper-only recalculation, margin, order and broker constraints. Ensure partial target fills respect modeled lot increments, separate observed bid from signal price in the UI, and check replay cost parity. Run focused tests then `node --test tests/*.test.mjs` and the snapshot and WebKit checks above.
+3. Live MT5, Gemini and external providers unverified. Obtain longer synchronized history and archived event times before additional validation. Shell push has no GitHub credentials, authenticated GitHub connector works. No deployment.
 
 ## Checkpoint policy
 

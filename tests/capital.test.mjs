@@ -66,3 +66,48 @@ test("metrics, empty sample and walk-forward boundaries",()=>{
   frames.M5[40][0]=0;
   assert.throws(()=>runReplay(opts),/Invalid history/);
 });
+
+test("unreadable journals and unverified writes cannot authorize an entry",()=>{
+  let raw="{bad";
+  const j=J.create({get:()=>raw,set:(_,value)=>{raw=value}});
+  assert.throws(()=>j.state(1000,1000));
+  assert.equal(raw,"{bad");
+  raw=JSON.stringify({pnlUsd:0,entries:[{id:"broken",taken:true}]});
+  assert.throws(()=>j.state(1000,1000),/Incomplete/);
+  const blocked=J.create({get:()=>null,set:()=>{}});
+  assert.throws(()=>blocked.record(s,gate()),/write failed/);
+  assert.equal(gate({journal:null}).ok,false);
+  assert.equal(gate({journal:{open:[{symbol:"EURUSD",lossUsd:-12}]}}).ok,false);
+});
+
+test("a second tab must re-size after exposure changes but not after observations",()=>{
+  let raw=null;
+  const store={get:()=>raw,set:(_,v)=>{raw=v}};
+  const a=J.create(store),b=J.create(store);
+  const {revision}=a.state(1000,1000);
+  b.observe(s.symbol,{horizon:s.horizon,decision:"WAIT"},1000,"test");
+  assert.ok(a.record(s,gate(),{revision}).taken);
+  assert.throws(()=>b.record({...s,id:"other"},gate(),{revision}),/Exposure/);
+  assert.equal(b.state(1000,1000).open.length,1);
+});
+
+test("failed risk preferences latch the kill switch until a verified save",()=>{
+  const old=globalThis.localStorage;
+  try{
+    globalThis.localStorage={getItem:()=>null,setItem:()=>{}};
+    assert.ok(R.save({kill:false}).storageError);
+    assert.ok(R.settings().kill);
+    let raw=null;
+    globalThis.localStorage={getItem:()=>raw,setItem:(_,v)=>{raw=v}};
+    assert.ok(R.settings().kill);
+    assert.equal(R.save({kill:false}).kill,false);
+    assert.equal(R.settings().kill,false);
+  }finally{if(old)globalThis.localStorage=old;else delete globalThis.localStorage;R.save({kill:false})}
+});
+
+test("only an unblocked matching setup in its first trigger interval can enter",()=>{
+  assert.equal(gate({now:1299}).ok,true);
+  for(const now of [999,1300,5000])assert.ok(gate({now}).blocks.some(b=>b.code==="TIMING"));
+  for(const delta of [{status:null},{blocks:[{code:"DATA"}]},{symbol:"USDJPY"},{dir:-1},{ageBars:1}])
+    assert.equal(gate({},delta).ok,false);
+});

@@ -78,22 +78,48 @@ const KRisk = (() => {
       cooldownMin:fin(Number(o.cooldownMin)) && o.cooldownMin !== null && o.cooldownMin !== "" && Number(o.cooldownMin) >= 0 ? Number(o.cooldownMin) : d.cooldownMin,
       maxOpen:Math.min(CAP.maxOpen, Math.max(1, Math.floor(pos(o.maxOpen, d.maxOpen)))), kill:o.kill === true, dayOffsetHrs:off}; }
   const store = () => { try { return typeof localStorage !== "undefined" ? localStorage : null; } catch (e) { return null; } };
-  function settings() { const s = store(); let raw = null; try { raw = s ? JSON.parse(s.getItem(KEY) || "null") : null; } catch (e) { raw = null; } return clean(Object.assign({}, defaults, raw || {})); }
-  function save(obj) { const out = clean(Object.assign({}, settings(), obj || {})), s = store(); try { if (s) s.setItem(KEY, JSON.stringify(out)); } catch (e) { /* storage full or blocked: the settings still apply to this call */ } return out; }
+  let writeFailed=false;
+  function settings() {
+    const s=store();
+    try {
+      const raw=s?.getItem(KEY);
+      const out=clean(raw==null?defaults:JSON.parse(raw));
+      if(writeFailed || (!s && typeof window!=="undefined")) return {...out,kill:true,storageError:true};
+      return out;
+    } catch { return {...defaults,kill:true,storageError:true}; }
+  }
+  function save(obj) {
+    const out=clean({...settings(),...obj}), s=store(), encoded=JSON.stringify(out);
+    try {
+      if(!s && typeof window!=="undefined") throw Error();
+      if(s){ s.setItem(KEY,encoded); if(s.getItem(KEY)!==encoded) throw Error(); }
+      writeFailed=false;
+      return out;
+    } catch { writeFailed=true; return {...out,kill:true,storageError:true}; }
+  }
 
   function evaluate(setup, state) { state = state || {}; const st = clean(Object.assign({}, defaults, state.settings || {})), j = state.journal || {}, blocks = [], notes = [];
     const out = {ok:false, blocks, notes, lots:null, lossUsd:null, lossPct:null, lossAtMinLotUsd:null, lossAtMinLotPct:null, usdPerUnit:null};
     const block = (code, text) => blocks.push({code, text});
     if (!setup) { block("NO_SETUP", "there is no confirmed setup to size"); return out; }
     const sym = norm(state.symbol || String(setup.id || "").split("|")[0]), now = fin(state.now) ? state.now : null, dir = setup.dir > 0 || setup.side === "buy" ? 1 : -1;
+    if ((j.todayLossUsd!=null && (!fin(j.todayLossUsd) || j.todayLossUsd<0)) ||
+        (j.peakBalanceUsd!=null && (!fin(j.peakBalanceUsd) || j.peakBalanceUsd<=0)) ||
+        (j.open!=null && (!Array.isArray(j.open) || j.open.some(p=>!p || !p.symbol ||
+          (p.lossUsd!=null && (!fin(p.lossUsd) || p.lossUsd<=0)))))) {
+      block("JOURNAL","paper exposure records are inconsistent");
+      return out;
+    }
     if (state.journal===null) block("JOURNAL","paper exposure records are unavailable");
     if (state.newsFresh===false) block("CALENDAR","a current economic calendar is unavailable");
     if (!STALE[setup.horizon] || (setup.symbol && norm(setup.symbol)!==sym) ||
         ![1,-1].includes(setup.dir) || setup.side!==(setup.dir===1?"buy":"sell")) block("IDENTITY","instrument, horizon or direction is inconsistent");
-    if (!fin(setup.confirmedT) || !fin(setup.expiresT) || now<setup.confirmedT || now>=setup.expiresT || setup.ageBars>0)
+    const triggerSec={scalp:60,intraday:300,swing:3600,position:14400}[setup.horizon];
+    if (!fin(setup.confirmedT) || !fin(setup.expiresT) || now<setup.confirmedT || now>=setup.expiresT ||
+        now>=setup.confirmedT+triggerSec || (setup.ageBars!=null && setup.ageBars!==0))
       block("TIMING","the entry is outside the confirmation window");
     if (st.kill) block("KILL", "the kill switch is on, so nothing is allowed until you turn it off");
-    if (setup.status && setup.status !== "ENTRY CONFIRMED") block("STATUS", `the engine does not show a confirmed entry here (${String(setup.status).toLowerCase()})`);
+    if (setup.status !== "ENTRY CONFIRMED" || !setup.id || setup.blocks?.length) block("STATUS", `the engine does not show a confirmed entry here (${String(setup.status).toLowerCase()})`);
     /* data */
     const limit = STALE[setup.horizon] || STALE.scalp;
     if (!fin(state.dataAgeSec) || state.dataAgeSec<0) block("STALE", "I cannot tell how old the price data is");
@@ -155,6 +181,6 @@ const KRisk = (() => {
     out.ok = !blocks.length; if (!out.ok) { out.lots = null; out.lossUsd = null; out.lossPct = null; }
     return out; }
 
-  return {KEY, defaults, COSTS, contract, economics, executionCost, unitPnl, LOT, GROUPS, STALE, MIN_LOT, settings, save, evaluate, usdPer, groupOf, currencies, exposureClash, norm};
+  return {KEY, defaults, COSTS, NEWS_SEC, contract, economics, executionCost, unitPnl, LOT, GROUPS, STALE, MIN_LOT, settings, save, evaluate, usdPer, groupOf, currencies, exposureClash, norm};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = KRisk;

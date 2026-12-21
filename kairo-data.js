@@ -154,9 +154,12 @@ const KData = (() => {
   // Upcoming display stays separate from the risk window after a release.
   const calendarFresh = () => !!lv && sec()>=lv.t && sec()-lv.t<=300 && Array.isArray(lv.news) &&
     lv.news.every(n=>Array.isArray(n) && Number.isFinite(n[0]) && /^[A-Z]{3}$/.test(n[1]));
+  // Expire a cached permission even if no watch or network request follows.
+  const calendarDeadline = (sym, windowSec) => Math.min(calendarFresh()?lv.t+301:sec(),
+    ...news().filter(n=>sym.includes(n.cur)).map(n=>n.t-windowSec));
   const events = () => [...(Array.isArray(lv?.news) ? lv.news : []).filter(Array.isArray)
     .map(([t,cur,name]) => ({t,cur,name})), ...released()].filter(n => Number.isFinite(n.t) &&
     typeof n.cur === "string" && /^[A-Z]{3}$/.test(n.cur) && Math.abs(n.t - sec()) <= 1800);
-  return {LOCAL, events, calendarFresh, validateFrames, validateRaw, read, extra, tape, key, setKey, needsKey, digits, symbols, board, news, released, TYPICAL};
+  return {LOCAL, events, calendarFresh, calendarDeadline, validateFrames, validateRaw, read, extra, tape, key, setKey, needsKey, digits, symbols, board, news, released, TYPICAL};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = KData;

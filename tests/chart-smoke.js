@@ -27,6 +27,16 @@ setTimeout(async()=>{
       samples[t]=n;
     }
     check(innerWidth>=document.documentElement.scrollWidth, "horizontal overflow");
+    const m=data.mtf, before=Date.now();
+    data.feedT=Math.floor(before/1000);
+    for(const hz of ["scalp","swing"])m.horizons[hz].decision="WAIT";
+    Date.now=()=>before+151000;
+    refreshExpiry();
+    check(m.horizons.scalp.decision==="NO TRADE" && m.horizons.scalp.blocks[0].code==="STALE","expired scalp");
+    check(m.horizons.swing.decision==="WAIT","preserved longer horizon");
+    Date.now=()=>before+2701000;
+    refreshExpiry();
+    check(m.horizons.swing.decision==="NO TRADE" && !m.horizons.swing.setup,"expired swing");
     check(!faults.length,"runtime errors");
     document.title="RESULT"+JSON.stringify({w:innerWidth,scroll:document.documentElement.scrollWidth,chart:[cv.width,cv.height],symbols:symbols.length,modes,samples,faults});
   }catch(e){document.title="ERROR"+JSON.stringify([String(e),e.stack?.slice(0,400),faults])}

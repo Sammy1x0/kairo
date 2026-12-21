@@ -21,7 +21,8 @@ const KJournal = (() => {
   const day = (t, off = 0) => Math.floor((t + off) / 86400);
 
   function defaultStorage() { let ls = null; try { ls = typeof localStorage !== "undefined" ? localStorage : null; } catch (e) { ls = null; }
-    if (ls) return {get:k => { try { return ls.getItem(k); } catch (e) { return null; } }, set:(k, v) => { try { ls.setItem(k, v); } catch (e) { /* full or blocked */ } }};
+    if (ls) return {get:k => ls.getItem(k), set:(k,v) => ls.setItem(k,v)};
+    if (typeof window!=="undefined") throw Error("Browser storage is unavailable");
     const mem = {}; return {get:k => (k in mem ? mem[k] : null), set:(k, v) => { mem[k] = v; }}; }
 
   /* deterministic bootstrap of the mean (fixed seed, so the same journal always shows the same interval) */
@@ -42,14 +43,41 @@ const KJournal = (() => {
       meanOverSd:sd?r3(mean/sd):null,sufficientForReview:n>=MIN_N};
   }
   function create(storage) { const S = storage || defaultStorage();
-    const load = () => { let d = null; try { d = JSON.parse(S.get(KEY) || "null"); } catch (e) { d = null; }
-      if (!d || !Array.isArray(d.entries)) d = {v:1, entries:[], pnlUsd:0, peakUsd:null, balanceUsd:null}; if (!fin(d.pnlUsd)) d.pnlUsd = 0; return d; };
-    const persist = d => { while (d.entries.length > CAP) { const i = d.entries.findIndex(e => e.outcome); if (i < 0) break; d.entries.splice(i, 1); } S.set(KEY, JSON.stringify(d)); };
+    const snapshots=new WeakMap();
+    const load = () => {
+      const raw=S.get(KEY);
+      const d=raw==null?{v:1,entries:[],pnlUsd:0,peakUsd:null,balanceUsd:null}:JSON.parse(raw);
+      if(!d || !Array.isArray(d.entries) || !fin(d.pnlUsd) ||
+         (d.peakUsd!=null && !fin(d.peakUsd)) || (d.balanceUsd!=null && !fin(d.balanceUsd)) ||
+         (d.decisions!=null && !Array.isArray(d.decisions)) ||
+         (d.revision!=null && !Number.isSafeInteger(d.revision)) ||
+         d.entries.some(e=>!e || typeof e.id!=="string" || typeof e.taken!=="boolean" ||
+           (e.outcome && !fin(e.outcome.r)))) throw Error("Invalid paper journal");
+      snapshots.set(d,raw);
+      return d;
+    };
+    const persist = (d,exposure=true) => {
+      // Do not trim recent realized losses out of the daily budget under heavy logging.
+      const latest=d.entries.reduce((t,e)=>Math.max(t,e.outcome?.exitT||0),0);
+      while(d.entries.length>CAP){
+        const i=d.entries.findIndex(e=>e.outcome && (!e.taken || e.outcome.exitT<latest-86400));
+        if(i<0) break;
+        d.entries.splice(i,1);
+      }
+      if(exposure) d.revision=(d.revision||0)+1;
+      if(S.get(KEY)!==snapshots.get(d)) throw Error("Paper journal changed during update");
+      const encoded=JSON.stringify(d);
+      S.set(KEY,encoded);
+      if(S.get(KEY)!==encoded) throw Error("Paper journal write failed");
+      snapshots.set(d,encoded);
+    };
     const mark = (d, bal) => { if (fin(bal) && bal > 0) d.balanceUsd = bal; if (fin(d.balanceUsd)) { const eq = d.balanceUsd + d.pnlUsd; if (!fin(d.peakUsd) || eq > d.peakUsd) d.peakUsd = eq; } };
 
     function record(setup, risk, meta) { meta = meta || {}; risk = risk || {};
       if (!setup || !setup.id || setup.status !== ST.ENTRY || !fin(setup.entry) || !fin(setup.stop) || !fin(setup.risk) || !(setup.risk > 0)) return null;
       const d = load(), now = fin(meta.now) ? meta.now : setup.confirmedT, taken = risk.ok === true, old = d.entries.find(e => e.id === setup.id);
+      if(taken && meta.revision!=null && meta.revision!==(d.revision||0))
+        throw Error("Exposure changed after sizing");
       if (old) return old; // Never retroactively fill a rejected signal.
       const plan=risk.plan || null;
       const dir = setup.dir > 0 || setup.side === "buy" ? 1 : -1, tf = setup.triggerTf, sec = TF_SEC[tf] || 60;
@@ -79,7 +107,7 @@ const KJournal = (() => {
       if(last && JSON.stringify({...last,t:undefined})===JSON.stringify(event)) return;
       events.push({...event,t:now});
       if(events.length>CAP) events.splice(0,events.length-CAP);
-      persist(d);
+      persist(d,false);
     }
 
     const result=(e,p)=>e.plan?riskMath.unitPnl(e.plan,p)/e.plan.lossPerStep:(e.dir*(p-e.entry)-e.spread)/e.risk;
@@ -130,11 +158,19 @@ const KJournal = (() => {
 
     const list = () => load().entries;
 
-    function state(now, balanceUsd, opts) { const d = load(); if (fin(balanceUsd) && balanceUsd > 0) { mark(d, balanceUsd); persist(d); }
+    function state(now, balanceUsd, opts) { const d = load();
+      if (fin(balanceUsd) && balanceUsd > 0) {
+        const {balanceUsd:bal,peakUsd}=d;
+        mark(d,balanceUsd);
+        if(bal!==d.balanceUsd || peakUsd!==d.peakUsd) persist(d);
+      }
       const off = opts && fin(opts.dayOffsetSec) ? opts.dayOffsetSec : 0;
       const taken = d.entries.filter(e => e.taken), done = taken.filter(e => e.outcome); let today = 0, lastLossT = null;
       for (const e of done) { if (fin(now) && fin(e.outcome.usd) && day(e.outcome.exitT, off) === day(now, off)) today += e.outcome.usd; if (e.outcome.r < 0 && (lastLossT == null || e.outcome.exitT > lastLossT)) lastLossT = e.outcome.exitT; }
-      return {todayLossUsd:r2(Math.max(0, -today)), peakBalanceUsd:fin(d.peakUsd) ? d.peakUsd : null, equityUsd:fin(d.balanceUsd) ? r2(d.balanceUsd + d.pnlUsd) : null, paperPnlUsd:d.pnlUsd, lastLossT,
+      if(taken.some(e=>e.outcome ? !fin(e.outcome.usd) || !fin(e.outcome.exitT) :
+         !fin(e.lossUsd) || e.lossUsd<=0 || !e.symbol || ![1,-1].includes(e.dir)))
+        throw Error("Incomplete exposure history");
+      return {revision:d.revision||0,todayLossUsd:r2(Math.max(0, -today)), peakBalanceUsd:fin(d.peakUsd) ? d.peakUsd : null, equityUsd:fin(d.balanceUsd) ? r2(d.balanceUsd + d.pnlUsd) : null, paperPnlUsd:d.pnlUsd, lastLossT,
         open:taken.filter(e => !e.outcome).map(e => ({symbol:e.symbol, side:e.side, dir:e.dir, lossUsd:e.lossUsd, id:e.id})), ids:d.entries.map(e => e.id)}; }
 
     function stats(opts) { const out = {}, by = {}; for (const e of list()) { if (!e.outcome || (!e.taken && opts?.takenOnly!==false)) continue; (by[e.key] || (by[e.key] = [])).push(e.outcome.r); }
@@ -170,7 +206,11 @@ const KJournal = (() => {
       lines.push("", "Decision transitions (JSON lines)", ...(load().decisions || []).map(e=>JSON.stringify(e)));
       return lines.join("\n"); }
 
-    const clear = () => { S.set(KEY, JSON.stringify({v:1, entries:[], pnlUsd:0, peakUsd:null, balanceUsd:null})); };
+    const clear = () => {
+      const d=load();
+      Object.assign(d,{entries:[],decisions:[],pnlUsd:0,peakUsd:null,balanceUsd:null});
+      persist(d);
+    };
     return {record, observe, decisions:()=>load().decisions||[], update, list, state, stats, breakdown, compareBacktest, exportText, clear}; }
 
   return {KEY, CAP, MIN_N, STATUS:ST, create, bootstrap, performance};

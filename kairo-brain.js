@@ -106,8 +106,9 @@ const KBrain = (() => {
     const journal=/journal|settled|my stats/i.test(question);
     const news=/news|calendar|event|nfp|payroll|cpi|inflation|fomc|rate decision|headline/i.test(question);
     if(!journal && news && !data?.newsRead) return ["No verified release analysis is available for this market."];
-    if(!journal && read && (read.blocks?.some(b=>["STALE","DATA","NEWS"].includes(b.code)) ||
-        /\b(entry|stop loss|take profit|lots?|position size|trade now|buy now|sell now|signal)\b/i.test(question)))
+    const execution=/\b(entry|stop loss|take profit|lots?|position size|trade now|buy|sell|signals?|next trade|long or short)\b/i.test(question);
+    if(execution && !read) return ["No verified market read. Refresh the chart first. No trade."];
+    if(read && (execution || (!journal && read.blocks?.some(b=>["STALE","DATA","NEWS"].includes(b.code)))))
       return KB.read(data,hz);
     const market=JSON.stringify([data?.symbol,hz,data?.mtf?.config]);
     if(scope!==market){history=[];scope=market}

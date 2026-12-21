@@ -83,3 +83,8 @@ test("news excludes missing, future, duplicate and conflicting releases",()=>{
   for(const actual of [null," ",true,Infinity]) assert.equal(read({...event,actual}),null);
   assert.equal(News.read("EURUSD",[event],NaN),null);
 });
+
+test("execution questions without a verified read fail closed before model routing",async()=>{
+  for(const q of ["buy or sell","next trade","my journal and entry"])
+    assert.match((await B.ask(q,{symbol:"EURUSD"}))[0],/No verified market read/);
+});
