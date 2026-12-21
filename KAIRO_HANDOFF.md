@@ -89,11 +89,15 @@ Keep paper-only. Preserve deterministic facts and separate interpretation, avoid
 - kairo-journal.js sizes exits in whole 0.01-lot steps when a plan is sized. TP1 closes a single step, odd step goes to TP1, unsized research retains a theoretical equal split. kairo-knowledge.js distinguishes second target and adjusted-stop exits.
 - Passed 16/16 node --test tests/{capital,track3}.test.mjs including market symmetry, pending types, margin, broker restrictions, costs and odd/small volumes.
 
+### Native position studies (parent 2c1db644 verified on GitHub)
+
+- kairo-position.js and index.html use the existing canvas and risk model. Engine plans and open paper positions draw automatic entry, SL, TP areas and R, with costs and cash estimates for sized plans. Long/short copies accept manual order, entry, stop, target, lots and optional broker inputs. No top-up of missing balances or inferred margin. No submission, decision override or journal writes from this tool.
+- WebKit caught delayed spoken narration replacing a manually chosen interval. Manual chart controls now take priority. Extended tests/chart-smoke.js passed at 1366×850 and 390×844 (python3 tests/webkit_smoke.py 926d52b7 under GTK). Verified both actual shaded canvas regions, long/short quote sides, edits, pending threshold semantics, minimum size, invalid reset, unchanged decisions, all chart/navigation and expiry checks. Synthetic UI levels are test-only.
+
 ## Outstanding work in priority order
 
-1. Wire KRisk.study into the existing chart with editable, isolated long/short overlays and automatic recalculation. Verify controls and market navigation with tests/chart-smoke.js on both WebKit sizes.
-2. Run node --test tests/*.test.mjs and node backtest/snapshot.mjs a5e13c0b USDCAD EURUSD GBPUSD BTCUSD, documenting split, condition and cost limitations.
-3. Live MT5, Gemini and external providers unverified. Obtain longer synchronized history and archived event times. Shell push lacks credentials, authenticated connector works. No deployment.
+1. Consolidate validation. Run node --test tests/*.test.mjs. Report split/condition metrics from node backtest/snapshot.mjs a5e13c0b USDCAD EURUSD GBPUSD BTCUSD. Check candle and cost parity, censoring, forward testing and remaining execution edge cases.
+2. Live MT5 account, Gemini and external providers unverified. Obtain longer synchronized history and archived event times. Shell push lacks credentials, authenticated connector works. No deployment.
 
 ## Checkpoint policy
 

@@ -57,6 +57,18 @@
   #tabs { display:flex; gap:4px; padding:4px; border-radius:12px; background:rgba(255,255,255,.04); border:1px solid var(--edge); align-self:center; }
   #tabs button { all:unset; cursor:pointer; padding:6px 14px; border-radius:9px; font-size:12.5px; color:var(--dim); transition:.2s; }
   #tabs button:hover { color:var(--ink); } #tabs button.on { color:#041018; background:linear-gradient(135deg,var(--a),var(--b)); font-weight:600; }
+  #planner { flex:none; border-top:1px solid var(--edge); color:var(--dim); font-size:12px; padding:0 16px; max-height:34vh; overflow:auto; }
+  #planner summary { cursor:pointer; color:var(--a); padding:10px 0; font-weight:600; }
+  #planner #summary { color:var(--ink); font-weight:400; margin-left:6px; overflow-wrap:anywhere; }
+  #planner .fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(95px,1fr)); gap:8px; margin:6px 0; }
+  #planner input,#planner select { display:block; width:100%; min-width:0; padding:7px; margin-top:3px; color:var(--ink); background:#101925; border:1px solid var(--edge); border-radius:7px; font:13px var(--num); }
+  #planner input:disabled { color:var(--dim); }
+  #planner button { padding:8px 11px; background:transparent; border:1px solid var(--edge); color:var(--ink); border-radius:9px; cursor:pointer; }
+  #planner button[aria-pressed=true] { background:#183b49; border-color:var(--a); }
+  #planner #longView {color:#63e6b4} #planner #shortView {color:#ff8596}
+  #planner output { display:block; margin:8px 0; line-height:1.6; white-space:pre-line; overflow-wrap:anywhere; }
+  #planner #terms { color:var(--gold); }
+  @media(max-width:860px) { #planner { max-height:none; padding:0 4px; } #planner input,#planner select { font-size:16px } }
   #cwrap { position:relative; flex:1; min-height:0; margin:4px 8px 8px; }
   #chart { position:absolute; inset:0; width:100%; height:100%; cursor:crosshair; }
   #tip { position:absolute; pointer-events:none; font:11.5px var(--num); padding:8px 10px; border-radius:10px; background:rgba(8,12,18,.92); border:1px solid var(--edge); opacity:0; transition:opacity .15s; white-space:nowrap; z-index:2; }
@@ -196,6 +208,24 @@
       <div id="hero"><h1>Ask me about a market.</h1><p>I read six timeframes, from the daily down to the one minute, for scalp, intraday, swing and position reads. I draw what each chart shows and tell you plainly whether there is anything to do. Paper only.</p>
         <div class="chips"><button data-say="analyse gold">Analyse gold</button><button data-say="analyse euro">Euro dollar</button><button data-say="analyse bitcoin">Bitcoin</button><button data-say="analyse pound">Pound dollar</button></div></div>
     </div>
+    <details id="planner" hidden>
+      <summary>Position tool <span id="summary"></span></summary>
+      <button id="signalView">Engine</button>
+      <button id="longView">Long position</button>
+      <button id="shortView">Short position</button>
+      <div id="manualLevels" hidden>
+        <div class="fields">
+          <label>Order<select id="orderKind"><option value="market">Market</option><option value="limit">Limit</option><option value="stop">Stop</option></select></label>
+          <label>Entry<input id="levelEntry" type="number" step="any" inputmode="decimal"></label>
+          <label>Stop loss<input id="levelStop" type="number" step="any" inputmode="decimal"></label>
+          <label>TP1<input id="levelT1" type="number" step="any" inputmode="decimal"></label>
+          <label>TP2 optional<input id="levelT2" type="number" step="any" inputmode="decimal"></label>
+          <label>Paper lots<input id="levelSize" type="number" min="0.01" step="0.01" inputmode="decimal"></label>
+        </div>
+        <details><summary>Check broker limits and margin</summary><div class="fields" id="brokerFields"></div></details>
+      </div>
+      <output id="positionStats" aria-live="polite"></output><output id="terms"></output>
+    </details>
   </section>
   <aside>
     <div id="corebox" class="glass"><div id="state">sleeping</div><canvas id="core"></canvas><canvas id="face"></canvas><div id="caption"></div></div>
@@ -253,7 +283,7 @@
   <h4>By kind of setup</h4><div id="histstats"></div>
   <h4>Entries</h4><div id="histlist"></div>
   <div class="row" style="margin-top:14px"><button class="ghost" id="histclear">Clear history</button><button class="go" id="histexport">Export</button></div></dialog>
-<script src="kairo-core.js"></script><script src="kairo-engine.js"></script><script src="kairo-risk.js"></script><script src="kairo-journal.js"></script><script src="kairo-news.js"></script><script src="kairo-knowledge.js"></script><script src="kairo-data.js"></script><script src="kairo-brain.js"></script>
+<script src="kairo-core.js"></script><script src="kairo-engine.js"></script><script src="kairo-risk.js"></script><script src="kairo-position.js"></script><script src="kairo-journal.js"></script><script src="kairo-news.js"></script><script src="kairo-knowledge.js"></script><script src="kairo-data.js"></script><script src="kairo-brain.js"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -319,8 +349,15 @@ function pill(text, x, y, col, align, ta = 1) { c.font = "600 11px " + getComput
 const NO_OVERLAY = {swings:[], breaks:[], sweeps:[], zones:[], levels:[], box:null, notes:[]};
 const overlayFor = t => data && data.mtf && data.mtf.tf[t] && !(data.viewOnly && data.viewOnly[t]) ? KEngine.overlay(data.mtf, t) : NO_OVERLAY;
 /* what the selected horizon adds to tab t: the wait-for area and the trade levels. null on tabs that are not one of its three timeframes. */
-function oppFor(t) { const m = data && data.mtf, hz = hzNow(); if (!m || !hz || (data.viewOnly && data.viewOnly[t])) return null; const o = m.horizons[hz], H = KEngine.CFG.horizons[hz]; if (![H.ctx, H.set, H.trg].includes(t)) return null;
+const planner = RISK && typeof KPosition!=="undefined" ? KPosition.create(draw) : null;
+function oppFor(t) { const m = data && data.mtf, hz = hzNow(); if (!m || !hz || (data.viewOnly && data.viewOnly[t])) return null; const o = m.horizons[hz], H = KEngine.CFG.horizons[hz]; const study=planner?.current(data,hz);
+  if(study?.manual) return study.overlay;
+  if (![H.ctx, H.set, H.trg].includes(t)) return null;
   const out = {area:null, lines:[], dim:false}, s = o.setup, p = o.paper && o.paper.taken && !o.paper.outcome ? o.paper : null, G = "#3ddc97", R = "#ff5d73", A = "#5ee7ff", Y = "#ffcf6b";
+  if(study?.overlay) {
+    if(s && (!p || s.id===p.id)) study.overlay.area={lo:s.zone.lo,hi:s.zone.hi,label:"FROM"};
+    return study.overlay;
+  }
   if (p && !(s && s.id === p.id)) out.lines.push({price:p.entry, label:"PAPER ENTRY", col:A}, {price:p.stop, label:"STOP", col:R}, {price:p.t1, label:"TP1", col:G});
   else if (s) { out.dim = !(o.decision === "READY" || o.shown === ST.MANAGE); out.area = {lo:s.zone.lo, hi:s.zone.hi, label:"FROM"};
     out.lines.push({price:s.entry, label:"ENTRY", col:A}); if (s.status === ST.ENTRY) out.lines.push({price:s.entryMax, label:"NO WORSE", col:Y});
@@ -334,7 +371,10 @@ function draw() {
   const NUM = getComputedStyle(document.documentElement).getPropertyValue("--num"), SANS = getComputedStyle(document.body).fontFamily;
   let lo = Math.min(...k.map(b => b[3])), hi = Math.max(...k.map(b => b[2])); const span0 = hi - lo || Math.abs(hi) * .001 || 1;
   const show = v => { if (!Number.isFinite(v)) return; if (v > hi && v < hi + span0 * .7) hi = v; if (v < lo && v > lo - span0 * .7) lo = v; };
-  ov.zones.forEach(z => { show(z.lo); show(z.hi); }); if (opp) { opp.lines.forEach(l => show(l.price)); if (opp.area) { show(opp.area.lo); show(opp.area.hi); } }
+  ov.zones.forEach(z => { show(z.lo); show(z.hi); }); if (opp) { opp.lines.forEach(l => {
+    if(opp.position && Number.isFinite(l.price)){lo=Math.min(lo,l.price);hi=Math.max(hi,l.price);}
+    else show(l.price);
+  }); if (opp.area) { show(opp.area.lo); show(opp.area.hi); } }
   const pad = (hi - lo) * .06 || span0 * .06; lo -= pad; hi += pad;
   const y = p => padT + (hi - p) / (hi - lo) * H, step = W / k.length, x = i => i * step + step / 2, inY = p => p >= lo && p <= hi;
   const ix = t => { if (t == null || t < k[0][0]) return -1; let a = 0, b = k.length - 1; while (a < b) { const mid = (a + b) >> 1; if (k[mid][0] < t) a = mid + 1; else b = mid; } return a; };   // first bar at or after t; -1 = before this window
@@ -383,6 +423,15 @@ function draw() {
       if (put.some(q => Math.abs(q.y - L.y) < 11 && lx < q.x + q.w + 4 && lx + tw + 4 > q.x)) continue;
       put.push({x:lx, y:L.y, w:tw}); c.fillStyle = L.col; c.fillText(L.text, lx, L.y); }
     c.globalAlpha = 1; }
+  if(opp?.position && za>0){
+    const v=opp.position, start=W*.53, entryY=y(v.entry);
+    c.save(); c.globalAlpha=zf*(opp.dim ? .48 : 1);
+    for(const [price,col] of [[v.stop,"rgba(255,69,96,.27)"],[v.targets.at(-1),"rgba(29,210,153,.24)"]]){
+      c.fillStyle=col;
+      c.fillRect(start,entryY,W-start,y(price)-entryY);
+    }
+    c.restore();
+  }
   /* the opportunity of the selected horizon */
   if (opp && za > 0) { const al = (opp.dim ? .5 : 1) * zf, xs = W * .58, labels = [];
     if (opp.area) { const a = opp.area, t = a.lo === a.hi ? fmt(a.lo, dg) : fmt(a.lo, dg) + " – " + fmt(a.hi, dg); c.globalAlpha = al;
@@ -416,9 +465,12 @@ async function setTf(t, chip) { let loaded = false;
   if (data && !data.candles[t]) { if (t !== "M5" && t !== "M1") return; const d0 = data;   // the main source had no fast bars: fetch them for viewing only; the read does not use them and nothing is drawn on them
     try { const bars = await KData.extra(d0.symbol, t); if (data !== d0) return; d0.candles[t] = bars; (d0.viewOnly || (d0.viewOnly = {}))[t] = true; loaded = true; } catch (e) { caption("I have no " + TFS[t] + " bars from this price source: " + e.message + "."); return; } }
   else if ((t === "M5" || t === "M1") && !data) return;
-  const changed = tf !== t; tf = t; document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tf === t));
+  const changed = tf !== t; tf = t; if(data) planner?.sync(data,hzNow(),tf); document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tf === t));
   chip = chip || (data ? roleChip(t) : ""); const ch = $("chip"); ch.textContent = chip; ch.classList.toggle("show", !!chip); if (data && (changed || loaded)) kick(); else draw(); }
-document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => setTf(b.dataset.tf));
+// A spoken walkthrough may follow its own chart only until the user navigates.
+let chartSelection=0;
+document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => {chartSelection++;setTf(b.dataset.tf);});
+$("planner").addEventListener("click",()=>{chartSelection++});
 new ResizeObserver(() => draw()).observe($("cwrap"));
 
 /* ---------- voice out ---------- */
@@ -497,7 +549,7 @@ const sig = d => { const m = d.mtf; return m ? JSON.stringify([mode, m.auto, m.d
 function headline() { const d = data, t = tick[d.symbol]; $("sname").textContent = d.symbol + " · " + d.name; $("sprice").textContent = fmt(d.price, d.digits);
   const e = $("schg"); if (t) { e.className = t.chg >= 0 ? "up" : "dn"; e.textContent = (t.chg >= 0 ? "▲ " : "▼ ") + Math.abs(t.chg).toFixed(2) + "% today"; } else e.textContent = ""; }
 function vtext(d) { const hz = hzNow(), o = hz && d.mtf.horizons[hz], s = o && o.setup, when = (watchT ? "watching · " : "") + "checked " + new Date(d.as_of_utc.replace(" ", "T") + "Z").toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", second:"2-digit", hour12:false});
-  return s && o.decision === "READY" ? s.side + " · entry " + fmt(s.entry, d.digits) + " · SL " + fmt(s.stop, d.digits) + " · TP1 " + fmt(s.t1, d.digits) + (s.singleTarget ? "" : " · TP2 " + fmt(s.t2, d.digits)) : when; }
+  return s && o.decision === "READY" ? s.side + " · observed bid " + fmt(o.risk.plan.entry, d.digits) + " · SL " + fmt(s.stop, d.digits) + " · TP1 " + fmt(s.t1, d.digits) + (s.singleTarget ? "" : " · TP2 " + fmt(s.t2, d.digits)) : when; }
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 function card(hz) { const d = data, m = d.mtf, o = m.horizons[hz], H = KEngine.CFG.horizons[hz], s = o.setup, g = o.risk, p = o.paper, f = v => fmt(v, m.digits), T = KEngine.TF_TAG;
   const box = el("details", "card" + (hz === d.hz ? " sel" : "") + (o.shown === ST.ENTRY ? " go" : "")), sm = el("summary"), badge = el("em", tone(o.shown), o.shown);
@@ -534,9 +586,9 @@ function card(hz) { const d = data, m = d.mtf, o = m.horizons[hz], H = KEngine.C
   box.append(evidence);
   if (s) { box.append(el("p", "side " + s.side, `${s.side.toUpperCase()} · ${s.type} · ${s.trendFollowing ? "with the trend" : "countertrend"}`)); line("From", "the " + s.where + ".");
     const rr=g?.netRR ?? [s.rr1,s.rr2];
-    const kv = el("div", "kv"); [["Signal close", f(s.entry)], ["Enter no worse than", f(s.entryMax)], ["Stop loss", f(s.stop)], ["Target 1", f(s.t1)], ["Target 2", s.singleTarget?"None":f(s.t2)], [g?.netRR?"Estimated net reward to risk":"Reward to risk after spread", rr[0]+" R"+(s.singleTarget?"":" · "+rr[1]+" R")],
+    const kv = el("div", "kv"); [["Signal close", f(s.entry)], ["Bid limit for review", f(s.entryMax)], ["Stop loss", f(s.stop)], ["Target 1", f(s.t1)], ["Target 2", s.singleTarget?"None":f(s.t2)], [g?.netRR?"Estimated net reward to risk":"Reward to risk after spread", rr[0]+" R"+(s.singleTarget?"":" · "+rr[1]+" R")],
       ["Planning window", span(s.holdMin[0]) + " to " + span(s.holdMin[1])], ["Time stop", s.timeStopBars + " " + T[H.trg] + " candles"], ["Spread used", f(s.spread)]].forEach(([a, b]) => kv.append(el("small", "", a), el("b", "", b))); box.append(kv);
-    if(g?.plan) line("Paper model", "Bid "+f(g.plan.entry)+" · spread + ¼ spread per fill + $7 per lot round trip. Broker terms may differ.");
+    if(g?.plan) line("Paper model", "Bid "+f(g.plan.entry)+" · "+(s.dir>0?"ask entry ":"bid entry ")+f(g.plan.entry+(s.dir>0?g.plan.cost.spread:0))+" · spread + ¼ spread per fill + $7 per lot round trip. Broker terms may differ.");
     line("Target 1 is", s.t1Name + "."); }
   else if (o.trend) line("Trend", `${KEngine.TF_TAG[H.ctx]} ${wordOf(o.trend.context)} · ${KEngine.TF_TAG[H.set]} ${wordOf(o.trend.setup)} · ${KEngine.TF_TAG[H.trg]} ${wordOf(o.trend.trigger)}`);
   if (o.plan) line("Plan", o.plan); if(o.decision!=="NO TRADE") line(o.decision === "READY" ? "Now" : "Waiting for", o.next ? o.next + "." : "");
@@ -556,7 +608,7 @@ function card(hz) { const d = data, m = d.mtf, o = m.horizons[hz], H = KEngine.C
 const wordOf = t => t === "bull" ? "up" : t === "bear" ? "down" : "unclear";
 let lastSig = "";
 function render(refreshBoard=true) { scheduleExpiry(); const d = data, m = d.mtf; $("hero").classList.add("gone"); $("watch").hidden = false; headline(); if(refreshBoard) setTimeout(() => { boardT = 0; boardTick(false); }, 400);
-  const v = $("verdict"), cards = $("cards"), ol = $("steps"), bx = $("bias"); cards.textContent = ""; ol.textContent = ""; bx.textContent = ""; lastSig = sig(d);
+  const v = $("verdict"), cards = $("cards"), ol = $("steps"), bx = $("bias"); cards.textContent = ""; ol.textContent = ""; bx.textContent = ""; lastSig = sig(d); planner?.sync(d,hzNow(),tf);
   if (!m) { v.className = ""; v.firstElementChild.textContent = "No read"; v.lastElementChild.textContent = d.engineError || "the read engine did not load"; $("daily").textContent = ""; $("src").textContent = "Prices: " + d.source + "."; return; }
   const hz = hzNow(), o = m.horizons[hz], H = KEngine.CFG.horizons[hz]; d.hz = hz;
   v.className = o.shown === ST.ENTRY ? "go" : ""; v.firstElementChild.textContent = (o.shown === ST.ENTRY ? "Paper entry, not a trade" : title(o.shown)) + " · " + H.say; v.lastElementChild.textContent = vtext(d);
@@ -569,9 +621,9 @@ function render(refreshBoard=true) { scheduleExpiry(); const d = data, m = d.mtf
   $("cnum").textContent = done + " / " + (o.steps.length || 6); requestAnimationFrame(() => $("prog").firstElementChild.style.width = (o.steps.length ? done / o.steps.length * 100 : 0) + "%");
   const dk = $("desk"); dk.textContent = ""; $("deskh").hidden = !(d.desk || []).length; (d.desk || []).forEach(x => { const r = document.createElement("div"), a = document.createElement("small"), b = document.createElement("b"), e = document.createElement("em"); a.textContent = x.k; b.textContent = x.v; b.className = x.tone || ""; e.textContent = x.ev; r.append(a, b, e); dk.appendChild(r); });
   $("src").textContent = "Prices: " + d.source + ". Spread: " + d.spreadNote + ". Read: " + m.version + " / " + m.config + "."; }
-function setMode(k2, speak) { mode = k2; try { localStorage.setItem("kairo_mode", k2); } catch (e) {} if (!data) return; render(); const hz = hzNow(); setTf(tabOf(hz)).then(() => kick()); if (speak && hz) { hush(); sayAll(KB.read(data, hz).slice(1), pickTab(hz)); } }
+function setMode(k2, speak) { chartSelection++; mode = k2; try { localStorage.setItem("kairo_mode", k2); } catch (e) {} if (!data) return; render(); const hz = hzNow(); setTf(tabOf(hz)).then(() => kick()); if (speak && hz) { hush(); sayAll(KB.read(data, hz).slice(1), pickTab(hz)); } }
 /* while a read is spoken, show the tab each sentence is about */
-const pickTab = hz => s => { const H = KEngine.CFG.horizons[hz]; if (!H) return; if (/^On the daily/.test(s)) setTf("D1", "Daily bias"); else if (/^For the /.test(s)) setTf(H.ctx); else if (/^(Entry |It is good only)/.test(s)) setTf(H.trg); else if (/^(Nothing to work|Price is at|If price|No |Entry confirmed|Entry missed|Setup invalidated|The )/.test(s)) setTf(H.set); };
+const pickTab = (hz,selection=chartSelection) => s => { if(selection!==chartSelection) return; const H = KEngine.CFG.horizons[hz]; if (!H) return; if (/^On the daily/.test(s)) setTf("D1", "Daily bias"); else if (/^For the /.test(s)) setTf(H.ctx); else if (/^(Entry |It is good only)/.test(s)) setTf(H.trg); else if (/^(Nothing to work|Price is at|If price|No |Entry confirmed|Entry missed|Setup invalidated|The )/.test(s)) setTf(H.set); };
 async function analyse(sym) { hush(); const id = runId; $("sym").value = sym; setState("thinking"); log("You", "analyse " + SYMS[sym]); caption("Looking at " + SYMS[sym] + "…");
   try { const r = await KData.read(sym); if (id !== runId) return; process(r); data = r; try { localStorage.setItem("kairo_last", sym); } catch (e) {} render(); tape(); const hz = hzNow(); await setTf("D1", "Daily bias"); kick();
     await sayAll(KB.read(r, hz), pickTab(hz));
@@ -731,7 +783,7 @@ async function watchTick() { if (!data || state === "speaking" || state === "thi
   try { const r = await KData.read(sym); if (!data || data !== prev || state === "speaking") return; const calls = process(r);
     if (prev.viewOnly) for (const t in prev.viewOnly) if (!r.candles[t]) { r.candles[t] = prev.candles[t]; (r.viewOnly || (r.viewOnly = {}))[t] = true; }   // keep a view-only chart on screen; it is refreshed below
     const nr = r.newsRead; if (nr && nr.side && !nr.pending && mark("news|" + sym + "|" + nr.t)) calls.push(...KB.newsSay(r, null));   // a new news lean on this market, said once
-    data = r; if (sig(r) !== lastSig || scheduleExpiry()) render(false); else { r.hz = hzNow(); headline(); $("verdict").lastElementChild.textContent = vtext(r); }
+    data = r; if (sig(r) !== lastSig || scheduleExpiry()) render(false); else { r.hz = hzNow(); planner?.sync(r,r.hz,tf); headline(); $("verdict").lastElementChild.textContent = vtext(r); }
     if (r.viewOnly && r.viewOnly[tf]) KData.extra(sym, tf).then(b => { if (data === r) { r.candles[tf] = b; draw(); } }).catch(() => {});
     setTf(tf); if (calls.length) sayAll(calls.slice(0, 5), () => {}); } catch (e) {
       if (data !== prev) return;
