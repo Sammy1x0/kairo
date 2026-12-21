@@ -82,11 +82,12 @@ const KJournal = (() => {
       const plan=risk.plan || null;
       const dir = setup.dir > 0 || setup.side === "buy" ? 1 : -1, tf = setup.triggerTf, sec = TF_SEC[tf] || 60;
       const stopChart = fin(setup.stopChart) ? setup.stopChart : dir > 0 ? setup.stop : setup.stop - (setup.spread || 0), t1Chart = fin(setup.t1Chart) ? setup.t1Chart : dir > 0 ? setup.t1 : setup.t1 - (setup.spread || 0);
-      const t2Chart = !setup.singleTarget && fin(setup.t2) ? (dir > 0 ? setup.t2 : setup.t2 - (setup.spread || 0)) : null;
+      const t2Chart = !setup.singleTarget && fin(setup.t2) ? (setup.t2Chart ?? (dir > 0 ? setup.t2 : setup.t2 - (setup.spread || 0))) : null;
+      const firstFraction=taken && plan && t2Chart!=null ? riskMath.firstFraction(risk.lots) : t2Chart==null?1:.5;
       const feat = meta.features || {};
       const e = {id:setup.id, symbol:norm(meta.symbol || setup.id.split("|")[0]), horizon:setup.horizon, type:setup.type, side:dir > 0 ? "buy" : "sell", dir, trend:setup.withContext ? "with" : "counter",
         key:`${setup.horizon}|${setup.type}|${setup.withContext ? "with" : "counter"}`, engine:meta.engine || meta.version || null, config:meta.config || null,
-        recordedT:now, confirmedT:setup.confirmedT, expiresT:setup.expiresT, triggerTf:tf, entry:plan?.entry ?? setup.entry, signalEntry:setup.entry, plan, stop:setup.stop, stopChart, t1:setup.t1, t1Chart, t2:t2Chart==null ? null : setup.t2, t2Chart,
+        recordedT:now, confirmedT:setup.confirmedT, expiresT:setup.expiresT, triggerTf:tf, entry:plan?.entry ?? setup.entry, signalEntry:setup.entry, plan, firstFraction, stop:setup.stop, stopChart, t1:setup.t1, t1Chart, t2:t2Chart==null ? null : setup.t2, t2Chart,
         strategy:setup.strategy || setup.type, marketRegime:setup.marketRegime || null,
         signals:setup.reasonsFor || [], conflicts:setup.against || [], invalidIf:setup.invalidIf || [],
         entryDriftR:plan?r3(dir*(plan.entry-setup.entry)/plan.risk):null,
@@ -113,7 +114,7 @@ const KJournal = (() => {
     const result=(e,p)=>e.plan?riskMath.unitPnl(e.plan,p)/e.plan.lossPerStep:(e.dir*(p-e.entry)-e.spread)/e.risk;
     function settle(d, e, reason, price, t) {
       let r = !e.plan && reason === "stop" && !e.t1Hit && (e.dir > 0 ? price >= e.stopChart : price <= e.stopChart) ? -1 : result(e,price);
-      if (e.t1Hit) { r = 0.5 * e.t1Hit.r + 0.5 * r; }
+      if (e.t1Hit) { const w=e.firstFraction??.5; r = w * result(e,e.t1Chart) + (1-w) * r; }
       const usd = e.taken && fin(e.lossUsd) ? r2(r * e.lossUsd) : null;
       e.outcome = {reason, r:r3(r), r1:e.t1Hit ? e.t1Hit.r : r3(r), mae:r3(e.mae || 0), mfe:r3(e.mfe || 0), exitT:t, exitPrice:price, usd};
       e.status = ST.EXIT; e.history.push({status:ST.EXIT, t, reason}); if (usd != null) { d.pnlUsd = r2(d.pnlUsd + usd); mark(d); } }
@@ -140,7 +141,7 @@ const KJournal = (() => {
             if (e.dir > 0 ? o <= e.stopChart : o >= e.stopChart) { settle(d, e, "stop", o, t); break; }                                   // opened beyond the stop: filled at the open, worse than 1 R
             if (e.dir > 0 ? l <= e.stopChart : h >= e.stopChart) { settle(d, e, "stop", e.stopChart, t + sec); break; }                   // stop first when one bar touches both
             if (e.dir > 0 ? h >= e.t1Chart : l <= e.t1Chart) {
-              if (!hasT2) { settle(d, e, "target", e.t1Chart, t + sec); break; }
+              if (!hasT2 || e.firstFraction===1) { settle(d, e, "target", e.t1Chart, t + sec); break; }
               e.t1Hit = {t:t + sec, price:e.t1Chart, r:r3(result(e,e.t1Chart))};
               e.history.push({status:ST.MANAGE, t:t + sec, reason:"t1"});
               if (e.dir > 0 ? h >= t2Chart : l <= t2Chart) { settle(d, e, "target2", t2Chart, t + sec); break; }

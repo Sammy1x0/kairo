@@ -67,7 +67,7 @@ const KB = (() => {
     return "The risk gate blocks it: " + b.slice(0, 3).map(x => x.text).join("; ") + "." + (g.lossAtMinLotUsd != null && !b.some(x => x.code === "NO_BALANCE" || x.code === "MIN_LOT") ? ` At 0.01 lot the stop would cost about ${dollars(g.lossAtMinLotUsd)}.` : ""); }
   function paperSay(o, dg) { const p = o && o.paper; if (!p) return null; const f = v => KEngine.fmt(v, dg), what = p.taken ? "paper trade" : "setup I logged, which the risk gate did not allow,";
     if (!p.outcome) return `The ${what} is open on paper: a ${p.side} from ${f(p.entry)}, stop ${f(p.stop)}, target ${f(p.t1)}.`;
-    return `The ${what} is finished on paper: ${p.outcome.reason === "target" ? "it reached the target" : p.outcome.reason === "stop" ? "it hit the stop" : "it ran out of time"}, ${p.outcome.r >= 0 ? "plus" : "minus"} ${Math.abs(p.outcome.r)} R.`; }
+    return `The ${what} is finished on paper: ${p.outcome.reason === "target" ? "it reached the target" : p.outcome.reason === "stop" ? "it hit the stop" : p.outcome.reason === "target2" ? "it reached the second target" : p.outcome.reason === "breakeven" ? "the remainder hit the adjusted stop" : "it ran out of time"}, ${p.outcome.r >= 0 ? "plus" : "minus"} ${Math.abs(p.outcome.r)} R.`; }
   /* the full spoken read of one horizon: KEngine's own sentences, then the journal, the risk gate and the paper-only reminder */
   /* the news read in plain words (KNews), with whether a setup's side goes with it; context only */
   const newsSay = (d, side) => { try { return typeof KNews !== "undefined" && d && d.newsRead ? KNews.say(d.newsRead, d.symbol, Math.floor(Date.now() / 1000), side || null) : []; } catch (e) { return []; } };

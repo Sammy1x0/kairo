@@ -83,10 +83,16 @@ Keep paper-only. Preserve deterministic facts and separate interpretation, avoid
 - kairo-engine.js mtf-1.2.0 / adaptive-paper-2 recognizes the Friday close for supported FX/metals, checks adjacent short timeframe timestamps and OHLC, filters watches before ranking, rejects lost reclaims and corroborated opposing local breaks. First obstacle takes priority over R. ATR pivot bands describe flips, retests and failed breaks. No synthetic measured targets. index.html and kairo-data.js distinguish watches, paper risk and specific steps. Inspect each timeframe, invalidation, source and alternatives. kairo-brain.js passes selected facts to the compact context.
 - Passed 19/19 via node --test tests/{intelligence,feed,grounding}.test.mjs. node backtest/snapshot.mjs 926d52b7 USDCAD verifies LOCAL and NO TRADE, nine markets / six frames, four causal cuts, zero settled USDCAD trades. WebKit smoke passed both sizes at 926d52b7. No profitability evidence.
 
+### Order and volume semantics (parent 7ef69a7e verified on GitHub)
+
+- kairo-risk.js study() converts market/limit/stop order prices to the existing bid-based economics, models both sides and returns cash risk, blended full-target reward, R, estimated costs, trigger semantics and margin. Strictly non-executable. Optional broker terms in evaluate() can only block a paper decision. Current feed supplies no authenticated account constraints. No automatic live permission.
+- kairo-journal.js sizes exits in whole 0.01-lot steps when a plan is sized. TP1 closes a single step, odd step goes to TP1, unsized research retains a theoretical equal split. kairo-knowledge.js distinguishes second target and adjusted-stop exits.
+- Passed 16/16 node --test tests/{capital,track3}.test.mjs including market symmetry, pending types, margin, broker restrictions, costs and odd/small volumes.
+
 ## Outstanding work in priority order
 
-1. Implement native paper long/short planning, order types, tick/lot/contract, broker distance and free margin checks. Reuse KRisk economics, show distinct quotes and signal levels. Prevent fractional lot exits in sized journal entries.
-2. Validate controls on both WebKit sizes. Run node --test tests/*.test.mjs then node backtest/snapshot.mjs a5e13c0b USDCAD EURUSD GBPUSD BTCUSD including regime and split metrics. Keep baseline separate.
+1. Wire KRisk.study into the existing chart with editable, isolated long/short overlays and automatic recalculation. Verify controls and market navigation with tests/chart-smoke.js on both WebKit sizes.
+2. Run node --test tests/*.test.mjs and node backtest/snapshot.mjs a5e13c0b USDCAD EURUSD GBPUSD BTCUSD, documenting split, condition and cost limitations.
 3. Live MT5, Gemini and external providers unverified. Obtain longer synchronized history and archived event times. Shell push lacks credentials, authenticated connector works. No deployment.
 
 ## Checkpoint policy

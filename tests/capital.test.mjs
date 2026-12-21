@@ -111,3 +111,58 @@ test("only an unblocked matching setup in its first trigger interval can enter",
   for(const delta of [{status:null},{blocks:[{code:"DATA"}]},{symbol:"USDJPY"},{dir:-1},{ageBars:1}])
     assert.equal(gate({},delta).ok,false);
 });
+
+const broker={tickSize:.00001,minLot:.01,lotStep:.01,maxLot:10,unitsPerLot:100000,
+  stopsPoints:10,freeMarginUsd:80,marginPerLotUsd:1000};
+const study={symbol:"EURUSD.m",dir:1,bid:1.1,spread:.0001,stop:1.098,t1:1.104,t2:1.108,lots:.04,broker};
+test("order prices round trip to the same economics as a paper decision",()=>{
+  const a=R.study(study);
+  assert.deepEqual(a.issues,[]);
+  assert.equal(a.executable,false);
+  assert.equal(a.entry,1.1001);
+  assert.ok(Math.abs(a.riskUsd-8.88)<1e-9);
+  assert.ok(Math.abs(a.costUsd-.88)<1e-9);
+  assert.ok(Math.abs(a.profitUsd-23.12)<1e-9);
+  assert.equal(a.marginUsd,40);
+  assert.deepEqual(a.plan,gate().plan);
+  const b=R.study({...study,dir:-1,stop:1.1021,t1:1.0961,t2:1.0921});
+  assert.equal(b.entry,1.1);
+  assert.ok(Math.abs(b.riskUsd-a.riskUsd)<1e-9);
+  assert.ok(Math.abs(b.profitUsd-a.profitUsd)<1e-9);
+  assert.ok(!R.study({...study,t1:1.095}).plan);
+  assert.ok(!R.study({...study,spread:null}).plan);
+  assert.equal(R.study({...study,lots:null}).profitUsd,null);
+});
+test("four pending types distinguish bid and ask and never imply a fill",()=>{
+  for(const [dir,order,entry] of [[1,"limit",1.099],[1,"stop",1.101],[-1,"limit",1.101],[-1,"stop",1.099]]){
+    const p={...study,order,dir,entry,t2:null,stop:entry-dir*.002,t1:entry+dir*.004};
+    const a=R.study(p);
+    assert.deepEqual(a.issues,[]);
+    assert.match(a.rule,dir>0?/Ask/:/Bid/);
+    assert.equal(a.executable,false);
+    assert.ok(R.study({...p,order:order==="stop"?"limit":"stop"}).issues.some(x=>x.includes("belongs")));
+  }
+  assert.match(R.study({...study,order:"limit",entry:1.1001}).issues[0],/below Ask/);
+});
+test("supplied broker terms can veto but never increase a size",()=>{
+  assert.equal(gate({broker}).lots,.04);
+  for(const delta of [{freeMarginUsd:35},{stopsPoints:250},{tickSize:.003},{unitsPerLot:1000},
+    {lotStep:.03},{maxLot:.02},{minLot:.03},{allowed:["sell market"]},{marginPerLotUsd:null}]) {
+    const g=gate({broker:{...broker,...delta}});
+    assert.equal(g.lots,null);
+    assert.ok(g.blocks.some(b=>b.code==="BROKER"),JSON.stringify(delta));
+  }
+  assert.ok(R.study({...study,budgetUsd:5}).issues.some(x=>x.includes("budget")));
+});
+test("TP1 closes the minimum lot and odd volumes split by whole steps",()=>{
+  for(const [balance,lot,weight,reason] of [[300,.01,1,"target"],[750,.03,2/3,"target2"]]){
+    const g=gate({settings:{balanceUsd:balance}}),j=J.create();
+    assert.equal(g.lots,lot);
+    const e=j.record(s,g,{balanceUsd:balance});
+    assert.equal(e.firstFraction,weight);
+    j.update("EURUSD",{now:1600},{M5:[[1000,1.1,1.105,1.099,1.104],[1300,1.104,1.109,1.103,1.108]]});
+    const out=j.list()[0].outcome,a=R.study({...study,lots:lot});
+    assert.equal(out.reason,reason);
+    assert.ok(Math.abs(out.usd-a.profitUsd)<.01);
+  }
+});

@@ -59,6 +59,69 @@ const KRisk = (() => {
     const conversion=exit+(dir<0?cost.spread:0);
     return 1000*(gross/conversion-cost.commPrice/entry);
   }
+  // Quantities are modeled in 0.01 lots. Close the odd step at TP1 rather
+  // than leave a fractional runner. Unsized research uses equal weights.
+  function firstFraction(lots) {
+    if(lots==null) return .5;
+    const n=Math.round(lots/MIN_LOT);
+    return n>0?Math.ceil(n/2)/n:1;
+  }
+  // Inputs are order prices. Convert into the bid coordinates used by
+  // economics() exactly once. A pending threshold is never a simulated fill.
+  function study({symbol,dir,bid,spread,order="market",entry,stop,t1,t2,lots,digits,broker,costs,budgetUsd}) {
+    const spec=contract(symbol,digits),issues=[];
+    const empty=reason=>({issues:[reason],executable:false,plan:null});
+    if(!spec || ![1,-1].includes(dir) || ![bid,spread].every(fin) || !(bid>0 && spread>=0))
+      return empty("A supported contract and observed bid and spread are required");
+    if(!["market","stop","limit"].includes(order)) return empty("Unsupported order type");
+    const buy=dir===1, side=buy?"buy":"sell", quote=buy?"Ask":"Bid",ask=bid+spread;
+    const current=buy?ask:bid,exitSpread=buy?0:spread, pending=order!=="market";
+    if(!pending) entry=current;
+    const targets=t2==null?[t1]:[t1,t2];
+    if(![entry,stop,...targets].every(x=>fin(x) && x>0) || entry<=(buy?spread:0) || Math.min(stop,...targets)<=exitSpread)
+      return empty("Enter positive order prices for entry, stop and target");
+    const toward=order==="limit"?-dir:dir;
+    const rule=pending?quote+(toward>0?" ≥ ":" ≤ ")+entry.toFixed(digits??5)+" is a trigger only. A fill is never guaranteed.":"Reference "+quote+" at observation. Execution may differ.";
+    const gap=toward*(entry-current), closeQuote=buy?bid:ask;
+    if(pending && gap<spec.point*.5) issues.push(side+" "+order+" belongs "+(toward>0?"above ":"below ")+quote);
+    if(dir*(entry-stop)<=0 || dir*(t1-entry)<=0 || (t2!=null && dir*(t2-t1)<=0))
+      return empty("Stop and ordered targets must be on opposite sides of entry");
+    if(!pending && dir*(closeQuote-stop)<=0) issues.push("Stop already crossed on the exit quote");
+    const onGrid=(n,step)=>Number.isSafeInteger(Math.round(n/step)) && Math.abs(n/step-Math.round(n/step))<1e-6;
+    if(lots!=null && (!(fin(lots) && lots>=MIN_LOT) || !onGrid(lots,MIN_LOT)))
+      return empty("The paper model requires whole 0.01 lot steps");
+    const base=entry-(buy?spread:0);
+    const plan=economics({dir,entry:base,stopChart:stop-exitSpread,t1Chart:t1-exitSpread,t2Chart:(t2??t1)-exitSpread},symbol,spread,costs);
+    if(![plan.lossPerStep,...plan.rr].every(fin) || !(plan.lossPerStep>0)) return empty("Invalid price or risk");
+    const weights=t2==null?1:firstFraction(lots);
+    const dollars=lots==null?null:plan.lossPerStep*(plan.baseUSD?1:usdPer(symbol,base))*Math.round(lots/MIN_LOT);
+    const rr=plan.rr.slice(0,targets.length), blended=weights*rr[0]+(1-weights)*(rr[1]??0);
+    if(plan.chart<MIN_STOP_SPREADS*spread) issues.push("Stop inside three spreads");
+    if(rr[0]<1) issues.push("First target below 1 R net");
+    if(dollars!=null && fin(budgetUsd) && dollars>budgetUsd+1e-9) issues.push("Over paper risk budget");
+    const b=broker||{},positive=x=>fin(x)&&x>0;
+    if(![entry,stop,...targets].every(x=>onGrid(x,b.tickSize??spec.point))) issues.push("Level off the price grid");
+    if(b.unitsPerLot!=null && b.unitsPerLot!==spec.unitsPerLot) return empty("Contract size differs from the supported model");
+    if(positive(b.tickSize) && (b.tickSize<spec.point-1e-12 || !onGrid(b.tickSize,spec.point))) issues.push("Incompatible tick size");
+    if(fin(b.stopsPoints) && b.stopsPoints>=0) {
+      const min=b.stopsPoints*spec.point, origin=pending?entry:closeQuote;
+      if(Math.min(pending?gap:Infinity,dir*(origin-stop),dir*(t1-origin))+1e-12<min) issues.push("Broker minimum distance breached");
+    }
+    if(lots!=null){
+      if(lots<b.minLot || lots>b.maxLot || (positive(b.lotStep) && !onGrid(lots,b.lotStep))) issues.push("Broker lot limits breached");
+      if(t2!=null && weights<1 && [weights,1-weights].some(w=>lots*w+1e-10<b.minLot || (positive(b.lotStep) && !onGrid(lots*w,b.lotStep))))
+        issues.push("Broker cannot split this volume");
+    }
+    if(Array.isArray(b.allowed) && !b.allowed.includes(side+" "+order)) issues.push("Order type restricted");
+    const margin=lots!=null && positive(b.marginPerLotUsd)?lots*b.marginPerLotUsd:null;
+    if(margin!=null && margin>b.freeMarginUsd) issues.push("Insufficient free margin");
+    const complete=[b.tickSize,b.minLot,b.lotStep,b.maxLot,b.unitsPerLot,b.marginPerLotUsd].every(positive)
+      && b.minLot<=b.maxLot && fin(b.freeMarginUsd) && b.freeMarginUsd>=0 && Number.isInteger(b.stopsPoints) && b.stopsPoints>=0 && lots!=null;
+    if(!complete) issues.push("Broker terms or margin unverified");
+    const costUsd=lots==null?null:plan.cost.totalRoundTripCost*usdPer(symbol,base)*Math.round(lots/MIN_LOT);
+    return {executable:false,issues,plan,rule,side,order,entry,stop,targets,lots,rr,blended,firstFraction:weights,
+      riskUsd:dollars,profitUsd:dollars==null?null:dollars*blended,costUsd,marginUsd:margin,spec};
+  }
   const groupOf = sym => { const s = norm(sym); return GROUPS.find(g => g.includes(s)) || null; };
   /* Net currency exposure for a 6-letter pair AAABBB: base is +dir, quote is -dir */
   function currencies(sym, dir) { const s = norm(sym), d = dir > 0 ? 1 : dir < 0 ? -1 : 0; if (!d || s.length < 6) return [];
@@ -171,6 +234,14 @@ const KRisk = (() => {
         const steps = Math.floor(budget / (dist * k)), lots = Math.round(steps) / 100;
         if (!Number.isSafeInteger(steps) || lots < MIN_LOT) block("MIN_LOT", `the smallest lot, 0.01, would risk ${money(k * dist)} dollars; the limit for this trade is ${money(budget)}, and I never round a size up`);
         else { out.lots = lots; out.lossUsd = r2(steps * k * dist); out.lossPct = r2(100 * out.lossUsd / equity); } } }
+    // Optional supplied broker terms can only tighten the paper gate.
+    if(state.broker && out.lots && out.plan) {
+      const model=study({symbol:sym,dir,bid:entry,spread,lots:out.lots,costs:state.costs,broker:state.broker,
+        stop:out.plan.stop+(dir<0?spread:0),t1:out.plan.targets[0]+(dir<0?spread:0),
+        t2:setup.singleTarget?null:out.plan.targets[1]+(dir<0?spread:0)});
+      for(const issue of model.issues) block("BROKER",issue);
+      out.marginUsd=model.marginUsd;
+    }
     /* behaviour */
     if (now != null && fin(j.lastLossT) && st.cooldownMin > 0) { const left = st.cooldownMin * 60 - (now - j.lastLossT);
       if (left > 0) block("COOLDOWN", `the last paper trade lost; wait ${Math.max(1, Math.ceil(left / 60))} more minutes before the next one`); }
@@ -181,6 +252,6 @@ const KRisk = (() => {
     out.ok = !blocks.length; if (!out.ok) { out.lots = null; out.lossUsd = null; out.lossPct = null; }
     return out; }
 
-  return {KEY, defaults, COSTS, NEWS_SEC, contract, economics, executionCost, unitPnl, LOT, GROUPS, STALE, MIN_LOT, settings, save, evaluate, usdPer, groupOf, currencies, exposureClash, norm};
+  return {KEY, defaults, COSTS, NEWS_SEC, contract, study, firstFraction, economics, executionCost, unitPnl, LOT, GROUPS, STALE, MIN_LOT, settings, save, evaluate, usdPer, groupOf, currencies, exposureClash, norm};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = KRisk;
