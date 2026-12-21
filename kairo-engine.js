@@ -184,9 +184,76 @@ const KEngine = (() => {
       where:`${TF_SAY[S.tf]} momentum continuation`, lo:Math.min(lvl, lvl + dir * tol), hi:Math.max(lvl, lvl + dir * tol)}); }
 
   const PREC = {sweep:0, pullback:1, breakout:2, momentum:3, range:4};
+  const cleanSym = s => String(s || "").toUpperCase().replace(/[^A-Z0-9].*$/, "");
 
-  /* score a candidate by stage, confirmation quality, R:R, execution feasibility, cost drag, and empirical expectancy (when provided) */
-  function scoreCandidate(c, lastI, cfg, evidence) {
+  function resolveEvidence(evidence, sym, hz, type, withContext) {
+    if (!evidence || typeof evidence !== "object") return null;
+    const cs = cleanSym(sym), al = withContext ? "with" : "counter";
+    const keys = [
+      cs && type ? `${hz}|${type}|${al}|${cs}` : null,
+      type ? `${hz}|${type}|${al}` : null,
+      cs && type ? `${hz}|${type}|${cs}` : null,
+      cs ? `${hz}|${cs}` : null,
+      hz,
+    ];
+    for (const k of keys) if (k && evidence[k] && typeof evidence[k] === "object") return {key:k, ...evidence[k]};
+    return null;
+  }
+
+  /* Evaluate OOS expectancy, holdout expectancy, drawdown, sample size, and transaction costs into categorical empirical standing (never uncalibrated win %). */
+  function assessEvidence(ev) {
+    if (!ev || typeof ev !== "object") {
+      return {tier:"untested", key:null, verdict:null, oosN:0, oosAvgR:null, holdN:null, holdAvgR:null, maxDrawdownR:null, avgCostR:null, scoreAdj:0, note:"untested out of sample"};
+    }
+    const oosN = Number.isFinite(ev.oosN) ? ev.oosN : Number.isFinite(ev.n) ? ev.n : 0;
+    const oosAvgR = Number.isFinite(ev.oosAvgR) ? ev.oosAvgR : Number.isFinite(ev.avgR) ? ev.avgR : Number.isFinite(ev.exp) ? ev.exp : null;
+    const holdN = Number.isFinite(ev.holdN) ? ev.holdN : null;
+    const holdAvgR = Number.isFinite(ev.holdAvgR) ? ev.holdAvgR : Number.isFinite(ev.holdR) ? ev.holdR : null;
+    const maxDrawdownR = Number.isFinite(ev.oosMaxDrawdownR) ? ev.oosMaxDrawdownR : Number.isFinite(ev.maxDrawdownR) ? ev.maxDrawdownR : null;
+    const avgCostR = Number.isFinite(ev.avgCostR) ? ev.avgCostR : null;
+    const verdict = typeof ev.verdict === "string" ? ev.verdict.toUpperCase() : null;
+    const costsOk = ev.costsIncluded !== false;
+
+    let tier = "inconclusive";
+    if (oosN <= 0 || oosAvgR == null) tier = "untested";
+    else if (
+      verdict === "REJECTED" ||
+      (oosN >= 30 && oosAvgR <= -0.05) ||
+      (holdN != null && holdN >= 20 && holdAvgR != null && holdAvgR < -0.10) ||
+      (maxDrawdownR != null && maxDrawdownR > 12 && oosAvgR <= 0)
+    ) tier = "rejected";
+    else if (
+      costsOk &&
+      verdict !== "INCONCLUSIVE" &&
+      oosN >= 30 &&
+      oosAvgR > 0.05 &&
+      (holdN == null || (holdN >= 15 && holdAvgR != null && holdAvgR > 0)) &&
+      (maxDrawdownR == null || maxDrawdownR <= 8)
+    ) tier = "validated";
+
+    let scoreAdj = 0;
+    if (oosN >= 20 && oosAvgR != null) {
+      const effR = holdN != null && holdN >= 15 && holdAvgR != null ? Math.min(oosAvgR, 0.6 * oosAvgR + 0.4 * holdAvgR) : oosAvgR;
+      if (tier === "validated" && effR > 0) {
+        const ddPen = maxDrawdownR != null && maxDrawdownR > 5 ? (maxDrawdownR - 5) * 2 : 0;
+        scoreAdj = r2(Math.max(0, Math.min(25, effR * 40 - ddPen)));
+      } else if (tier === "rejected" || effR < 0) {
+        const rawPen = Math.min(0, effR) * 40 - (tier === "rejected" ? 6 : 0);
+        scoreAdj = r2(Math.max(-25, rawPen));
+      }
+    }
+    const parts = [];
+    if (oosN > 0 && oosAvgR != null) parts.push(`OOS ${oosAvgR >= 0 ? "+" : ""}${r2(oosAvgR)}R (n=${oosN})`);
+    if (holdN != null && holdN > 0 && holdAvgR != null) parts.push(`holdout ${holdAvgR >= 0 ? "+" : ""}${r2(holdAvgR)}R (n=${holdN})`);
+    if (maxDrawdownR != null) parts.push(`DD ${r2(maxDrawdownR)}R`);
+    if (avgCostR != null) parts.push(`cost ${r2(avgCostR)}R`);
+    return {tier, key:ev.key || null, verdict, oosN, oosAvgR, holdN, holdAvgR, maxDrawdownR, avgCostR, scoreAdj, note:parts.length ? `${tier} · ${parts.join(", ")}` : tier};
+  }
+
+  const confirmStageOf = status => status === STATUS.ENTRY ? "confirmed" : status === STATUS.CONFIRM ? "pending_confirmation" : status === STATUS.SETUP ? "potential_setup" : status === STATUS.INVALID ? "invalidated" : status === STATUS.MISSED ? "missed" : "none";
+
+  /* score a candidate by stage, confirmation quality, R:R, execution feasibility, cost drag, and empirical OOS standing */
+  function scoreCandidate(c, lastI, cfg, evidence, sym, hz) {
     const base = c.state === "triggered" ? (c.setup.live ? 500 : lastI - c.trig.i <= cfg.linger ? 150 : 0) : c.state === "tapped" ? 350 : c.state === "dead" ? (c.tapI >= 0 && lastI - c.deadI <= cfg.fresh ? 100 : 0) : c.state === "armed" ? 200 : 0;
     if (!base) return 0;
     if (c.state !== "triggered" || !c.setup) return base;
@@ -200,48 +267,58 @@ const KEngine = (() => {
     q -= Math.min(30, (s.spreadR || 0) * 60);
     q -= Math.min(20, Math.max(0, s.moved || 0) * 40);
     q -= Math.min(15, (s.ageBars || 0) * 3);
-    const ev = evidence && s.evidenceKey ? evidence[s.evidenceKey] : null;
-    if (ev && ev.n >= 20 && Number.isFinite(ev.exp)) q += Math.max(-25, Math.min(25, ev.exp * 40));
+    const emp = s.empirical || assessEvidence(resolveEvidence(evidence, sym, hz || s.horizon, s.type, s.withContext));
+    q += emp.scoreAdj || 0;
     return r2(q); }
 
   /* ---- one horizon ---- */
   function opportunity(hz, R, ctx) { const {cfg, sym, dg, px, now, spread, frames, asOf, news, evidence} = ctx, H = cfg.horizons[hz], f = v => fmt(v, dg);
-    const C = R[H.ctx], S = R[H.set], T = R[H.trg], D = R.D1, base = {horizon:hz, tfs:{context:H.ctx, setup:H.set, trigger:H.trg}, status:STATUS.NONE, id:null, setup:null, plan:null, next:null, blocks:[], steps:[], others:[], score:0};
-    const miss = [H.ctx, H.set, H.trg].filter(tf => !R[tf]); if (miss.length) { base.blocks.push({code:"DATA", text:`not enough ${miss.map(t => TF_SAY[t]).join(" and ")} bars for the ${H.say} read`}); return base; }
+    const C = R[H.ctx], S = R[H.set], T = R[H.trg], D = R.D1, base = {horizon:hz, tfs:{context:H.ctx, setup:H.set, trigger:H.trg}, status:STATUS.NONE, confirmationStatus:"none", id:null, setup:null, plan:null, next:null, blocks:[], steps:[], others:[], score:0};
+    const miss = [H.ctx, H.set, H.trg].filter(tf => !R[tf]); if (miss.length) { base.blocks.push({code:"DATA", text:`not enough ${miss.map(t => TF_SAY[t]).join(" and ")} bars for the ${H.say} read`}); base.confirmationStatus = "blocked"; return base; }
     const live = frames[H.trg], age = now - live[live.length - 1][0] - TF_SEC[H.trg];
     base.dataAgeSec = Math.max(0, Math.round(now - live[live.length - 1][0])); base.trend = {daily:D ? D.trend : null, context:C.trend, setup:S.trend, trigger:T.trend};
     base.steps = [{name:`${TF_SAY[H.ctx]} trend is clear`, done:!!C.trend}, {name:"a place to trade from", done:false}, {name:"price reaches it", done:false}, {name:`${TF_SAY[H.trg]} close confirms the turn`, done:false}, {name:"costs and targets leave room", done:false}, {name:"still close enough to enter", done:false}];
-    if (age > H.staleSec) { base.blocks.push({code:"STALE", text:`the last ${TF_SAY[H.trg]} bar is ${Math.round((now - live[live.length - 1][0]) / 60)} minutes old, so the market is closed or the data is late`}); return base; }
+    if (age > H.staleSec) { base.blocks.push({code:"STALE", text:`the last ${TF_SAY[H.trg]} bar is ${Math.round((now - live[live.length - 1][0]) / 60)} minutes old, so the market is closed or the data is late`}); base.confirmationStatus = "blocked"; return base; }
     const cs = []; const extra = [];
     if (D && D.n && hz !== "swing" && hz !== "position") { const y = D.bars[D.n - 1], from = y[0] + TF_SEC.D1; extra.push({dir:1, p:y[3], from, name:"yesterday's low", key:"pdl" + y[0]}, {dir:-1, p:y[2], from, name:"yesterday's high", key:"pdh" + y[0]}); }
     for (const dir of [1, -1]) { candSweep(S, T, dir, cfg, cs, extra); candPullback(S, T, dir, cfg, cs); candBreakout(S, T, dir, cfg, cs); candMomentum(S, T, dir, cfg, cs); candRange(S, T, dir, cfg, cs); }
     const lastI = T.n - 1;
     /* finalise every triggered candidate first, so a missed or invalidated one can step aside for a newer location */
     for (const c of cs) if (c.state === "triggered") c.setup = finalise(c, hz, R, ctx);
-    for (const c of cs) c.score = scoreCandidate(c, lastI, cfg, evidence);
+    /* simultaneous opposing unobstructed confirmed entries on the same horizon contradict each other: block both rather than forcing a coin-flip side */
+    const liveBuys = cs.filter(c => c.state === "triggered" && c.dir > 0 && c.setup.status === STATUS.ENTRY);
+    const liveSells = cs.filter(c => c.state === "triggered" && c.dir < 0 && c.setup.status === STATUS.ENTRY);
+    if (liveBuys.length && liveSells.length) {
+      for (const c of [...liveBuys, ...liveSells]) {
+        c.setup.blocks.push({code:"CONTRADICTION", text:"opposing buy and sell triggers are active at the same time on this horizon"});
+        c.setup.status = STATUS.NONE;
+      }
+    }
+    for (const c of cs) c.score = scoreCandidate(c, lastI, cfg, evidence, sym, hz);
     const when = c => c.state === "triggered" ? c.trig.i : c.state === "tapped" ? c.tapI : c.state === "dead" ? c.deadI : -Math.abs(px - (c.dir > 0 ? c.hi : c.lo));
     const ordered = cs.filter(c => c.score > 0).sort((p, q) => q.score - p.score || when(q) - when(p) || PREC[p.type] - PREC[q.type]);
     const pick = ordered[0]; base.score = pick ? pick.score : 0;
-    base.others = ordered.slice(1, 6).map(c => ({type:c.type, side:c.dir > 0 ? "buy" : "sell", state:c.state, where:c.where, status:c.setup ? c.setup.status : null, score:c.score, rr1:c.setup ? c.setup.rr1 : null, spreadR:c.setup ? c.setup.spreadR : null}));
-    if (!pick) { base.status = STATUS.SCAN; base.next = `a ${TF_SAY[H.set]} zone, range or swept level to work from`; return base; }
+    base.others = ordered.slice(1, 6).map(c => ({type:c.type, side:c.dir > 0 ? "buy" : "sell", state:c.state, where:c.where, status:c.setup ? c.setup.status : null, confirmationStatus:c.setup ? (c.setup.blocks.length ? "blocked" : confirmStageOf(c.setup.status)) : c.state === "tapped" ? "pending_confirmation" : c.state === "armed" ? "potential_setup" : "invalidated", score:c.score, rr1:c.setup ? c.setup.rr1 : null, spreadR:c.setup ? c.setup.spreadR : null}));
+    if (!pick) { base.status = STATUS.SCAN; base.confirmationStatus = "none"; base.next = `a ${TF_SAY[H.set]} zone, range or swept level to work from`; return base; }
     const side = pick.dir > 0 ? "buy" : "sell", tfT = TF_SAY[H.trg];
     base.id = `${sym}|${hz}|${pick.type}|${side}|${pick.state === "triggered" ? T.bars[pick.trig.i][0] : pick.key}`;
     base.steps[1].done = true; base.steps[2].done = pick.tapI >= 0 || pick.state === "triggered"; base.steps[3].done = pick.state === "triggered";
     const flip = pick.dir > 0 ? T.flipUp : T.flipDown, area = pick.lo === pick.hi ? f(pick.lo) : `${f(pick.lo)} to ${f(pick.hi)}`;
-    if (pick.state === "dead") { base.status = STATUS.INVALID; base.next = "a new place to trade from"; base.plan = `The ${side} idea at the ${pick.where} (${area}) failed: a ${tfT} candle closed through it.`; return base; }
-    if (pick.state === "armed") { base.status = STATUS.SETUP; base.candidate = {type:pick.type, side, where:pick.where, lo:pick.lo, hi:pick.hi};
+    if (pick.state === "dead") { base.status = STATUS.INVALID; base.confirmationStatus = "invalidated"; base.next = "a new place to trade from"; base.plan = `The ${side} idea at the ${pick.where} (${area}) failed: a ${tfT} candle closed through it.`; return base; }
+    if (pick.state === "armed") { base.status = STATUS.SETUP; base.confirmationStatus = "potential_setup"; base.candidate = {type:pick.type, side, where:pick.where, lo:pick.lo, hi:pick.hi};
       base.next = `price to reach ${area}`; base.plan = `If price comes to the ${pick.where} at ${area} and a ${tfT} candle then closes ${pick.dir > 0 ? "above" : "below"} its last swing, that is a ${H.say} ${side}.`; return base; }
-    if (pick.state === "tapped") { base.status = STATUS.CONFIRM; base.candidate = {type:pick.type, side, where:pick.where, lo:pick.lo, hi:pick.hi, trigger:flip};
+    if (pick.state === "tapped") { base.status = STATUS.CONFIRM; base.confirmationStatus = "pending_confirmation"; base.candidate = {type:pick.type, side, where:pick.where, lo:pick.lo, hi:pick.hi, trigger:flip};
       base.next = pick.waiting === "reclaim" ? `a ${tfT} close back ${pick.dir > 0 ? "above" : "below"} ${f(pick.lo)}` : flip != null ? `a ${tfT} close ${pick.dir > 0 ? "above" : "below"} ${f(flip)}` : `a new ${tfT} swing, then a close beyond it`;
       base.plan = `Price is at the ${pick.where} (${area}). I need ${base.next} before it is a ${side}.`; return base; }
     const s = pick.setup; base.setup = s; base.status = s.status; base.blocks = s.blocks;
+    base.confirmationStatus = s.blocks.length ? "blocked" : confirmStageOf(s.status);
     base.steps[4].done = !s.blocks.length; base.steps[5].done = s.status === STATUS.ENTRY || (s.status === STATUS.NONE && s.live);
     const nb = (news || []).find(n => sym.includes(n.cur) && Math.abs(n.t - now) <= 1800); if (nb) s.against.push(`big ${nb.cur} news ${nb.t > now ? "in " + Math.max(1, Math.round((nb.t - now) / 60)) + " minutes" : Math.round((now - nb.t) / 60) + " minutes ago"}: ${nb.name}`);
     base.next = s.status === STATUS.ENTRY ? `enter no worse than ${f(s.entryMax)}` : s.status === STATUS.MISSED ? "the next setup; this one has gone" : s.status === STATUS.INVALID ? "a new place to trade from" : "nothing: this one is blocked";
     return base; }
 
   /* entry, stop, targets and status of a triggered candidate. Levels use only bars up to the trigger bar, so they never drift. */
-  function finalise(c, hz, R, ctx) { const {cfg, dg, px, spread, asOf, sym} = ctx, H = cfg.horizons[hz], T = R[H.trg], dir = c.dir, f = v => fmt(v, dg), side = dir > 0 ? "buy" : "sell";
+  function finalise(c, hz, R, ctx) { const {cfg, dg, px, spread, asOf, sym, evidence} = ctx, H = cfg.horizons[hz], T = R[H.trg], dir = c.dir, f = v => fmt(v, dg), side = dir > 0 ? "buy" : "sell";
     const tb = T.bars[c.trig.i], cut = tb[0] + TF_SEC[H.trg], Sx = asOf(H.set, cut) || R[H.set], Cx = asOf(H.ctx, cut) || R[H.ctx], Dx = hz === "swing" || hz === "position" ? Cx : (asOf("D1", cut) || R.D1);
     const entry = tb[4], wS = Sx.atrLast, structure = c.structure(), rawStopChart = structure - dir * cfg.stopBuf * wS, rawRiskChart = dir * (entry - rawStopChart);
     const minDist = Number.isFinite(wS) && wS > 0 ? (cfg.minStopATR || 0) * wS : 0;
@@ -264,16 +341,20 @@ const KEngine = (() => {
     if (!t1) { t1 = {p:entry + dir * (cfg.fallbackRR * Rm + spread), name:"no structure in the way: twice the risk"}; fallback = true; }
     const far = lv.find(x => dir * (x.p - t1.p) > 0.5 * Rm), t2 = far || {p:t1.p + (t1.p - entry), name:"twice the first target"};
     const rr1 = (dir * (t1.p - entry) - spread) / Rm, rr2 = (dir * (t2.p - entry) - spread) / Rm;
+    const want = dir > 0 ? "bull" : "bear", opp = dir > 0 ? "bear" : "bull", withContext = Cx.trend === want, withSetup = Sx.trend === want, withDaily = Dx ? Dx.trend === want : null, word = t => t === "bull" ? "up" : t === "bear" ? "down" : "unclear";
     if (spread > 0 && riskChart < cfg.minStopSpread * spread) blocks.push({code:"SPREAD", text:`the stop is only ${r2(riskChart / spread)} spreads wide; under ${cfg.minStopSpread} the cost eats the trade`});
     if (!(riskChart > 0)) blocks.push({code:"STOP", text:"the trigger closed beyond its own stop"});
     if (rr1 < cfg.minRR) blocks.push({code:"RR", text:`the first obstacle (${t1.name} at ${f(t1.p)}) is only ${r2(Math.max(rr1, 0))} times the risk away after costs`});
+    /* contradictory setup guard: fighting both an active setup-timeframe trend AND opposing context trend with a weak (non-displacement) trigger candle is blocked */
+    if (Cx.trend === opp && Sx.trend === opp && Sx.regime.trend === "trend" && !c.trig.br.disp) {
+      blocks.push({code:"CONTRADICTION", text:`both the ${TF_SAY[H.ctx]} and ${TF_SAY[H.set]} are actively trending ${word(Sx.trend)} and the trigger lacked strong displacement`});
+    }
     /* what happened since the trigger */
     let hitStop = false, hitT1 = false; for (let u = c.trig.i + 1; u < T.n && !hitStop && !hitT1; u++) { const b = T.bars[u]; if (dir > 0 ? b[3] <= stopChart : b[2] >= stopChart) hitStop = true; else if (dir > 0 ? b[2] >= t1.p : b[3] <= t1.p) hitT1 = true; }
     if (!hitStop && !hitT1) { if (dir > 0 ? px <= stopChart : px >= stopChart) hitStop = true; else if (dir > 0 ? px >= t1.p : px <= t1.p) hitT1 = true; }
     const ageBars = T.n - 1 - c.trig.i, moved = Rm > 0 ? dir * (px - entry) / Rm : 0, entryMax = entry + dir * cfg.chase * Rm;
     const status = hitStop ? STATUS.INVALID : hitT1 || ageBars > cfg.fresh || moved > cfg.chase ? STATUS.MISSED : blocks.length ? STATUS.NONE : STATUS.ENTRY;
     const live = status === STATUS.ENTRY || (status === STATUS.NONE && !hitStop && !hitT1 && ageBars <= cfg.fresh && moved <= cfg.chase);
-    const want = dir > 0 ? "bull" : "bear", withContext = Cx.trend === want, withSetup = Sx.trend === want, withDaily = Dx ? Dx.trend === want : null, word = t => t === "bull" ? "up" : t === "bear" ? "down" : "unclear";
     forIt.push(`${TF_SAY[H.trg]} candle closed ${dir > 0 ? "above" : "below"} ${f(c.trig.br.level)} (${c.trig.br.kind === "CHoCH" ? "change of character" : "break of structure"})`);
     forIt.push(c.type === "sweep" ? `price ran through ${c.level.name} at ${f(c.level.p)} and came straight back` : c.type === "pullback" ? `price came back to the ${c.where} ${f(c.lo)} to ${f(c.hi)} and held` : c.type === "breakout" ? `the range broke ${dir > 0 ? "up" : "down"} and the retest of ${f(dir > 0 ? c.box.hi : c.box.lo)} held` : c.type === "momentum" ? `momentum continued beyond ${f(c.br.level)} in the ${TF_SAY[H.set]} trend` : `price turned at the ${c.where}`);
     if (withContext) forIt.push(`the ${TF_SAY[H.ctx]} trend is ${word(Cx.trend)}, the same way`); else against.push(`the ${TF_SAY[H.ctx]} trend is ${word(Cx.trend)}, so this is a countertrend ${side}`);
@@ -281,6 +362,8 @@ const KEngine = (() => {
     if (c.trig.br.disp) forIt.push("the confirming candle was a strong one"); if (spread > 0 && Rm > 0) (spread / Rm > 0.15 ? against : forIt).push(`the spread is ${Math.round(100 * spread / Rm)} percent of the risk`);
     if (fallback) against.push("there is no nearby level to aim at, so the target is a plain multiple of the risk"); if (Sx.regime.vol === "volatile") against.push(`${TF_SAY[H.set]} volatility is high`);
     invalidIf.push(`price ${dir > 0 ? "falls to" : "rises to"} ${f(stop)}`, `not at the first target within ${H.timeStop} ${TF_SAY[H.trg]} candles`);
+    const evidenceKey = `${hz}|${c.type}|${withContext ? "with" : "counter"}`;
+    const empirical = assessEvidence(resolveEvidence(evidence, sym, hz, c.type, withContext));
     return {type:c.type, side, dir, horizon:hz, status, live, blocks, id:`${sym}|${hz}|${c.type}|${side}|${tb[0]}`,
       contextTf:H.ctx, setupTf:H.set, triggerTf:H.trg, withContext, withSetup, withDaily, trendFollowing:withContext, where:c.where, zone:{lo:c.lo, hi:c.hi},
       confirmedT:cut, triggerBarT:tb[0], ageBars, ageSec:Math.max(0, Math.round(ctx.now - cut)),
@@ -288,48 +371,71 @@ const KEngine = (() => {
       risk:Rm, riskChart, spread, spreadR:Rm > 0 ? r2(spread / Rm) : null, rr1:r2(rr1), rr2:r2(rr2), moved:r2(moved),
       timeStopBars:H.timeStop, expiresT:cut + H.timeStop * TF_SEC[H.trg], holdMin:H.hold, session:session(cut),
       regime:{setup:Sx.regime, context:Cx.regime}, strongTrigger:!!c.trig.br.disp, triggerKind:c.trig.br.kind, triggerLevel:c.trig.br.level,
-      evidenceKey:`${hz}|${c.type}|${withContext ? "with" : "counter"}`, reasonsFor:forIt, against, invalidIf}; }
+      evidenceKey, empirical, reasonsFor:forIt, against, invalidIf}; }
 
   const session = t => { const h = new Date(t * 1000).getUTCHours(); return h < 7 ? "Asia" : h < 12 ? "London" : h < 16 ? "Overlap" : h < 21 ? "New York" : "Late"; };
 
   function compareHorizons(horizons, dailyTrend) {
-    const hzList = Object.keys(horizons);
+    const hzList = Object.keys(horizons), LOWER = new Set(["scalp", "intraday"]), HIGHER = new Set(["swing", "position"]);
     const stageScore = o => ({[STATUS.ENTRY]:500, [STATUS.CONFIRM]:350, [STATUS.SETUP]:220, [STATUS.NONE]:o.setup ? 120 : 0, [STATUS.MISSED]:40, [STATUS.INVALID]:30, [STATUS.SCAN]:10}[o.status] || 0);
     const ranked = hzList.map(hz => {
       const o = horizons[hz], s = o.setup, side = s ? s.side : o.candidate ? o.candidate.side : null, type = s ? s.type : o.candidate ? o.candidate.type : null;
+      const emp = s && s.empirical ? s.empirical : null;
       const q = stageScore(o) + (o.score ? o.score * 0.1 : 0) + (s && s.withDaily ? 10 : 0) - (s && s.spreadR ? s.spreadR * 20 : 0);
-      return {horizon:hz, status:o.status, side, type, score:r2(q), rr1:s ? s.rr1 : null, spreadR:s ? s.spreadR : null, withDaily:s ? s.withDaily : null, strongTrigger:s ? s.strongTrigger : false};
+      return {horizon:hz, status:o.status, confirmationStatus:o.confirmationStatus || confirmStageOf(o.status), actionable:o.status === STATUS.ENTRY && !!s && !s.blocks.length,
+        side, type, score:r2(q), rr1:s ? s.rr1 : null, spreadR:s ? s.spreadR : null, withDaily:s ? s.withDaily : null, withContext:s ? s.withContext : null,
+        strongTrigger:s ? s.strongTrigger : false, empiricalTier:emp ? emp.tier : null, empiricalNote:emp ? emp.note : null,
+        blockCodes:(o.blocks || []).map(b => b.code)};
     }).sort((a, b) => b.score - a.score);
     const best = ranked[0], runner = ranked[1];
     const conflicts = [];
-    const buys = ranked.filter(x => x.side === "buy" && stageScore(horizons[x.horizon]) >= 120);
-    const sells = ranked.filter(x => x.side === "sell" && stageScore(horizons[x.horizon]) >= 120);
-    if (buys.length && sells.length) conflicts.push(`${buys.map(x => x.horizon).join("/")} lean buy while ${sells.map(x => x.horizon).join("/")} lean sell`);
+    const active = ranked.filter(x => x.side && stageScore(horizons[x.horizon]) >= 220);
+    const buys = active.filter(x => x.side === "buy"), sells = active.filter(x => x.side === "sell");
+    if (buys.length && sells.length) {
+      const lowSide = active.filter(x => LOWER.has(x.horizon)), highSide = active.filter(x => HIGHER.has(x.horizon));
+      if (lowSide.length && highSide.length && lowSide[0].side !== highSide[0].side) {
+        conflicts.push(`lower-timeframe ${lowSide.map(x => x.horizon).join("/")} (${lowSide[0].side}) conflicts with higher-timeframe ${highSide.map(x => x.horizon).join("/")} (${highSide[0].side})`);
+      } else {
+        conflicts.push(`${buys.map(x => x.horizon).join("/")} lean buy while ${sells.map(x => x.horizon).join("/")} lean sell`);
+      }
+    }
     if (best.side && dailyTrend && ((best.side === "buy" && dailyTrend === "bear") || (best.side === "sell" && dailyTrend === "bull"))) {
-      conflicts.push(`${best.horizon} ${best.side} is counter to the daily ${dailyTrend === "bull" ? "up" : "down"} trend`);
+      conflicts.push(`${best.horizon} ${best.side} runs against the daily ${dailyTrend === "bull" ? "up" : "down"} trend`);
     }
-    const bestO = horizons[best.horizon];
-    if (bestO && bestO.others && bestO.others.length && best.side && bestO.others[0].side !== best.side) {
-      conflicts.push(`on ${best.horizon}, ${best.type} ${best.side} competes with ${bestO.others[0].type} ${bestO.others[0].side}`);
+    const bestO = horizons[best.horizon], bestS = bestO && bestO.setup;
+    if (bestO && bestO.others && bestO.others.length && best.side) {
+      const oppAlt = bestO.others.find(x => x.side !== best.side && x.state !== "dead");
+      if (oppAlt) conflicts.push(`on ${best.horizon}, ${best.type} ${best.side} competes with ${oppAlt.type} ${oppAlt.side}`);
     }
+    const actionable = best.actionable;
     let preferredReason = "";
-    if (best.status !== STATUS.ENTRY && best.status !== STATUS.CONFIRM && best.status !== STATUS.SETUP) {
-      preferredReason = "No confirmed or pending setup qualifies across any horizon right now.";
-    } else if (runner && runner.side && stageScore(horizons[runner.horizon]) >= 120) {
+    const vsRunner = () => {
+      if (!runner || !runner.side || stageScore(horizons[runner.horizon]) < 120) return "";
       const reasons = [];
       if (stageScore(horizons[best.horizon]) > stageScore(horizons[runner.horizon])) reasons.push(`further along (${best.status.toLowerCase()} vs ${runner.status.toLowerCase()})`);
       if (best.withDaily && !runner.withDaily) reasons.push("aligned with the daily trend");
-      if (best.rr1 != null && runner.rr1 != null && best.rr1 > runner.rr1 + 0.15) reasons.push(`better reward-to-risk (${best.rr1}R vs ${runner.rr1}R)`);
-      if (best.spreadR != null && runner.spreadR != null && best.spreadR + 0.03 < runner.spreadR) reasons.push("lower spread cost");
-      preferredReason = `${best.horizon} (${best.type || "setup"} ${best.side}) is preferred over ${runner.horizon}${reasons.length ? " because it is " + reasons.join(", ") : ""}.`;
+      if (best.rr1 != null && runner.rr1 != null && best.rr1 > runner.rr1 + 0.15) reasons.push(`higher reward-to-risk (${best.rr1}R vs ${runner.rr1}R)`);
+      if (best.spreadR != null && runner.spreadR != null && best.spreadR + 0.03 < runner.spreadR) reasons.push("lower spread drag");
+      if (best.empiricalTier === "validated" && runner.empiricalTier !== "validated") reasons.push("stronger out-of-sample record");
+      else if (best.empiricalTier !== "rejected" && runner.empiricalTier === "rejected") reasons.push(`${runner.horizon} was rejected in walk-forward testing`);
+      return reasons.length ? ` over ${runner.horizon} (${reasons.join(", ")})` : ` over ${runner.horizon}`;
+    };
+    if (actionable) {
+      preferredReason = `${best.horizon} (${best.type || "setup"} ${best.side}) is the top confirmed paper opportunity${vsRunner()}.`;
+    } else if (best.status === STATUS.CONFIRM) {
+      preferredReason = `${best.horizon} (${best.type || "setup"} ${best.side}) ranks highest${vsRunner()}, but is still awaiting candle confirmation — not an actionable entry.`;
+    } else if (best.status === STATUS.SETUP) {
+      preferredReason = `${best.horizon} (${best.type || "setup"} ${best.side}) is a potential setup awaiting price reach${vsRunner()} — no entry is confirmed.`;
+    } else if (best.status === STATUS.NONE && bestS && bestS.blocks.length) {
+      preferredReason = `No trade qualifies: ${best.horizon} (${best.type || "setup"} ${best.side}) triggered but is blocked (${bestS.blocks.map(b => b.code.toLowerCase()).join(", ")}).`;
     } else {
-      preferredReason = `${best.horizon} (${best.type || "setup"} ${best.side}) is the clearest active read.`;
+      preferredReason = "No confirmed or pending setup qualifies across any horizon right now.";
     }
-    return {preferredHorizon:best.horizon, preferredReason, conflicts, rankedHorizons:ranked}; }
+    return {preferredHorizon:best.horizon, actionable, preferredReason, conflicts, rankedHorizons:ranked}; }
 
   /* ---- the whole read ---- */
-  function read(sym, frames, opts) { opts = opts || {}; const cfg = opts.config || CFG, cache = opts.cache || null, R = {};
-    const closedTo = (tf, cut) => { const fr = frames[tf]; if (!fr || fr.length < 2) return null; let j = fr.length - 2;
+  function read(sym, frames, opts) { opts = opts || {}; const cfg = opts.config || CFG, cache = opts.cache || null, closedOnly = opts.closedOnly === true, R = {};
+    const closedTo = (tf, cut) => { const fr = frames[tf]; if (!fr || fr.length < (closedOnly ? 1 : 2)) return null; let j = closedOnly ? fr.length - 1 : fr.length - 2;
       if (cut != null) { const sec = TF_SEC[tf]; while (j >= 0 && fr[j][0] + sec > cut) j--; } if (j + 1 < cfg.minBars) return null;
       const from = Math.max(0, j + 1 - cfg.win[tf]), key = tf + "|" + fr[j][0] + "|" + (j + 1 - from) + "|" + cfg.id; if (cache && cache.has(key)) return cache.get(key);
       const out = scan(fr.slice(from, j + 1), tf, cfg); if (cache) { cache.set(key, out); if (cache.size > 400) cache.delete(cache.keys().next().value); } return out; };
@@ -375,6 +481,6 @@ const KEngine = (() => {
     }
     return lines.filter(Boolean); }
 
-  return {VERSION, CFG, STATUS, TF_SEC, TF_SAY, TF_TAG, TFS, read, scan, events, overlay, say, atr, pivots, session, fmt};
+  return {VERSION, CFG, STATUS, TF_SEC, TF_SAY, TF_TAG, TFS, read, scan, events, overlay, say, atr, pivots, session, fmt, assessEvidence, resolveEvidence};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = KEngine;

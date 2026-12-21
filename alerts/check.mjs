@@ -92,7 +92,7 @@ const LIST = BK && !process.env.SYMBOLS ? [...new Set([...SYMBOLS, ...Object.key
 if (first) for (const sym of LIST) { const nm = ({XAUUSD:"Gold", BTCUSD:"Bitcoin"}[sym] || sym); lines.push(`${nm}: watching.`); }
 
 /* ---------- multi-timeframe engine (KEngine): paper alerts, broker feed only ---------- */
-const TFSEC = {M1:60, M5:300, M15:900, H1:3600, H4:14400, D1:86400}, HZS = ["scalp", "intraday", "swing"];
+const TFSEC = {M1:60, M5:300, M15:900, M30:1800, H1:3600, H4:14400, D1:86400}, HZS = ["scalp", "intraday", "swing", "position"];
 const LOT = {XAUUSD:1, BTCUSD:.01, EURUSD:1000, GBPUSD:1000, AUDUSD:1000, NZDUSD:1000};                  // dollars per 1.0 of price at 0.01 lot (same table as kairo-core.js), used only if kairo-risk.js is missing
 const usdPer = (sym, px) => LOT[sym] || (/^USD/.test(sym) && px > 0 ? 1000 / px : null);
 const hhmm = t => new Date(t * 1000).toISOString().slice(11, 16) + " UTC", signed = v => (v > 0 ? "+" : "") + v;

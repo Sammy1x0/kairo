@@ -5,7 +5,7 @@
    gold stand-in (PAXG, a gold-backed token) from Binance's public market-data API (no key). */
 "use strict";
 const KData = (() => {
-  const LOCAL = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) && !location.search.includes("feed=1"), KEY = "kairo_feed_key", cache = {}, quotes = {}; let goldPaid = null;
+  const LOCAL = typeof location !== "undefined" && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) && !location.search.includes("feed=1"), KEY = "kairo_feed_key", cache = {}, quotes = {}; let goldPaid = null;
   const BIN = {XAUUSD:"PAXGUSDT", BTCUSD:"BTCUSDT"}, BI = {D1:["1d", 400], H4:["4h", 400], H1:["1h", 500], M15:["15m", 700], M5:["5m", 320], M1:["1m", 320]}, TI = {D1:["1day", 300], H4:["4h", 400], H1:["1h", 500], M15:["15min", 700], M5:["5min", 320], M1:["1min", 320]};
   /* TYPICAL spread in price units, used only when the feed gives no ask price (Binance, Twelve Data). EURUSD, GBPUSD and XAUUSD are the
      broker's own typical values (config/broker_specs.json, synced from MT5 2026-12-10). The rest are assumed round figures, not measured. */
@@ -21,7 +21,7 @@ const KData = (() => {
     await Promise.all(Object.entries(BI).map(async ([tf, [iv, n]]) => { const d = await j(`https://data-api.binance.vision/api/v3/klines?symbol=${BIN[sym]}&interval=${iv}&limit=${n}`);
       if (!Array.isArray(d)) throw new Error(d.msg || "the price feed refused the request"); fr[tf] = d.map(k => [k[0] / 1000, +k[1], +k[2], +k[3], +k[4]]); }));
     return {frames:fr, bid:null, feedT:sec(), source:sym === "XAUUSD" ? "Binance PAXG (gold token, a stand-in for spot gold; can sit a few dollars away from your broker)" : "Binance BTC/USDT"}; }
-  const TTL = {D1:3600e3, H4:1800e3, H1:600e3, M15:100e3, M5:100e3, M1:50e3}, tfc = {};
+  const TTL = {D1:3600e3, H4:1800e3, H1:600e3, M30:300e3, M15:100e3, M5:100e3, M1:50e3}, tfc = {};
   async function twelve(sym) { const k = key(); if (!k) { const e = new Error("I need your price feed key for forex. Open Settings to add it."); e.needKey = true; throw e; }
     const fr = {}, s = sym.slice(0, 3) + "/" + sym.slice(3);
     for (const [tf, [iv, n]] of Object.entries(TI)) { const ck = sym + tf, hit = tfc[ck]; if (hit && Date.now() - hit.t < TTL[tf]) { fr[tf] = hit.v; continue; }
@@ -54,15 +54,27 @@ const KData = (() => {
     const f = fa && fa.symbols[sym]; if (f) for (const tf of FAST) if (Array.isArray(f[tf]) && f[tf].length) frames[tf] = overlay(f[tf], tails[sym + tf]);
     const q = l && Number.isFinite(l.ask) ? l : f && fa.t >= t && Number.isFinite(f.ask) && Number.isFinite(f.bid) ? f : null;      // bid and ask must come from the same file
     return {frames, bid:q ? q.bid : l ? l.bid : d.bid, ask:q ? q.ask : null, feedT:Math.max(t, f && frames.M1 ? fa.t : 0), broker:true, live:!!l, source:"Your broker's MT5 chart, updated " + new Date(t * 1000).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", hour12:false}) + " your time"}; }
+  /* causally aggregate M15 UTC bars into M30 UTC bars when a feed omits M30 */
+  function deriveM30(m15) {
+    if (!Array.isArray(m15) || m15.length < 4) return [];
+    const out = [];
+    for (const b of m15) {
+      const t30 = Math.floor(b[0] / 1800) * 1800, last = out.length ? out[out.length - 1] : null;
+      if (last && last[0] === t30) { if (b[2] > last[2]) last[2] = b[2]; if (b[3] < last[3]) last[3] = b[3]; last[4] = b[4]; }
+      else out.push([t30, b[1], b[2], b[3], b[4]]);
+    }
+    return out;
+  }
   async function read(sym) { const hit = cache[sym]; const fast = LOCAL || (BIN[sym] && !(sym === "XAUUSD" && goldPaid)); let raw = hit && Date.now() - hit.t < (hit.raw.broker ? 20000 : fast ? 12000 : 110000) ? hit.raw : null;
     if (!raw && !LOCAL) { raw = await broker(sym); if (raw) cache[sym] = {t:Date.now(), raw}; }   // MT5 and Binance have no tight limit; the free forex feed does
     if (!raw) { if (LOCAL) raw = await local(sym);
       else if (sym === "XAUUSD" && key() && goldPaid !== false) { try { raw = await twelve(sym); raw.source = "Twelve Data spot gold"; goldPaid = true; } catch (e) { goldPaid = false; raw = await binance(sym); } }   // spot gold needs a paid feed plan; otherwise the token stand-in
       else raw = await (BIN[sym] ? binance(sym) : twelve(sym)); cache[sym] = {t:Date.now(), raw}; }
-    const dg = digits(sym), show = {D1:160, H4:160, H1:160, M15:192, M5:192, M1:192}, m = raw.frames.M15, d = raw.frames.D1;
+    if (!raw.frames.M30 && Array.isArray(raw.frames.M15) && raw.frames.M15.length >= 120) raw.frames.M30 = deriveM30(raw.frames.M15);
+    const dg = digits(sym), show = {D1:160, H4:160, H1:160, M30:192, M15:192, M5:192, M1:192}, m = raw.frames.M15, d = raw.frames.D1;
     const lastPx = raw.bid != null ? raw.bid : m[m.length - 1][4];
     const r = {symbol:sym, name:Kairo.NAMES[sym] || sym, digits:dg, price:lastPx, desk:Kairo.desk(raw.frames, lastPx, dg), speech:[]};
-    r.candles = {}; for (const tf in raw.frames) r.candles[tf] = raw.frames[tf].slice(-show[tf]);
+    r.candles = {}; for (const tf in raw.frames) r.candles[tf] = raw.frames[tf].slice(-(show[tf] || 192));
     const barEnd = raw.frames.M1 && raw.frames.M1.length ? raw.frames.M1[raw.frames.M1.length - 1][0] + 60 : m[m.length - 1][0] + 900;
     r.frames = raw.frames; r.feedT = raw.broker ? (raw.feedT || sec()) : Math.min(raw.feedT || sec(), barEnd); Object.assign(r, engine(sym, raw)); try { r.move = moveOf(raw); } catch (e) { r.move = null; }
     try { r.newsRead = typeof KNews !== "undefined" ? KNews.read(sym, released(), sec()) : null; } catch (e) { r.newsRead = null; }   // context only: no status changes
@@ -71,11 +83,18 @@ const KData = (() => {
     if (d.length > 1) quotes[sym] = {symbol:sym, price:r.price, chg:Math.round((r.price / d[d.length - 2][4] - 1) * 10000) / 100, digits:dg};
     return r; }
   /* the multi-timeframe read. The spread is ask minus bid when the feed has both; otherwise the TYPICAL table above, and the page says so. */
-  const ecache = {};
+  const ecache = {}; let customEvidence = null;
+  function setEvidence(ev) { customEvidence = ev && typeof ev === "object" ? {...ev} : null; for (const k in cache) delete cache[k]; }
+  function evidenceFor(sym) {
+    const kbEv = typeof KB !== "undefined" ? (KB.evidenceMap ? KB.evidenceMap(sym) : KB.EVIDENCE || null) : null;
+    if (!kbEv && !customEvidence) return null;
+    return Object.assign({}, kbEv || {}, customEvidence || {});
+  }
   function engine(sym, raw) { const known = Number.isFinite(raw.bid) && Number.isFinite(raw.ask) && raw.ask >= raw.bid, typ = TYPICAL[sym] || 0;
     const spreadNote = known ? "live spread from the feed" : typ ? "typical spread" + (MEASURED.includes(sym) ? " (the broker's usual figure, not live)" : " (an assumed figure, not live)") : "spread unknown";
     if (typeof KEngine === "undefined") return {mtf:null, spreadNote};
-    const opts = {digits:digits(sym), news:news(), cache:ecache[sym] || (ecache[sym] = new Map())}; if (Number.isFinite(raw.bid)) opts.bid = raw.bid; if (known) opts.spread = raw.ask - raw.bid; else opts.typicalSpread = typ;
+    if (raw && raw.frames && !raw.frames.M30 && Array.isArray(raw.frames.M15) && raw.frames.M15.length >= 120) raw.frames.M30 = deriveM30(raw.frames.M15);
+    const opts = {digits:digits(sym), news:news(), evidence:evidenceFor(sym), cache:ecache[sym] || (ecache[sym] = new Map())}; if (Number.isFinite(raw.bid)) opts.bid = raw.bid; if (known) opts.spread = raw.ask - raw.bid; else opts.typicalSpread = typ;
     let mtf = null; try { mtf = KEngine.read(sym, raw.frames, opts); } catch (e) { mtf = null; }
     return {mtf, spreadNote}; }
   /* fast charts (M5, M1) for viewing only, when the main source has no such bars (an older broker feed). The read does not use these. */
@@ -108,5 +127,6 @@ const KData = (() => {
   const released = () => (lv && Array.isArray(lv.released) ? lv.released : []).filter(n => Array.isArray(n) && n.length >= 6).map(n => ({t:n[0], cur:String(n[1]), id:String(n[2]), actual:n[3], forecast:n[4], name:String(n[5])}));
   /* high-importance news in the next 24 hours, from the broker feed: [{t, cur, name}] soonest first */
   const news = () => (lv && Array.isArray(lv.news) ? lv.news : []).filter(n => Array.isArray(n) && n[0] * 1000 > Date.now() - 60000).map(n => ({t:n[0], cur:String(n[1]), name:String(n[2])})).sort((a, b) => a.t - b.t);
-  return {LOCAL, read, extra, tape, key, setKey, needsKey, digits, symbols, board, news, released, TYPICAL};
+  return {LOCAL, read, extra, tape, key, setKey, needsKey, digits, symbols, board, news, released, TYPICAL, engine, evidenceFor, setEvidence, deriveM30};
 })();
+if (typeof module !== "undefined" && module.exports) module.exports = KData;

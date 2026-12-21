@@ -1,25 +1,21 @@
 # Kairo Progress Checkpoint
 
-Updated: 2026-12-20
+Updated: 2026-12-21
 
 ## Status
-- **Track 1 (Verified — 6/6 tests in `tests/track1.test.mjs`)**:
-  - `kairo-risk.js`: Net-currency exposure clash (`KRisk.currencies`, `KRisk.exposureClash`), equity-based daily loss limit, broker `dayOffsetHrs`.
-  - `kairo-engine.js`: `CFG.minStopATR` (`0.25`) floor enforced in `finalise`.
-  - `kairo-journal.js`: T2 50%/50% BE/T2 grading, open-trade preservation on `CAP` trim, `dayOffsetSec` support.
-  - `index.html`, `kairo-data.js`, `.github/workflows/spike.yml`: CSP header, `kairo-news.js` reload, `feedT` clamp, zero DOM XSS sinks.
-- **Track 2 (Verified — 4/4 tests in `tests/track2.test.mjs`)**:
-  - `kairo-brain.js`: `KBrain.validateNumbers` & `safeFallback` now include numbers returned by Gemini `localTools` (`get_journal_stats`, `get_horizon_detail`, `get_news_read`) alongside `context(data)` and `KB` evidence; `KGoogle.text` supports multi-round `functionCall` -> `functionResponse`.
-  - `kairo-journal.js`: MAE/MFE logging, feature snapshots, `breakdown(field)`, `compareBacktest(evidenceMap)`.
-  - `alerts/check.mjs`: Unified forward tracking (`state.forward`) with MAE/MFE and T2/BE grading.
-- **Track 3 (Verified — 4/4 tests in `tests/track3.test.mjs`)**:
-  - `backtest/replay.mjs`: Causal `sliceCausalFrames` (no future/forming bars), `computeCostPrice` (rollover spread widening, two-sided slippage, standard-lot commission), accurate breakeven remainder cost accounting, `byHtfAlignment` (`withTrend` vs `counterTrend`), `walkForwardSplit` (60% IS / 20% OOS / 20% Holdout), `verifyNoLookahead` (`noFutureBar` + causal invariance).
+- **Tracks 1–4**: Preserved and verified (`16/16` baseline tests passing).
+- **Track 5 (Verified — `5/5` tests in `tests/track5.test.mjs`, `21/21` total)**:
+  - `kairo-engine.js`: `resolveEvidence` + `assessEvidence` (OOS/holdout expectancy, sample size `n>=30`/`15`, max drawdown `<=8R`, cost inclusion), `confirmationStatus`, `comparison.actionable`, lower-vs-higher timeframe conflict reporting, contradiction blocks (`CONTRADICTION`), `opts.closedOnly` zero-lag replay mode.
+  - `kairo-knowledge.js` & `kairo-data.js`: `KB.evidenceMap` / `KB.importEvidence` wired into `KData.engine()` (`opts.evidence`); causal `M15 -> M30` aggregation (`deriveM30`).
+  - `kairo-risk.js`, `kairo-journal.js`, `alerts/check.mjs`: `position` staleness (`21600s`) and `M30` (`1800s`) parity.
+  - `index.html`: `#comp` comparison card (`preferredReason`, `conflicts`, confirmation/actionability badge, clickable `rankedHorizons`), per-card `Confirmation`, `Empirical standing`, `Competing on <horizon>`, dynamic `#tabM30`, zero DOM XSS sinks, live execution disabled.
+  - `backtest/replay.mjs`, `backtest/mt5_workflow.mjs`, `backtest/export_mt5_history.py`: `position` & `momentum` causal replay, strategy/evidence breakdowns, `avgCostR`, MT5 CSV/JSON import + audit + walk-forward validator.
 
 ## Validation Command
 ```bash
-node --test tests/track1.test.mjs tests/track2.test.mjs tests/track3.test.mjs
+node --test tests/*.test.mjs
 ```
-(14/14 passing)
+(`21/21` passing)
 
-## Next / Optional
-- Run `node backtest/replay.mjs --file <mt5.json> --symbol EURUSD --horizon intraday --wf` against live/exported MT5 bar data when ready to evaluate out-of-sample metrics.
+## Details & Next Steps
+See `KAIRO_HANDOFF.md` and `AGENTS.md`.

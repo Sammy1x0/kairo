@@ -13,7 +13,7 @@
 "use strict";
 const KJournal = (() => {
   const KEY = "kairo_journal", CAP = 500, MIN_N = 30;
-  const TF_SEC = {M1:60, M5:300, M15:900, H1:3600, H4:14400, D1:86400};
+  const TF_SEC = {M1:60, M5:300, M15:900, M30:1800, H1:3600, H4:14400, D1:86400};
   const ST = {ENTRY:"ENTRY CONFIRMED", MANAGE:"MANAGE POSITION", EXIT:"EXIT CONDITION MET"};
   const fin = Number.isFinite, r3 = v => Math.round(v * 1000) / 1000, r2 = v => Math.round(v * 100) / 100;
   const norm = s => String(s || "").toUpperCase().replace(/[^A-Z].*$/, "");
