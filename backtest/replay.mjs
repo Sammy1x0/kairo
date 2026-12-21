@@ -137,6 +137,9 @@ export function runReplay({
         news: causalNews,
         digits: symbol === "XAUUSD" || symbol === "BTCUSD" ? 2 : symbol.endsWith("JPY") ? 3 : 5,
       });
+      // Isolate the requested horizon but rerank its viable strategies at the modeled cost.
+      KEngine.select(read,s=>({plan:KRisk.economics(s,symbol,costInfo.spread,costs),blocks:[]}),
+        null,{research:true,only:horizon});
       const hzRead = read.horizons[horizon];
       const s = hzRead && hzRead.setup;
       evaluated++;

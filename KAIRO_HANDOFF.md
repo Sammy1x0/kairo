@@ -106,12 +106,18 @@ Keep paper-only. Preserve deterministic facts and separate interpretation, avoid
 - kairo-journal.js uses the observed bid and excludes extrema already present on entry, and excludes undated exit-bar extremes. Plan-based MAE/MFE are lower bounds. Kept legacy excursion semantics for older records. tests/capital.test.mjs added synchronization and path regressions.
 - 25/25 passed with node --test tests/{capital,track2,intelligence}.test.mjs.
 
+### Simultaneous selection (parent cfb292b1 verified on GitHub)
+
+- kairo-engine.js mtf-1.3.0 / adaptive-paper-3 preserves qualified alternatives and their own six steps. select() checks each against one exposure snapshot. Rank by eligibility and confirmation, regime-specific structure, displacement, context, supported prior return, net R to TP1 and relative costs. Equally supported opposing entries abstain. Only one eligible paper winner per instrument, manual horizon selection remains inspectable. This ordering is a testable policy, no forecast or probability.
+- kairo-journal.js prior() considers earlier settled, costed, taken paper records only. Match by revision, symbol, horizon, strategy, regime, direction and session. Below 30 or when the descriptive bootstrap interval overlaps zero the history is neutral. A negative upper bound vetoes, a positive lower bound only breaks evidence ties. No live parameter changes. Results may be serially dependent and selection-biased.
+- index.html compares before recording, shows alternatives, net R, context, cost and reason. kairo-brain.js sends compact comparison facts. backtest/replay.mjs applies cost-aware strategy selection within each isolated horizon, without pretending to have account sizing or forward history.
+- tests/selection.test.mjs covers six simultaneous candidates, account feasibility, reranking, opposing horizons, watches, sparse/mismatched/future records, negative evidence and unsized replay. node --test tests/{selection,intelligence,capital,grounding}.test.mjs 33/33. WebKit 1366×850 + 390×844 passed on 926d52b7 during integration. Repeat after final edits.
+
 ## Outstanding work in priority order
 
-1. Replace timeframe-order ties and pre-risk candidate picking in kairo-engine.js opportunity/read and index.html process with evidence and feasibility comparison before recording any entries. Preserve hard conflict gates, prohibit unverified strategy promotion. Exercise simultaneous horizons, alternatives, historical filters and insufficient data.
-2. Align alerts/check.mjs timing and paper settlement with KRisk/KJournal. Test offline only. It still uses legacy eligibility and duplicates exit logic. No messages.
-3. Add split/condition metrics to backtest/snapshot.mjs. Run node backtest/snapshot.mjs a5e13c0b USDCAD EURUSD GBPUSD BTCUSD, node --test tests/*.test.mjs and python3 tests/webkit_smoke.py 926d52b7 under GTK.
-4. Live MT5 account, Gemini and external providers unverified. Need longer synchronized history and archived event times. Authenticated connector works for checkpoints. No deployment.
+1. Bring alerts/check.mjs onto the same policy, calendar and forward settlement. Isolate unsized observations from historical summaries and test without messages.
+2. Report per-condition metrics and achieved R in backtest/snapshot.mjs. Run node backtest/snapshot.mjs a5e13c0b USDCAD EURUSD GBPUSD BTCUSD, node --test tests/*.test.mjs and python3 tests/webkit_smoke.py 926d52b7 under GTK.
+3. Obtain longer synchronized samples, broker terms and timestamped event archives before considering any promotion. Verify live feeds and Gemini separately with approval for any cost. No deployment.
 
 ## Checkpoint policy
 

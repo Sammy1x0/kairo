@@ -517,8 +517,17 @@ function process(r) { const m = r.mtf, calls = []; if (!m) return calls; const s
   if (J) { try { changed = J.update(sym, m, r.frames) || []; } catch (e) { journalOK=false; } }
   calls.push(...exitCalls(changed, r.name, m.digits));
   const st = RISK ? KRisk.settings() : null, jstate = () => { try { return journalOK ? J.state(now, st ? st.balanceUsd : null, {dayOffsetSec:st ? (st.dayOffsetHrs || 0) * 3600 : 0}) : null; } catch (e) { return null; } }; let js = jstate();
-  for (const hz of HZS) { const o = m.horizons[hz], s = o.setup, H = KEngine.CFG.horizons[hz]; o.risk = null; o.paper = null; o.shown = o.status;
-    if (s && st) { try { o.risk = KRisk.evaluate(s, {settings:st, symbol:sym, now, spread:m.spread, spreadKnown:m.spreadKnown, dataAgeSec:now - r.feedT, price:m.price, forming:r.frames?.[s.triggerTf]?.at(-1), news:KData.events(), newsFresh:KData.calendarFresh(), journal:js}); } catch (e) { o.risk = null; } }
+  let records=[];
+  try { if(js) records=J.list(); } catch { journalOK=false; js=null; }
+  const account={settings:st,symbol:sym,now,spread:m.spread,spreadKnown:m.spreadKnown,
+    dataAgeSec:now-r.feedT,price:m.price,news:KData.events(),newsFresh:KData.calendarFresh(),journal:js};
+  const winner=KEngine.select(m,s=>{
+    if(st) try { return KRisk.evaluate(s,{...account,forming:r.frames?.[s.triggerTf]?.at(-1)}); } catch {}
+    return {ok:false,blocks:[{code:"GATE",text:"risk checks unavailable"}]};
+  },s=>js?KJournal.prior(records,s,m.config):null);
+  // Persist the winner against the revision used for sizing, before logging any rejections.
+  const order=winner?[winner.horizon,...HZS.filter(h=>h!==winner.horizon)]:HZS;
+  for (const hz of order) { const o = m.horizons[hz], s = o.setup, H = KEngine.CFG.horizons[hz]; o.paper = null; o.shown = o.status;
     if (s && s.status === ST.ENTRY && journalOK && js) { try { const setTf = m.tf && m.tf[H.set], reg = setTf && setTf.regime;
       const saved=J.record(s, o.risk || {}, {symbol:sym, now, revision:js.revision, engine:m.version, config:m.config, balanceUsd:st ? st.balanceUsd : null,
         features:{er:reg ? reg.er : null, atrPct:reg ? reg.atrPct : null, regime:reg ? [reg.trend,reg.vol].join("/") : null, newsLean:r.newsRead ? r.newsRead.side : null}});
@@ -582,7 +591,19 @@ function card(hz) { const d = data, m = d.mtf, o = m.horizons[hz], H = KEngine.C
   for(const band of (z?.levels||[]).slice().sort((a,b)=>Math.abs(a.p-m.price)-Math.abs(b.p-m.price)).slice(0,4))
     note(H.set+" "+band.role+" "+f(band.lo)+"–"+f(band.hi)+" · "+band.n+" pivots"+(band.failed?" · failed break":"")+(band.retest?" · retested flip":band.flip?" · flipped, no retest":""));
   for(const a of (o.alternatives||[])) note([a.type,a.side,a.reason].filter(Boolean).join(" · "));
-  for(const a of (o.others||[])) note(a.type+" "+a.side+" · "+a.state+" · lower priority");
+  if(o.preference) note(o.preference);
+  for(const x of Object.values(m.horizons)){
+    for(const a of [x.comparison,...(x.runners||[])]){
+      if(!a?.side) continue;
+      const p=a.prior;
+      note([a.horizon,a.strategy,a.side,a.regime,a.trigger? a.trigger+" at "+f(a.level):a.status,
+        a.trigger && (a.displaced?"displacement":"ordinary close"),
+        a.trigger && (a.fit?"local structure fits":"local structure mixed"),
+        a.align?"aligned context":"mixed context",a.netR!=null && a.netR+" R net to TP1",
+        a.costR!=null && a.costR+" R cost",p && (p.n?"prior paper mean "+p.avgR+" R, n="+p.n:"no matched paper outcomes"),
+        p?.supported===null && "insufficient evidence",a.reason || x.decision].filter(Boolean).join(" · "));
+    }
+  }
   box.append(evidence);
   if (s) { box.append(el("p", "side " + s.side, `${s.side.toUpperCase()} · ${s.type} · ${s.trendFollowing ? "with the trend" : "countertrend"}`)); line("From", "the " + s.where + ".");
     const rr=g?.netRR ?? [s.rr1,s.rr2];
@@ -614,7 +635,7 @@ function render(refreshBoard=true) { scheduleExpiry(); const d = data, m = d.mtf
   v.className = o.shown === ST.ENTRY ? "go" : ""; v.firstElementChild.textContent = (o.shown === ST.ENTRY ? "Paper entry, not a trade" : title(o.shown)) + " · " + H.say; v.lastElementChild.textContent = vtext(d);
   const dl = $("daily"); dl.textContent = ""; dl.append("Daily bias ", el("b", m.daily.trend === "bull" ? "up" : m.daily.trend === "bear" ? "dn" : "", m.daily.trend === "bull" ? "▲ up" : m.daily.trend === "bear" ? "▼ down" : "— unclear"), m.daily.level != null ? " since the " + (m.daily.kind === "CHoCH" ? "change of character" : "break") + " at " + fmt(m.daily.level, m.digits) : "");
   [["auto", "AUTO"], ["scalp", "SCALP"], ["intraday", "INTRADAY"], ["swing", "SWING"], ["position", "POSITION"]].forEach(([k2, lab]) => { const b = el("button", mode === k2 ? "on" : ""), sh = k2 === "auto" ? m.auto : SHORT[m.horizons[k2].shown] || "", t = el("b", k2 === "auto" ? "" : tone(m.horizons[k2].shown), sh);
-    b.append(el("small", "", lab), t); b.title = k2 === "auto" ? "Show whichever read is furthest along" : KEngine.CFG.horizons[k2].say + " read"; b.onclick = () => setMode(k2); bx.appendChild(b); });
+    b.append(el("small", "", lab), t); b.title = k2 === "auto" ? "Compare structure, execution, matched evidence and first-target net R" : KEngine.CFG.horizons[k2].say + " read"; b.onclick = () => setMode(k2); bx.appendChild(b); });
   for (const h of HZS) cards.append(card(h));
   const done = o.steps.filter(s => s.done).length, nxt = o.steps.findIndex(s => !s.done); $("clab").textContent = cap(H.say) + " steps";
   o.steps.forEach((s, i) => { const li = document.createElement("li"); li.className = s.done ? "done" : (i === nxt ? "next" : ""); li.style.animationDelay = (i * 70) + "ms"; li.textContent = cap(s.name); ol.appendChild(li); });
@@ -758,7 +779,7 @@ function scheduleExpiry() {
     }
     const open=o.paper?.taken && !o.paper.outcome;
     Object.assign(o,{decision:"NO TRADE",status:ST.NONE,shown:open?ST.MANAGE:ST.NONE,
-      id:null,setup:null,candidate:null,risk:null,plan:null,next:null,steps:[],others:[],
+      id:null,setup:null,candidate:null,risk:null,plan:null,next:null,steps:[],others:[],comparison:null,runners:[],preference:null,choices:null,
       blocks:[{code:"STALE",text:"read expired, refresh the chart and check the calendar"}]});
     changed=true;
   }

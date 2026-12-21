@@ -42,6 +42,20 @@ const KJournal = (() => {
       profitFactor:losses.length?r3(sum(wins)/-sum(losses)):null,maxDrawdownR:r3(dd),
       meanOverSd:sd?r3(mean/sd):null,sufficientForReview:n>=MIN_N};
   }
+  // Frozen at the trigger. Exclude all positions that could have settled later,
+  // rejected/unsized observations and earlier implementations of a strategy.
+  function prior(entries,s,config) {
+    const rows=entries.filter(e=>e.config===config && config && e.symbol===s.symbol &&
+      e.horizon===s.horizon && e.strategy===s.strategy && e.side===s.side &&
+      e.marketRegime===s.marketRegime && e.session===s.session && e.taken===true &&
+      e.plan?.cost && fin(e.outcome?.r) && fin(e.outcome.exitT) && e.id!==s.id &&
+      e.confirmedT<=e.recordedT && e.recordedT<e.outcome.exitT && e.outcome.exitT<s.confirmedT)
+      .sort((a,b)=>a.outcome.exitT-b.outcome.exitT);
+    const xs=rows.map(e=>e.outcome.r), {n,avgR}=performance(xs);
+    if(n<MIN_N) return {n,avgR,supported:null};
+    const [lo,hi]=bootstrap(xs,1000);
+    return {n,avgR,lowerR:r3(lo),upperR:r3(hi),supported:lo>0?true:hi<0?false:null};
+  }
   function create(storage) { const S = storage || defaultStorage();
     const snapshots=new WeakMap();
     const load = () => {
@@ -103,7 +117,8 @@ const KJournal = (() => {
       const d=load(), events=d.decisions ||= [], symbol=norm(sym);
       const codes=[...o.blocks || [],...o.risk?.blocks || []].map(b=>b.code);
       const event={symbol,horizon:o.horizon,id:o.id,decision:o.decision,strategy:o.strategy || null,
-        regime:o.marketRegime || null,session:o.session || null,codes,config};
+        regime:o.marketRegime || null,session:o.session || null,codes,config,
+        alternatives:(o.runners||[]).map(a=>[a.strategy,a.side,a.reason]).slice(0,6)};
       const last=events.findLast(x=>x.symbol===symbol && x.horizon===o.horizon);
       if(last && JSON.stringify({...last,t:undefined})===JSON.stringify(event)) return;
       events.push({...event,t:now});
@@ -228,6 +243,6 @@ const KJournal = (() => {
     };
     return {record, observe, decisions:()=>load().decisions||[], update, list, state, stats, breakdown, compareBacktest, exportText, clear}; }
 
-  return {KEY, CAP, MIN_N, STATUS:ST, create, bootstrap, performance};
+  return {KEY, CAP, MIN_N, STATUS:ST, create, bootstrap, performance, prior};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = KJournal;

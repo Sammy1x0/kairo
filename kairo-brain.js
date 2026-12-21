@@ -24,14 +24,15 @@ const KBrain = (() => {
     for (const hz in m.horizons) { const o = m.horizons[hz], s = o.setup, g = o.risk, p = o.paper;
       const z=m.tf?.[o.tfs?.setup], i=z?.indicators;
       const brief={timeframes:o.tfs,decision:o.decision || "WAIT",status:o.shown || o.status,
-        strategy:o.strategy,regime:o.marketRegime,session:o.session,age_seconds:o.dataAgeSec,backdrop:o.backdrop,
+        strategy:o.strategy,regime:o.marketRegime,session:o.session,
+        selection:o.preference || o.comparison?.reason,priorPaper:o.comparison?.prior,age_seconds:o.dataAgeSec,backdrop:o.backdrop,
         execution_blocks:[...o.blocks || [],...g?.blocks || []].map(b=>b.code)};
       if(compact && hz!==(d.hz||m.auto)) {hzs[hz]=brief; continue;}
-      hzs[hz] = {...brief,excluded:o.alternatives?.slice(0,4),cancel:o.cancel,
+      hzs[hz] = {...brief,excluded:o.alternatives?.slice(0,4),other_setups:o.runners?.slice(0,3).map(a=>[a.strategy,a.side,a.netR,a.reason]),cancel:o.cancel,
         trigger_structure:m.tf?.[o.tfs?.trigger]?.structure?.internal,setup_facts:z?{structure:z.structure,location:z.location,candle:z.candle,
         regime:z.regime,atr:z.atrLast,indicators:i}:null, trend:o.trend ? {daily:w(o.trend.daily), context:w(o.trend.context), setup:w(o.trend.setup), trigger:w(o.trend.trigger)} : null,
         baseline_record:KB.evidence(hz, d.symbol), waiting_for:o.decision==="NO TRADE"?null:o.next, plan:o.plan, wait_for_area:o.candidate || null, blocks:(o.blocks || []).map(b => b.text), steps:(o.steps || []).map(x => ({step:x.name, done:x.done})),
-        setup:s && (!o.decision || o.decision==="READY") ? {id:s.id, side:s.side, type:s.type, with_trend:s.trendFollowing, from:s.where, entry:s.entry, enter_no_worse_than:s.entryMax, stop:s.stop, first_target:s.t1, first_target_is:s.t1Name, second_target:s.singleTarget?null:s.t2, second_target_is:s.t2Name,
+        setup:s && (!o.decision || o.decision==="READY") ? {id:s.id, side:s.side, type:s.type, with_trend:s.trendFollowing, from:s.where, signal_close:s.entry, bid_limit:s.entryMax, stop:s.stop, first_target:s.t1, first_target_is:s.t1Name, second_target:s.singleTarget?null:s.t2, second_target_is:s.t2Name,
           estimated_net_rr:g?.netRR?.slice(0,s.singleTarget?1:2), observed_bid:g?.plan?.entry, round_trip_cost:g?.plan?.cost.totalRoundTripCost, planning_minutes:s.holdMin, time_stop:s.timeStopBars + " " + s.triggerTf + " candles", reasons_for:s.reasonsFor, reasons_against:s.against, invalid_if:s.invalidIf,
           validation:"unvalidated paper rule"} : null,
         risk_gate:g ? {allowed:g.ok, lots:g.lots, money_lost_at_stop_usd:g.lossUsd, money_lost_at_stop_at_0_01_lot_usd:g.lossAtMinLotUsd, blocks:(g.blocks || []).map(b => b.text)} : null,

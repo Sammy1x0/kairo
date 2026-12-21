@@ -13,7 +13,7 @@
    Nothing here places or sizes a trade; KRisk decides whether a setup may be taken at all. */
 "use strict";
 const KEngine = (() => {
-  const VERSION = "mtf-1.2.0";
+  const VERSION = "mtf-1.3.0";
   const math = typeof module !== "undefined" && module.exports ? require("./kairo-core.js") : Kairo;
   const TF_SEC = {M1:60, M5:300, M15:900, H1:3600, H4:14400, D1:86400};
   const TF_SAY = {D1:"daily", H4:"four hour", H1:"one hour", M15:"fifteen minute", M5:"five minute", M1:"one minute"};
@@ -23,7 +23,7 @@ const KEngine = (() => {
     INVALID:"SETUP INVALIDATED", MANAGE:"MANAGE POSITION", EXIT:"EXIT CONDITION MET", NONE:"NO TRADE"};
   /* Paper research revision. The champion-1 historical verdicts do not validate this policy. */
   const CFG = Object.freeze({
-    id:"adaptive-paper-2",
+    id:"adaptive-paper-3",
     k:{D1:3, H4:3, H1:3, M15:2, M5:2, M1:2},                     // swing pivot: highest/lowest of k bars either side, usable k bars later
     win:{D1:285, H4:300, H1:300, M15:300, M5:300, M1:300},       // closed bars read per timeframe
     minBars:60, atrN:14,
@@ -386,7 +386,7 @@ const KEngine = (() => {
         }
         if(c.setup.live) for(const b of c.setup.blocks) reject(c,b);
       } else {
-        const blocks=policy(c,S,C,R.H1,hz,T.bars.at(-1)[4]).blocks;
+        const {blocks,regime}=policy(c,S,C,R.H1,hz,T.bars.at(-1)[4]); c.marketRegime=regime;
         if(fail) blocks.unshift(fail);
         if(local) blocks.unshift(local);
         if(blocks.length){ for(const b of blocks) reject(c,b);cs.splice(i,1); }
@@ -404,32 +404,123 @@ const KEngine = (() => {
     if(pick?.setup?.status===STATUS.ENTRY && ordered.some(c=>c.dir!==pick.dir && c.setup?.status===STATUS.ENTRY)){
       base.blocks.push({code:"CONFLICT",text:"simultaneous opposing entries"});return base;
     }
-    base.strategy=pick?.setup?.strategy || pick?.type || null;
-    base.marketRegime=pick?.setup?.marketRegime || S.regime.trend; base.others = ordered.slice(1, 6).map(c => ({type:c.type, side:c.dir > 0 ? "buy" : "sell", state:c.state, where:c.where, status:c.setup ? c.setup.status : null}));
     if (!pick && base.alternatives[0]?.code!=="ABSENT") {
       const a=base.alternatives[0]; base.blocks.push({code:a.code,text:a.reason});base.steps[1].name=a.reason;return base;
     }
     if (!pick) { base.status = STATUS.SCAN; base.next = `a ${TF_SAY[H.set]} zone, range or swept level to work from`; return base; }
-    const side = pick.dir > 0 ? "buy" : "sell", tfT = TF_SAY[H.trg];
-    base.id = `${sym}|${hz}|${pick.type}|${side}|${pick.state === "triggered" ? T.bars[pick.trig.i][0] : pick.key}`;
-    base.steps[1].done = true; base.steps[2].done = pick.tapI >= 0 || pick.state === "triggered"; base.steps[3].done = pick.state === "triggered";
-    const flip = pick.dir > 0 ? T.flipUp : T.flipDown, area = pick.lo === pick.hi ? f(pick.lo) : `${f(pick.lo)} to ${f(pick.hi)}`;
-    base.steps[1].name=S.tf+" "+pick.type+" at "+area;
-    base.steps[2].name=T.tf+" contact with "+area;
-    base.steps[3].name=T.tf+(pick.waiting?" reclaim then structural close":pick.trig?" "+pick.trig.br.kind+" at "+f(pick.trig.br.level):flip!=null?" close "+(pick.dir>0?"above ":"below ")+f(flip):" new swing and break");
-    if (pick.state === "dead") { base.status = STATUS.INVALID; base.next = "a new place to trade from"; base.plan = `The ${side} idea at the ${pick.where} (${area}) failed: a ${tfT} candle closed through it.`; return base; }
-    const boundary=pick.type==="breakout"?(pick.box.lo+pick.box.hi)/2:pick.type==="range"?(pick.dir>0?pick.box.lo:pick.box.hi):pick.dir>0?pick.lo:pick.hi;
-    base.cancel=pick.waiting?"No reclaim within "+cfg.reclaim+" "+T.tf+" bars after the breach":T.tf+" close "+(pick.dir>0?"below ":"above ")+f(boundary);
-    if (pick.state === "armed") { base.status = STATUS.SETUP; base.candidate = {type:pick.type, side, where:pick.where, lo:pick.lo, hi:pick.hi};
-      base.next = `price to reach ${area}`; base.plan = `If price comes to the ${pick.where} at ${area} and a ${tfT} candle then closes ${pick.dir > 0 ? "above" : "below"} its last swing, that is a ${H.say} ${side}.`; return base; }
-    if (pick.state === "tapped") { base.status = STATUS.CONFIRM; base.candidate = {type:pick.type, side, where:pick.where, lo:pick.lo, hi:pick.hi, trigger:flip};
-      base.next = pick.waiting === "reclaim" ? `a ${tfT} close back ${pick.dir > 0 ? "above" : "below"} ${f(pick.lo)}` : flip != null ? `a ${tfT} close ${pick.dir > 0 ? "above" : "below"} ${f(flip)}` : `a new ${tfT} swing, then a close beyond it`;
-      base.plan = `Price is at the ${pick.where} (${area}). I need ${base.next} before it is a ${side}.`; return base; }
-    delete base.cancel;
-    const s = pick.setup; base.setup = s; base.status = s.status; base.blocks = s.blocks;
-    base.steps[4].name="First obstacle "+f(s.t1Chart)+" must clear costs and minimum R";
-    base.next = s.status === STATUS.ENTRY ? `enter no worse than ${f(s.entryMax)}` : s.status === STATUS.MISSED ? "the next setup; this one has gone" : s.status === STATUS.INVALID ? "a new place to trade from" : "nothing: this one is blocked";
-    return base; }
+    // Keep all qualifying alternatives until the account and current quote are known.
+    // No identity, step or boundary is borrowed from a different candidate.
+    const active=ordered.filter(c=>c.setup?.status===STATUS.ENTRY || ["armed","tapped"].includes(c.state));
+    const describe=pick=>detail(pick,{...base,steps:base.steps.map(x=>({...x})),blocks:[]});
+    const best=describe(pick);
+    if(active.length>1 || (active.length && !active.includes(pick))) best.choices=active.map(describe);
+    best.others=ordered.slice(1,6).map(c=>({type:c.type,side:c.dir>0?"buy":"sell",state:c.state,where:c.where,status:c.setup?.status}));
+    return best;
+
+    function detail(pick,base) {
+      base.strategy=pick.setup?.strategy || pick.type;
+      base.marketRegime=pick.setup?.marketRegime || pick.marketRegime || S.regime.trend;
+      const side = pick.dir > 0 ? "buy" : "sell", tfT = TF_SAY[H.trg];
+      base.id = `${sym}|${hz}|${pick.type}|${side}|${pick.state === "triggered" ? T.bars[pick.trig.i][0] : pick.key}`;
+      base.steps[1].done = true; base.steps[2].done = pick.tapI >= 0 || pick.state === "triggered"; base.steps[3].done = pick.state === "triggered";
+      const flip = pick.dir > 0 ? T.flipUp : T.flipDown, area = pick.lo === pick.hi ? f(pick.lo) : `${f(pick.lo)} to ${f(pick.hi)}`;
+      base.steps[1].name=S.tf+" "+pick.type+" at "+area;
+      base.steps[2].name=T.tf+" contact with "+area;
+      base.steps[3].name=T.tf+(pick.waiting?" reclaim then structural close":pick.trig?" "+pick.trig.br.kind+" at "+f(pick.trig.br.level):flip!=null?" close "+(pick.dir>0?"above ":"below ")+f(flip):" new swing and break");
+      if (pick.state === "dead") { base.status = STATUS.INVALID; base.next = "a new place to trade from"; base.plan = `The ${side} idea at the ${pick.where} (${area}) failed: a ${tfT} candle closed through it.`; return base; }
+      const boundary=pick.type==="breakout"?(pick.box.lo+pick.box.hi)/2:pick.type==="range"?(pick.dir>0?pick.box.lo:pick.box.hi):pick.dir>0?pick.lo:pick.hi;
+      base.cancel=pick.waiting?"No reclaim within "+cfg.reclaim+" "+T.tf+" bars after the breach":T.tf+" close "+(pick.dir>0?"below ":"above ")+f(boundary);
+      if (pick.state === "armed") { base.status = STATUS.SETUP; base.candidate = {type:pick.type, side, where:pick.where, lo:pick.lo, hi:pick.hi};
+        base.next = `price to reach ${area}`; base.plan = `If price comes to the ${pick.where} at ${area} and a ${tfT} candle then closes ${pick.dir > 0 ? "above" : "below"} its last swing, that is a ${H.say} ${side}.`; return base; }
+      if (pick.state === "tapped") { base.status = STATUS.CONFIRM; base.candidate = {type:pick.type, side, where:pick.where, lo:pick.lo, hi:pick.hi, trigger:flip};
+        base.next = pick.waiting === "reclaim" ? `a ${tfT} close back ${pick.dir > 0 ? "above" : "below"} ${f(pick.lo)}` : flip != null ? `a ${tfT} close ${pick.dir > 0 ? "above" : "below"} ${f(flip)}` : `a new ${tfT} swing, then a close beyond it`;
+        base.plan = `Price is at the ${pick.where} (${area}). I need ${base.next} before it is a ${side}.`; return base; }
+      delete base.cancel;
+      const s = pick.setup; base.setup = s; base.status = s.status; base.blocks = s.blocks;
+      base.steps[4].name="First obstacle "+f(s.t1Chart)+" must clear costs and minimum R";
+      base.next = s.status === STATUS.ENTRY ? `enter no worse than ${f(s.entryMax)}` : s.status === STATUS.MISSED ? "the next setup; this one has gone" : s.status === STATUS.INVALID ? "a new place to trade from" : "nothing: this one is blocked";
+      return base; }
+
+  }
+
+  // Compare an immutable snapshot of alternatives before reserving any exposure.
+  // Structural support is specific to the setup. R is measured to the FIRST obstacle.
+  function select(read, assess, history, {research=false, only=null}={}) {
+    const reject=(risk,code,text)=>({...risk,ok:false,lots:null,lossUsd:null,lossPct:null,
+      blocks:[...risk?.blocks||[],{code,text}]});
+    function review(o){
+      const s=o.setup, entry=s && o.status===STATUS.ENTRY && s.status===STATUS.ENTRY && !o.blocks.length;
+      let risk=s?assess(s):null;
+      const prior=entry && history ? history(s) : null;
+      if(prior?.supported===false) risk=reject(risk,"HISTORY","matched prior paper results were consistently unfavorable");
+      const rr=risk?.plan?.rr?.[0], cost=risk?.plan?.cost?.totalRoundTripCost/risk?.plan?.risk;
+      const valid=entry && read.spreadKnown===true && Number.isFinite(rr) && rr>=CFG.minRR && Number.isFinite(cost) && cost>=0;
+      if(entry && risk?.ok && (risk.blocks?.length || !Number.isFinite(risk.lots) || risk.lots<=0))
+        risk=reject(risk,"GATE","inconsistent risk approval");
+      if(entry && !valid && risk && !risk.blocks?.length) risk=reject(risk,"NET_RR","verified cost and first-target reward required");
+      const eligible=valid && !risk?.blocks?.length && (research || (risk?.ok && risk.lots>0));
+      const watch=[STATUS.CONFIRM,STATUS.SETUP].includes(o.status) && !o.blocks.length;
+      const stage=eligible ? 5 : watch ? (o.status===STATUS.CONFIRM?4:3) : entry?2 : o.id?1:0;
+      const side=s?.side || o.candidate?.side, want=side==="buy"?"bull":"bear";
+      const fit=s?.type==="range"?s.marketRegime==="range":s?.type==="sweep" && s.triggerKind==="CHoCH"?
+        !!s.strongTrigger:s?.withSetup ?? o.trend?.setup===want;
+      const confirmed=!!s?.strongTrigger;
+      const align=s?.withContext ?? o.trend?.context===want;
+      const metrics={horizon:o.horizon, strategy:o.strategy, regime:o.marketRegime, side,
+        status:o.status, trigger:s?.triggerKind, level:s?.triggerLevel, displaced:confirmed, fit, align,
+        netR:Number.isFinite(rr)?r2(rr):null,costR:Number.isFinite(cost)?r2(cost):null,prior,
+        reason:o.blocks[0]?.text || risk?.blocks?.[0]?.text || (watch?o.next:null)};
+      // Only prior, matched, sufficiently supported history can break an evidence tie.
+      const key=[stage,Number(fit),Number(confirmed),Number(align),prior?.supported===true?prior.lowerR:0,
+        valid?rr:0,valid?-cost:0];
+      return {o,risk,metrics,eligible,key};
+    }
+    const compare=(a,b)=>{
+      for(let i=0;i<a.key.length;i++) if(a.key[i]!==b.key[i]) return b.key[i]-a.key[i];
+      return String(a.o.id||a.o.horizon).localeCompare(String(b.o.id||b.o.horizon));
+    };
+    const reasons=["confirmation and eligibility","regime and local structure","trigger displacement",
+      "context alignment","matched forward evidence","net R to first obstacle","lower cost per R"];
+    function explain(a,b) {
+      const i=a.key.findIndex((x,i)=>x!==b.key[i]);
+      return "Preferred "+a.o.horizon+" "+(a.o.strategy||"watch")+" on "+(reasons[i]||"an equivalent-evidence tie");
+    }
+    const groups=[];
+    for(const [hz,base] of Object.entries(read.horizons)){
+      if(only && hz!==only) continue;
+      // Preserve the unmodified alternatives if a settings change rechecks this read.
+      const all=(base.choices?.map(c=>({...c,steps:c.steps?.map(x=>({...x}))})) || [base]).map(review).sort(compare);
+      const best=all[0];
+      best.o.choices=base.choices;
+      best.o.preference=null;
+      best.rest=all.slice(1).map(x=>({...x.metrics,reason:x.metrics.reason || explain(best,x)}));
+      groups.push(best);
+    }
+    groups.sort(compare);
+    if(!groups.length) return null;
+    const lead=groups[0];
+    // Do not resolve an equally confirmed directional disagreement by payout alone.
+    const conflict=lead.eligible && groups.some(x=>x.eligible && x.o.setup.dir!==lead.o.setup.dir &&
+      x.key.slice(0,4).every((v,i)=>v===lead.key[i]));
+    for(const x of groups){
+      const o=x.o;
+      if(x.eligible && (conflict || x!==lead)){
+        const reason=conflict?"equally supported opposing horizons":explain(lead,x);
+        x.metrics.reason=reason;
+        x.risk=reject(x.risk,conflict?"CONFLICT":"ALTERNATIVE",reason);
+      }
+      o.comparison=x.metrics; o.runners=x.rest;
+      if(x===lead && x.eligible && !conflict) {
+        const next=groups[1];
+        o.preference=next?.eligible?explain(lead,next):research?"Eligible for unsized study":"Only eligible horizon";
+      }
+      o.risk=x.risk;
+      o.decision=decision(o,research && !x.risk?.blocks?.length?undefined:x.risk);
+      read.horizons[o.horizon]=o;
+    }
+    read.auto=lead.o.horizon;
+    return lead.eligible && !conflict ? lead.o : null;
+  }
 
   /* entry, stop, targets and status of a triggered candidate. Levels use only bars up to the trigger bar, so they never drift. */
   function finalise(c, hz, R, ctx) { const {cfg, dg, px, spread, asOf, sym} = ctx, H = cfg.horizons[hz], T = R[H.trg], dir = c.dir, f = v => fmt(v, dg), side = dir > 0 ? "buy" : "sell";
@@ -550,7 +641,7 @@ const KEngine = (() => {
     if (o.status === STATUS.SCAN) lines.push(`Nothing to work from on the ${H.say} yet. I am scanning for ${o.next}.`);
     else if (o.status === STATUS.SETUP || o.status === STATUS.CONFIRM || (o.status === STATUS.INVALID && !s)) lines.push(o.plan);
     else if (o.blocks.length && !s) lines.push(`No ${H.say} read: ${o.blocks[0].text}.`);
-    else if (s) { lines.push(`${s.status === STATUS.ENTRY ? "Entry confirmed" : s.status === STATUS.MISSED ? "Entry missed" : s.status === STATUS.INVALID ? "Setup invalidated" : "No trade"}: a ${H.say} ${s.side}${s.trendFollowing ? " with the trend" : ", against the " + TF_SAY[H.ctx] + " trend"}, from the ${s.where}.`);
+    else if (s) { lines.push(`${s.status === STATUS.ENTRY ? (o.decision==="READY"?"Paper entry confirmed":"Pattern confirmed, entry not approved") : s.status === STATUS.MISSED ? "Entry missed" : s.status === STATUS.INVALID ? "Setup invalidated" : "No trade"}: a ${H.say} ${s.side}${s.trendFollowing ? " with the trend" : ", against the " + TF_SAY[H.ctx] + " trend"}, from the ${s.where}.`);
       lines.push(`Signal close ${f(s.entry)}, stop loss ${f(s.stop)}, first target ${f(s.t1)}, which is ${s.rr1} times the risk after the spread, second target ${s.singleTarget?"unavailable":f(s.t2)}.`);
       if (s.status === STATUS.ENTRY) lines.push(`Review bid limit ${f(s.entryMax)}. A fresh quote and risk approval are still required.`);
       else if (s.status === STATUS.MISSED) lines.push("Price has already moved on or too much time has passed, so I do not chase it.");
@@ -559,6 +650,6 @@ const KEngine = (() => {
       if (s.against.length && s.status === STATUS.ENTRY) lines.push(`Against it: ${s.against.slice(0, 2).join("; ")}.`); }
     return lines.filter(Boolean); }
 
-  return {VERSION, CFG, STATUS, policy, decision, staleFrame, matchBars, bands, localConflict, TF_SEC, TF_SAY, TF_TAG, TFS, read, scan, events, overlay, say, atr, pivots, session, fmt};
+  return {VERSION, CFG, STATUS, policy, decision, select, staleFrame, matchBars, bands, localConflict, TF_SEC, TF_SAY, TF_TAG, TFS, read, scan, events, overlay, say, atr, pivots, session, fmt};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = KEngine;
