@@ -156,7 +156,7 @@ const KJournal = (() => {
     function compareBacktest(evidenceMap) { const out = {}, by = {};
       for (const e of list()) { if (!e.outcome || !e.taken) continue; const k = `${e.horizon}|${e.symbol}`; (by[k] || (by[k] = [])).push(e.outcome.r); }
       for (const k of Object.keys(by).sort()) { const xs = by[k], n = xs.length, avg = xs.reduce((s, v) => s + v, 0) / n;
-        const ev = evidenceMap && evidenceMap[k]; if (!ev || !fin(ev.avgR) || !ev.config || list().some(e=>e.taken && e.horizon+"|"+e.symbol===k && e.config!==ev.config)) continue;
+        const ev = evidenceMap && evidenceMap[k]; if (!ev || !fin(ev.avgR) || list().some(e=>e.taken && e.horizon+"|"+e.symbol===k && (e.config??null)!==(ev.config??null))) continue;
         const sd = n > 1 ? Math.sqrt(xs.reduce((s, v) => s + (v - avg) * (v - avg), 0) / (n - 1)) : 0, se = n > 1 ? sd / Math.sqrt(n) : Infinity;
         const delta = r2(avg - ev.avgR), status = n < MIN_N ? "insufficient" : Math.abs(delta) <= 2 * se ? "aligned" : delta < 0 ? "worse" : "better";
         out[k] = {cell:k, liveN:n, liveAvgR:r2(avg), btAvgR:ev.avgR, deltaR:delta, se:fin(se) ? r2(se) : null, status}; }

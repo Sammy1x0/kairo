@@ -58,11 +58,16 @@ Keep paper-only. Preserve deterministic facts and separate interpretation, avoid
 - Replay reuses settlement, enters only on trigger close, reports rejected/censored counts, supports timestamped calendar availability and expanding history in `walkForwardFolds` before 20% holdout. Unsized simulations exclude portfolio effects. Broker contract ticks, time-varying fees, margin, swap and intrabar path remain unverified. A forming bar may include earlier extremes in excursion metrics.
 - 22/22 passed via `node --test tests/{capital,track1,track3,intelligence,feed}.test.mjs`. New `tests/capital.test.mjs` includes tiny balances, USDJPY, no backfills, net exits, capped losses, chronological folds.
 
+### Grounded analysis checkpoint (parent ee4599c4 verified on GitHub)
+
+- `kairo-brain.js` uses compact selected-horizon facts, scoped history, deterministic answers to signal requests, strict signed numbers and verified news only. Gemini uses Flash Lite by default and Flash for complex comparisons. Discovery filters generateContent names when checking a key or replacing a missing model. No upgrade to Pro. Cap four requests, one retry, two tool rounds, six read-only calls. No retry on quota/auth errors. Retain full signed turns, parallel response IDs and tool schemas. Bound text cache to 12 entries / 15 seconds, coalesce identical requests and clear on key changes.
+- `index.html` checks the model list. `kairo-news.js` excludes invalid releases and duplicate/conflicting votes. `kairo-journal.js` allows like-for-like legacy comparisons, never mixed configurations.
+- 10/10 passed via `node --test tests/{track2,grounding}.test.mjs` with mocks only. Enabled models and tool support for a real key are unverified. No paid inference or live news requests. Numeric membership cannot establish semantic truth. AI remains explanatory only.
+
 ## Outstanding work in priority order
 
-1. Bound Gemini calls, carry tool IDs and signatures, gate analytical context, check news. Mock track 2.
-2. Smoke-test stored origin/feed data, causal replay and rendered desktop/mobile flows. Run `node --test tests/*.test.mjs` then check branch SHA.
-3. Live MT5, Gemini, external feeds unverified. Chromium wrapper target missing, try installed WebKit. Shell push has no GitHub credentials, authenticated GitHub connector works. No deployment.
+1. Smoke-test stored origin/feed data, causal replay and rendered desktop/mobile flows. Run `node --test tests/*.test.mjs` then check branch SHA.
+2. Live MT5, Gemini, external feeds unverified. Chromium wrapper target missing, try installed WebKit. Shell push has no GitHub credentials, authenticated GitHub connector works. No deployment.
 
 ## Checkpoint policy
 

@@ -23,13 +23,20 @@ const KNews = (() => {
   const CUR_SAY = {USD:"US", EUR:"euro area", GBP:"UK", JPY:"Japan", AUD:"Australia", NZD:"New Zealand", CAD:"Canada", CHF:"Swiss"};
   /* the currencies whose releases matter to a market: both legs of a pair; the US dollar for gold and bitcoin */
   const curs = sym => sym === "XAUUSD" || sym === "BTCUSD" ? ["USD"] : [sym.slice(0, 3), sym.slice(3, 6)];
-  const num = v => v === null || v === undefined || v === "" ? NaN : Number(v);
+  const num = v => typeof v==="number" ? v : typeof v==="string" && /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(v.trim()) ? Number(v) : NaN;
   /* the vote of one release candle: rows = [[eventId, s]], the same sum as gold_gaps.news_surprise */
   const vote = (rows, table, minObs) => { let v = 0; for (const [id, s] of rows) { const e = table[String(id)]; if (s && e && e[1] >= minObs) v += Math.sign(e[0]) * s; } return Math.sign(v); };
   function read(sym, released, now) {
-    const T = TABLE[sym]; if (!T || !Array.isArray(released)) return null; const cs = curs(sym), span = (T.h + 1) * M15;
-    const bars = new Map();
-    for (const r of released) { if (!r || !Number.isFinite(r.t) || !cs.includes(r.cur) || r.t > now) continue; const b = Math.floor(r.t / M15) * M15; if (now >= b + span) continue;
+    const T = TABLE[sym]; if (!T || !Number.isFinite(now) || !Array.isArray(released)) return null; const cs = curs(sym), span = (T.h + 1) * M15;
+    const bars = new Map(), unique = new Map();
+    for (const r of released) {
+      if(!r || r.id==null || !String(r.id).trim() || !cs.includes(r.cur) || !Number.isFinite(r.t) ||
+        r.t>now || now-r.t>=span || !Number.isFinite(num(r.actual))) continue;
+      const k=JSON.stringify([r.t,r.cur,String(r.id)]), prior=unique.get(k);
+      if(!unique.has(k)) unique.set(k,r);
+      else if(prior && (num(r.actual)!==num(prior.actual) || !Object.is(num(r.forecast),num(prior.forecast)))) unique.set(k,null);
+    }
+    for (const r of unique.values()) { if (!r || !Number.isFinite(r.t) || !cs.includes(r.cur) || r.t > now) continue; const b = Math.floor(r.t / M15) * M15; if (now >= b + span) continue;
       const a = num(r.actual), f = num(r.forecast), s = Number.isFinite(a) && Number.isFinite(f) ? Math.sign(Math.round((a - f) * 1e4)) : null, e = T.ev[String(r.id)] || null;
       (bars.get(b) || bars.set(b, []).get(b)).push({name:r.name, cur:r.cur, actual:Number.isFinite(a) ? a : null, forecast:Number.isFinite(f) ? f : null, s, learned:e ? e[0] : null, n:e ? e[1] : 0, counts:!!(e && s && e[1] >= T.minObs), id:String(r.id)}); }
     if (!bars.size) return null;

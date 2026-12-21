@@ -564,8 +564,8 @@ for (const m in KBrain.MODELS) { const o = document.createElement("option"); o.v
 function openFeed() { $("brainmodel").value = KBrain.model(); pickVoice(); $("voiceinfo").textContent = KVoice.status(); keyFormShow(false); renderKeys(); riskFill(); $("feedbox").showModal(); }
 /* API keys: one list; "Add API key" picks the service. Each key stays in this browser and is sent only to its own service. */
 const KEYS = [
-  {id:"google", name:"Google AI", use:"Kairo's brain, news search and natural voices", help:"Free key from aistudio.google.com (Get API key). On the free tier Google may use what you send to improve its products.", get:() => KGoogle.key(), set:v => KGoogle.setKey(v),
-   check:async k => (await KNet("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1", {headers:{"x-goog-api-key":k}}, 12000)).status},
+  {id:"google", name:"Google AI", use:"Kairo's brain, release analysis and natural voices", help:"Free key from aistudio.google.com (Get API key). On the free tier Google may use what you send to improve its products.", get:() => KGoogle.key(), set:v => KGoogle.setKey(v),
+   check:async () => { try { return (await KGoogle.models()).names.length ? 200 : 404; } catch(e) { return e.status || 503; } }},
   {id:"claude", name:"Anthropic Claude", use:"optional brain, used instead of Google when added", help:"Paid per question. Key from console.anthropic.com (API keys).", get:() => KBrain.key(), set:v => KBrain.setKey(v),
    check:async k => (await KNet("https://api.anthropic.com/v1/models?limit=1", {headers:{"x-api-key":k, "anthropic-version":"2023-06-01", "anthropic-dangerous-direct-browser-access":"true"}}, 12000)).status},
   {id:"twelve", name:"Twelve Data", use:"forex prices when the broker feed is not available", help:"Free key from twelvedata.com (Dashboard, API keys). Gold and bitcoin need no key.", get:() => KData.key(), set:v => KData.setKey(v),
