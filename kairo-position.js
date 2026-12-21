@@ -76,14 +76,18 @@ const KPosition = (() => {
       $("summary").textContent=summary.join(" · ");
       message.push("Spread "+number(spread)+" + ¼ spread slippage per side + $7 per lot round trip · "+v.spec.unitsPerLot+" units/lot");
       if(manual) {
-        message.push(v.rule+" Stop and targets use "+(dir>0?"Bid":"Ask")+".");
+        message.push("Observed Bid "+number(bid)+" · Ask "+number(bid+spread)+". "+v.rule+" Stop and targets use "+(dir>0?"Bid":"Ask")+".");
         const st=KRisk.settings();
         if(st.balanceUsd==null) notes.push("Paper balance unavailable");
         else if(v.riskUsd>st.balanceUsd*st.riskPct/100) notes.push("Exceeds configured risk per trade");
-        const z=m.tf[o.tfs.setup], first=z?.levels.filter(l=>dir>0?l.role==="resistance":l.role==="support")
-          .map(l=>dir>0?l.lo:l.hi).filter(x=>dir*(x-v.plan.entry)>0 && dir*(x-v.plan.targets[0])<0)
-          .sort((a,b)=>dir*(a-b))[0];
-        if(first!=null) notes.push("Intervening "+z.tf+" band at "+number(first));
+        message.push("Combine all tickets with the same entry and stop. Kairo cannot see MT5 orders.");
+        if(activeSecond && v.lots!=null) message.push("TP1 "+(v.lots*v.firstFraction).toFixed(2)+" lots · TP2 "+
+          (v.lots*(1-v.firstFraction)).toFixed(2)+" lots. Separate tickets can fill independently.");
+        const path=KEngine.obstacles([m.tf[o.tfs.setup],m.tf[o.tfs.context]],dir,v.plan.entry);
+        const inside=path.find(x=>x.inside);
+        const first=path.filter(x=>!x.inside && dir*(x.p-v.plan.targets[0])<0).sort((a,b)=>dir*(a.p-b.p))[0];
+        if(inside) notes.push("Entry inside "+inside.name+" "+number(inside.lo)+"–"+number(inside.hi));
+        if(first) notes.push("Before TP1 · "+first.name+" at "+number(first.p));
         notes.push("Engine "+o.decision+" · no confirmation or portfolio approval for manual levels");
       } else {
         message.push([s.strategy||s.type, ...(s.invalidIf||[])].join(" · "));

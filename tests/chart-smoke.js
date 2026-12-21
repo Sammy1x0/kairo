@@ -15,6 +15,12 @@ setTimeout(async()=>{
       const b=document.querySelector('#bias button[title="'+h+' read"]');
       check(b,h+" missing"); b.click(); await wait(80);
       check(hzNow()===h,h);modes.push(data.mtf.horizons[h].decision);
+      if(h==="intraday" && data.feedT===1797878805){
+        const view=card(h), text=view.textContent;
+        check(view.querySelector(".gate.no")?.textContent.includes("1.27767") &&
+          text.includes("NO TRADE") && text.includes("18:35 UTC") && text.includes("D1 down") &&
+          !text.includes("with the trend") && !text.includes("Worst review bid"),"blocked GBPUSD entry");
+      }
     }
     const samples={};
     for(const t of ["M1","M5","M15","H1","H4","D1"]){
@@ -65,6 +71,9 @@ setTimeout(async()=>{
       check($("terms").textContent.includes("belongs"),"pending side");
       set("levelEntry",(quote-dir*.0005).toFixed(5));
       check($("positionStats").textContent.includes("never guaranteed"),"pending threshold");
+      set("levelSize",.02);
+      const split=$("positionStats").textContent;
+      check(split.includes("TP1 0.01 lots · TP2 0.01 lots") && split.includes("Observed Bid"),"combined exposure");
       set("levelStop",quote+dir*.003);
       check(oppFor("M5")===null,"invalid level clears study");
     }

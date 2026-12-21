@@ -119,9 +119,15 @@ Keep paper-only. Preserve deterministic facts and separate interpretation, avoid
 - Removed duplicate server settlement which could replay pre-TP1 candles against an adjusted stop. Alert descriptions use observed bid, estimated net R and dated evidence. Scheduled alerts have no account-specific forward history or margin. Paper results remain separate from user balances.
 - tests/paper.test.mjs includes fixture-only scheduled execution with no credentials, prior releases, cost and freshness vetoes, gaps and repeated bars. node --test tests/{paper,selection,feed}.test.mjs 13/13. Final message and cohort summary integration rechecked 4/4. Never run alerts/check.mjs against real Telegram to test.
 
+### GBPUSD range signal and execution clarity (parent 703e67de verified on GitHub)
+
+- Replayed the public feed at 9c16e001 (18:35 UTC trigger), 380eab8e and 8912d0db. Main f11c5b40 carried a confirmed intraday range pattern after two and three more M5 closes. Branch already said NO TRADE from the trigger. The M5 bid close 1.27773 above 1.27762 was inside M15 resistance 1.27767–1.27791. H1 resistance near 1.27801 left too little room. A pattern alone never grants risk approval.
+- kairo-engine.js shares directional obstacles with kairo-position.js for manual levels using current bid coordinates. Historical signals retain frozen levels. index.html shows the blocker, trigger time, age and timeframe-specific structure. Manual studies show both quotes and treat size as total across exits. They cannot see or place orders. No strategy retuning.
+- tests/capital.test.mjs covers split exposure and spread counting. Targeted capital, selection and intelligence passed 27/27. backtest/snapshot.mjs pins this case and USDCAD. Passed for r in 9c16e001 380eab8e 8912d0db 926d52b7 with node backtest/snapshot.mjs "$r" --verify-only. tests/chart-smoke.js via python3 tests/webkit_smoke.py 380eab8e passed 1366×850 and 390×844 on authenticated local GTK display, nine symbols, six frames, four horizons, both studies and the rejection. Chromium binary unavailable. No live broker assessment.
+
 ## Outstanding work in priority order
 
-1. Include matched cohort and per-trade R in backtest/snapshot.mjs. Verify isolated splits, censoring and cost parity. Run node backtest/snapshot.mjs a5e13c0b USDCAD EURUSD GBPUSD BTCUSD, node --test tests/*.test.mjs and python3 tests/webkit_smoke.py 926d52b7 in GTK.
+1. Include matched cohort and per-trade R in backtest/snapshot.mjs. Verify split isolation, censoring and cost parity. Run node backtest/snapshot.mjs a5e13c0b USDCAD EURUSD GBPUSD BTCUSD, node --test tests/*.test.mjs and python3 tests/webkit_smoke.py 926d52b7 in GTK.
 2. Need longer synchronized history with dated events, reliable tick costs, margin and venue-specific schedules. No tuning or promotion. Live MT5 account, Gemini and delivery unverified. No deployment.
 
 ## Checkpoint policy

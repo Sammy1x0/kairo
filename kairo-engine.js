@@ -522,6 +522,20 @@ const KEngine = (() => {
     return lead.eligible && !conflict ? lead.o : null;
   }
 
+  // Chart bid coordinates. Signals pass frozen scans, the manual tool passes current scans.
+  function obstacles(scans,dir,entry) {
+    const out=[];
+    const push=(p,name)=>{if(Number.isFinite(p) && dir*(p-entry)>0) out.push({p,name});};
+    for (const X of new Set(scans)) { if (!X) continue; const tag = TF_SAY[X.tf];
+      for (const s of (dir > 0 ? X.liqH : X.liqL)) push(s.p, `${tag} swing ${dir > 0 ? "high" : "low"}`);
+      const obstacle=(z,name)=>{
+        if(entry>=z.lo && entry<=z.hi) out.push({inside:true,lo:z.lo,hi:z.hi,name:tag+" "+name});
+        else push(dir>0?z.lo:z.hi,tag+" "+name);
+      };
+      for(const z of X.zones) if(!z.broken && z.kind===(dir>0?"supply":"demand")) obstacle(z,z.kind+" zone");
+      for(const l of X.levels) if(l.role===(dir>0?"resistance":"support")) obstacle(l,l.role+" with "+l.n+" touches"); }
+    return out;
+  }
   /* entry, stop, targets and status of a triggered candidate. Levels use only bars up to the trigger bar, so they never drift. */
   function finalise(c, hz, R, ctx) { const {cfg, dg, px, spread, asOf, sym} = ctx, H = cfg.horizons[hz], T = R[H.trg], dir = c.dir, f = v => fmt(v, dg), side = dir > 0 ? "buy" : "sell";
     const tb = T.bars[c.trig.i], cut = tb[0] + TF_SEC[H.trg], Sx = asOf(H.set, cut), Cx = asOf(H.ctx, cut), Dx = asOf("D1", cut);
@@ -540,14 +554,10 @@ const KEngine = (() => {
       blocks.push({code:"ROLLOVER",text:"short-duration FX and metal setups paused during the modeled rollover hour"});
     /* targets: the nearest things in the way, on the setup timeframe first, then the context timeframe */
     const lv = []; const push = (p, name) => { if (Number.isFinite(p) && dir * (p - entry) > 0) lv.push({p, name}); };
-    for (const X of new Set([Sx,Cx])) { if (!X) continue; const tag = TF_SAY[X.tf];
-      for (const s of (dir > 0 ? X.liqH : X.liqL)) push(s.p, `${tag} swing ${dir > 0 ? "high" : "low"}`);
-      const obstacle=(z,name)=>{
-        if(entry>=z.lo && entry<=z.hi) blocks.push({code:"OBSTACLE",text:"entry is inside "+tag+" "+name+" "+f(z.lo)+" to "+f(z.hi)});
-        else push(dir>0?z.lo:z.hi,tag+" "+name);
-      };
-      for(const z of X.zones) if(!z.broken && z.kind===(dir>0?"supply":"demand")) obstacle(z,z.kind+" zone");
-      for(const l of X.levels) if(l.role===(dir>0?"resistance":"support")) obstacle(l,l.role+" with "+l.n+" touches"); }
+    for (const z of obstacles([Sx,Cx],dir,entry)) {
+      if (z.inside) blocks.push({code:"OBSTACLE",text:"entry is inside "+z.name+" "+f(z.lo)+" to "+f(z.hi)});
+      else push(z.p,z.name);
+    }
     if (c.type === "range") { push(c.mid, "middle of the range"); push(c.farEdge, "far side of the range"); }
     lv.sort((p, q) => dir * (p.p - q.p));
     const t1=lv[0];
@@ -556,7 +566,7 @@ const KEngine = (() => {
     const rr1 = (dir * (t1.p - entry) - spread) / Rm, rr2 = (dir * (t2.p - entry) - spread) / Rm;
     if (spread > 0 && riskChart < cfg.minStopSpread * spread) blocks.push({code:"SPREAD", text:`the stop is only ${r2(riskChart / spread)} spreads wide; under ${cfg.minStopSpread} the cost eats the trade`});
     if (!(riskChart > 0)) blocks.push({code:"STOP", text:"the trigger closed beyond its own stop"});
-    if (rr1 < cfg.minRR) blocks.push({code:"RR", text:`the first obstacle (${t1.name} at ${f(t1.p)}) is only ${r2(Math.max(rr1, 0))} times the risk away after costs`});
+    if (rr1 < cfg.minRR) blocks.push({code:"RR", text:`the first obstacle (${t1.name} at ${f(t1.p)}) is only ${r2(Math.max(rr1, 0))} times the risk away after spread alone`});
     /* what happened since the trigger */
     let hitStop = false, hitT1 = false; for (let u = c.trig.i + 1; u < T.n && !hitStop && !hitT1; u++) { const b = T.bars[u]; if (dir > 0 ? b[3] <= stopChart : b[2] >= stopChart) hitStop = true; else if (dir > 0 ? b[2] >= t1.p : b[3] <= t1.p) hitT1 = true; }
     if (!hitStop && !hitT1) { if (dir > 0 ? px <= stopChart : px >= stopChart) hitStop = true; else if (dir > 0 ? px >= t1.p : px <= t1.p) hitT1 = true; }
@@ -641,15 +651,16 @@ const KEngine = (() => {
     if (o.status === STATUS.SCAN) lines.push(`Nothing to work from on the ${H.say} yet. I am scanning for ${o.next}.`);
     else if (o.status === STATUS.SETUP || o.status === STATUS.CONFIRM || (o.status === STATUS.INVALID && !s)) lines.push(o.plan);
     else if (o.blocks.length && !s) lines.push(`No ${H.say} read: ${o.blocks[0].text}.`);
-    else if (s) { lines.push(`${s.status === STATUS.ENTRY ? (o.decision==="READY"?"Paper entry confirmed":"Pattern confirmed, entry not approved") : s.status === STATUS.MISSED ? "Entry missed" : s.status === STATUS.INVALID ? "Setup invalidated" : "No trade"}: a ${H.say} ${s.side}${s.trendFollowing ? " with the trend" : ", against the " + TF_SAY[H.ctx] + " trend"}, from the ${s.where}.`);
+    else if (s) { lines.push(`${s.status === STATUS.ENTRY ? (o.decision==="READY"?"Paper entry confirmed":"Pattern confirmed, entry not approved") : s.status === STATUS.MISSED ? "Entry missed" : s.status === STATUS.INVALID ? "Setup invalidated" : "No trade"}: a ${H.say} ${s.side}${s.trendFollowing ? " with the " + TF_SAY[H.ctx] + " structure" : ", against the " + TF_SAY[H.ctx] + " trend"}, from the ${s.where}.`);
       lines.push(`Signal close ${f(s.entry)}, stop loss ${f(s.stop)}, first target ${f(s.t1)}, which is ${s.rr1} times the risk after the spread, second target ${s.singleTarget?"unavailable":f(s.t2)}.`);
-      if (s.status === STATUS.ENTRY) lines.push(`Review bid limit ${f(s.entryMax)}. A fresh quote and risk approval are still required.`);
+      if (s.status === STATUS.ENTRY && o.decision!=="READY") lines.push(o.risk?.blocks?.[0]?.text || "Paper approval missing.");
+      else if (s.status === STATUS.ENTRY) lines.push(`Review bid limit ${f(s.entryMax)}. A fresh quote and risk approval are still required.`);
       else if (s.status === STATUS.MISSED) lines.push("Price has already moved on or too much time has passed, so I do not chase it.");
       else if (s.status === STATUS.INVALID) lines.push("Price reached the stop level, so that idea is finished.");
       else lines.push(`I block it because ${s.blocks.map(b => b.text).join(", and ")}.`);
       if (s.against.length && s.status === STATUS.ENTRY) lines.push(`Against it: ${s.against.slice(0, 2).join("; ")}.`); }
     return lines.filter(Boolean); }
 
-  return {VERSION, CFG, STATUS, policy, decision, select, staleFrame, matchBars, bands, localConflict, TF_SEC, TF_SAY, TF_TAG, TFS, read, scan, events, overlay, say, atr, pivots, session, fmt};
+  return {VERSION, CFG, STATUS, policy, decision, select, staleFrame, matchBars, bands, obstacles, localConflict, TF_SEC, TF_SAY, TF_TAG, TFS, read, scan, events, overlay, say, atr, pivots, session, fmt};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = KEngine;

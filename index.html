@@ -220,7 +220,7 @@
           <label>Stop loss<input id="levelStop" type="number" step="any" inputmode="decimal"></label>
           <label>TP1<input id="levelT1" type="number" step="any" inputmode="decimal"></label>
           <label>TP2 optional<input id="levelT2" type="number" step="any" inputmode="decimal"></label>
-          <label>Paper lots<input id="levelSize" type="number" min="0.01" step="0.01" inputmode="decimal"></label>
+          <label>Total paper lots<input id="levelSize" type="number" min="0.01" step="0.01" inputmode="decimal"></label>
         </div>
         <details><summary>Check broker limits and margin</summary><div class="fields" id="brokerFields"></div></details>
       </div>
@@ -565,6 +565,14 @@ function card(hz) { const d = data, m = d.mtf, o = m.horizons[hz], H = KEngine.C
   box.open = hz === d.hz; sm.append(el("span", "", `${H.say} · ${T[H.ctx]} / ${T[H.set]} / ${T[H.trg]}`), badge); box.append(sm);
   const line = (label, text) => { if (!text) return; const pp = el("p"); pp.append(el("b", "", label + " "), text); box.append(pp); };
   line("Decision", [o.decision, o.strategy, o.marketRegime, o.session].filter(Boolean).join(" · "));
+  if(s){
+    const reason=o.blocks[0]?.text || g?.blocks?.[0]?.text;
+    if(o.decision!=="READY" && !p?.taken) box.append(el("div","gate no",
+      [o.decision, reason || o.status, s.ageBars>0 ? s.ageBars+" closed bars since trigger" : null].filter(Boolean).join(" · ")));
+    line("Trigger", H.trg+" "+s.triggerKind+" at "+f(s.triggerLevel)+" · Bid close "+f(s.entry)+" at "+
+      new Date(s.confirmedT*1000).toISOString().slice(11,16)+" UTC · no broker order");
+    line("Current structure", [...new Set([H.ctx,"H4","D1"])].map(t=>t+" "+wordOf(m.tf[t]?.trend)).join(" · "));
+  }
   const z=m.tf[H.set], i=z?.indicators;
   if(i) {
     line(T[H.set]+" EMA 20 / 50", f(i.ema20)+" / "+f(i.ema50)+" · "+i.alignment+(i.cross?" · "+i.cross+" cross":""));
@@ -605,15 +613,19 @@ function card(hz) { const d = data, m = d.mtf, o = m.horizons[hz], H = KEngine.C
     }
   }
   box.append(evidence);
-  if (s) { box.append(el("p", "side " + s.side, `${s.side.toUpperCase()} · ${s.type} · ${s.trendFollowing ? "with the trend" : "countertrend"}`)); line("From", "the " + s.where + ".");
+  if (s) {
+    if(o.decision==="READY") box.append(el("p","side "+s.side,"PAPER "+s.side.toUpperCase()+" · "+s.type));
+    else line("Pattern",s.side+" · "+s.type+" · review only");
+    line("From", "the " + s.where + ".");
     const rr=g?.netRR ?? [s.rr1,s.rr2];
-    const kv = el("div", "kv"); [["Signal close", f(s.entry)], ["Bid limit for review", f(s.entryMax)], ["Stop loss", f(s.stop)], ["Target 1", f(s.t1)], ["Target 2", s.singleTarget?"None":f(s.t2)], [g?.netRR?"Estimated net reward to risk":"Reward to risk after spread", rr[0]+" R"+(s.singleTarget?"":" · "+rr[1]+" R")],
+    const kv = el("div", "kv"); [["Signal close", f(s.entry)], ...(o.decision==="READY"?[["Worst review bid", f(s.entryMax)]]:[]), ["Stop loss", f(s.stop)], ["Target 1", f(s.t1)], ["Target 2", s.singleTarget?"None":f(s.t2)], [g?.netRR?"Estimated net reward to risk":"Reward to risk after spread", rr[0]+" R"+(s.singleTarget?"":" · "+rr[1]+" R")],
       ["Planning window", span(s.holdMin[0]) + " to " + span(s.holdMin[1])], ["Time stop", s.timeStopBars + " " + T[H.trg] + " candles"], ["Spread used", f(s.spread)]].forEach(([a, b]) => kv.append(el("small", "", a), el("b", "", b))); box.append(kv);
     if(g?.plan) line("Paper model", "Bid "+f(g.plan.entry)+" · "+(s.dir>0?"ask entry ":"bid entry ")+f(g.plan.entry+(s.dir>0?g.plan.cost.spread:0))+" · spread + ¼ spread per fill + $7 per lot round trip. Broker terms may differ.");
     line("Target 1 is", s.t1Name + "."); }
   else if (o.trend) line("Trend", `${KEngine.TF_TAG[H.ctx]} ${wordOf(o.trend.context)} · ${KEngine.TF_TAG[H.set]} ${wordOf(o.trend.setup)} · ${KEngine.TF_TAG[H.trg]} ${wordOf(o.trend.trigger)}`);
   if (o.plan) line("Plan", o.plan); if(o.decision!=="NO TRADE") line(o.decision === "READY" ? "Now" : "Waiting for", o.next ? o.next + "." : "");
-  if (o.blocks.length) line("Engine blocks it", o.blocks.map(b => b.text).join("; ") + ".");
+  const otherBlocks=o.blocks.slice(s && !p?.taken && o.decision!=="READY"?1:0);
+  if (otherBlocks.length) line("Engine blocks it", otherBlocks.map(b => b.text).join(". ") + ".");
   if (s) { line("For", s.reasonsFor.join("; ") + "."); if (s.against.length) line("Against", s.against.join("; ") + "."); line("Invalid if", s.invalidIf.join("; or ") + "."); }
   if (!s && o.plan) { const ev = KB.evidence(hz, d.symbol); if (ev) line("Tested record", cap(ev) + "."); }   /* a plan is shown with the horizon's measured record too, not only a full setup */
   if (d.newsRead) line("News read", KB.newsSay(d, s ? s.side : o.candidate ? o.candidate.side : null).join(" "));   /* context from the tested news rule; it changes no status */

@@ -42,6 +42,22 @@ for(const symbol of symbols){
     assert.ok(!scalp.candidate);
     console.log(JSON.stringify({symbol,bid:d.price,decision:scalp.decision,reason:scalp.blocks[0].text}));
   }
+  // One historical M5 close, observed as it happened and after two and three further closes.
+  const age=({"9c16e001":0,"380eab8e":2,"8912d0db":3})[ref.slice(0,8)];
+  if(symbol==="GBPUSD" && age!=null) {
+    const o=d.mtf.horizons.intraday, s=o.setup;
+    assert.equal(s.side,"buy");
+    assert.equal(s.type,"range");
+    assert.equal(s.triggerLevel,1.27762);
+    assert.equal(s.entry,1.27773);
+    assert.equal(s.confirmedT,1797878100);
+    assert.equal(s.ageBars,age);
+    assert.equal(o.decision,"NO TRADE");
+    assert.ok(o.blocks.some(b=>b.code==="OBSTACLE" && b.text.includes("1.27767 to 1.27791")));
+    assert.ok(o.blocks.some(b=>b.code==="RR" && b.text.includes("1.27801")));
+    assert.equal(Number(s.t1Chart.toFixed(5)),1.27801);
+    console.log(JSON.stringify({symbol,age,decision:o.decision,blocks:o.blocks.map(b=>b.code)}));
+  }
   sample[symbol]={};
   for(const [tf,seconds] of Object.entries(TF_SEC)){
     assert.ok(d.candles[tf]?.length>50,symbol+" "+tf);
@@ -53,7 +69,7 @@ for(const symbol of symbols){
 }
 console.log(JSON.stringify({ref,at:live.t,symbols:symbols.length,framesPerSymbol:Object.keys(TF_SEC).length,
   limitations:"Frozen broker snapshot, modeled execution costs, no archived event calendar or portfolio simulation"}));
-for(const symbol of process.argv.length>3?process.argv.slice(3):["EURUSD","GBPUSD","BTCUSD"]){
+if(process.argv[3]!=="--verify-only") for(const symbol of process.argv.length>3?process.argv.slice(3):["EURUSD","GBPUSD","BTCUSD"]){
   const frames=sample[symbol];
   for(const [horizon,H] of Object.entries(KEngine.CFG.horizons)){
     const bars=frames[H.trg], opts={frames,symbol,horizon};

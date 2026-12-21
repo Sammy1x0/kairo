@@ -183,3 +183,15 @@ test("require the observed quote inside the exact current trigger candle",()=>{
   assert.equal(done.outcome.mae,.901);
   assert.equal(done.outcome.r,-1);
 });
+
+test("a split exit uses the full proposed size and does not count the spread twice",()=>{
+  const plan={symbol:"GBPUSD",dir:1,bid:1.25,spread:.00011,order:"limit",entry:1.24900,
+    stop:1.24785,t1:1.25100,t2:1.25300,digits:5};
+  const one=R.study({...plan,lots:.01}),both=R.study({...plan,lots:.02});
+  assert.equal(both.executable,false);
+  assert.match(both.rule,/Ask ≤ 1[.]24900/);
+  assert.equal(both.firstFraction,.5);
+  assert.equal(both.riskUsd,2*one.riskUsd);
+  // 11.5 pips + two quarter-spread slips at $0.20/pip + $0.14 commission.
+  assert.ok(Math.abs(both.riskUsd-2.55)<1e-8);
+});
