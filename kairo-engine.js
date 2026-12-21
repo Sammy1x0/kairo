@@ -523,6 +523,55 @@ const KEngine = (() => {
     }
     return lines.filter(Boolean); }
 
-  return {VERSION, CFG, STATUS, TF_SEC, TF_SAY, TF_TAG, TFS, read, scan, events, overlay, say, atr, pivots, session, fmt, assessEvidence, resolveEvidence};
+  /* Compare two KEngine.read() snapshots to report meaningful market changes without mutating either read. */
+  function reassess(prevRead, nextRead) {
+    if (!prevRead || !nextRead || prevRead.symbol !== nextRead.symbol || !prevRead.horizons || !nextRead.horizons) {
+      return {changed:false, changes:[], headline:null};
+    }
+    const w = t => t === "bull" ? "up" : t === "bear" ? "down" : "unclear";
+    const changes = [];
+    if (nextRead.daily && prevRead.daily && prevRead.daily.trend !== nextRead.daily.trend && nextRead.daily.trend != null) {
+      changes.push({kind:"daily_trend", horizon:null, from:prevRead.daily.trend, to:nextRead.daily.trend,
+        summary:`daily bias shifted from ${w(prevRead.daily.trend)} to ${w(nextRead.daily.trend)}`});
+    }
+    const sideOf = o => o && o.setup ? o.setup.side : o && o.candidate ? o.candidate.side : null;
+    const activeSt = s => s === STATUS.SETUP || s === STATUS.CONFIRM || s === STATUS.ENTRY;
+    for (const hz of Object.keys(nextRead.horizons)) {
+      const p = prevRead.horizons[hz], n = nextRead.horizons[hz];
+      if (!p || !n) continue;
+      if (p.status !== n.status) {
+        changes.push({kind:"status_change", horizon:hz, from:p.status, to:n.status,
+          summary:`${hz} moved from ${p.status.toLowerCase()} to ${n.status.toLowerCase()}`});
+      }
+      const pSide = sideOf(p), nSide = sideOf(n);
+      if (pSide && nSide && pSide !== nSide && activeSt(p.status) && activeSt(n.status)) {
+        changes.push({kind:"side_flip", horizon:hz, from:pSide, to:nSide,
+          summary:`${hz} flipped bias from ${pSide} to ${nSide}`});
+      }
+      if (p.setup && n.setup) {
+        const pb = (p.setup.blocks || []).map(b => b.code).sort().join(",");
+        const nb = (n.setup.blocks || []).map(b => b.code).sort().join(",");
+        if (pb !== nb) {
+          changes.push({kind:"block_change", horizon:hz, from:pb || "none", to:nb || "none",
+            summary:`${hz} blocks changed (${pb || "none"} to ${nb || "none"})`});
+        }
+      }
+    }
+    if (prevRead.auto !== nextRead.auto && nextRead.auto) {
+      changes.push({kind:"preferred_horizon", horizon:nextRead.auto, from:prevRead.auto, to:nextRead.auto,
+        summary:`top ranked horizon shifted from ${prevRead.auto} to ${nextRead.auto}`});
+    }
+    const pConf = (prevRead.comparison && prevRead.comparison.conflicts) || [];
+    const nConf = (nextRead.comparison && nextRead.comparison.conflicts) || [];
+    if (pConf.join("|") !== nConf.join("|")) {
+      const summary = nConf.length ? `new cross-horizon conflict: ${nConf[0]}` : "previous cross-horizon conflicts cleared";
+      changes.push({kind:"conflict_change", horizon:null, from:pConf.length, to:nConf.length, summary});
+    }
+    const prio = c => c.to === STATUS.ENTRY ? 0 : c.to === STATUS.INVALID ? 1 : c.kind === "daily_trend" ? 2 : c.kind === "side_flip" ? 3 : c.kind === "status_change" ? 4 : c.kind === "preferred_horizon" ? 5 : 6;
+    const top = changes.slice().sort((a, b) => prio(a) - prio(b))[0] || null;
+    return {changed:changes.length > 0, changes, headline:top ? `Reassessed: ${top.summary}.` : null};
+  }
+
+  return {VERSION, CFG, STATUS, TF_SEC, TF_SAY, TF_TAG, TFS, read, scan, events, overlay, say, reassess, atr, pivots, session, fmt, assessEvidence, resolveEvidence};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = KEngine;

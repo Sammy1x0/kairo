@@ -26,6 +26,8 @@ const KBrain = (() => {
     "- If sudden_move is not null, start with it: the direction, its size in normal candles, and then what each horizon's status is after it. A sudden move is not an entry and changes no status; only a confirmed entry in the chart read is one. Say the spread is usually wide right after a move.",
     "- Before you give any entry, stop or target for a horizon, say that horizon's tested_record from the chart read, in plain words, and that the setup is paper only.",
     "- You may explain general trading ideas from your own knowledge, but say it is general knowledge that this project has not tested.",
+    "- Distinguish technically supported (empirically unvalidated) chart setups from statistically validated strategies so incomplete historical validation never prevents clear, honest market analysis.",
+    "- When the user asks to learn or compare bullish versus bearish scenarios, explain market structure, liquidity, momentum, volatility, competing setups, and exactly what would invalidate or flip the read.",
     "- If web search results are available to you, use them only for news and scheduled economic events. Say it comes from a web search and may be incomplete or late, give times in UTC if you give any, and never turn news into a trade instruction.",
     "- If the user wants a different market analysed, tell them to say: analyse, followed by the market name.",
     "TEST RECORD: " + JSON.stringify(KB.RULES.map(r => ({rule:r.n, family:r.fam, verdict:r.r, result:r.say}))),

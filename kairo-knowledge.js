@@ -23,7 +23,7 @@ const KB = (() => {
     {n:"Macro and machine-learning filters", fam:"model", k:["machine learning", "model", "ai model", "macro filter", "blackout"], r:"rejected", say:"Rate filters, a news blackout filter and a machine learning model on top of the rules did not beat simple baselines."},
     {n:"Gold Hunter rule", fam:"gold", k:["hunter"], r:"rejected", say:"The reconstructed gold Hunter rule was negative in the holdout in all eight versions. Its alerts are for watching only."},
     {n:"Kairo 7-step checklist", fam:"structure", k:["checklist", "seven step", "7 step", "your method", "your rule", "top down", "your strategy"], r:"rejected", say:"My old seven step checklist was tested on fifteen minute data. Gold plus 0.12 R on 57 trades, which is not distinguishable from zero, euro dollar minus 0.03 and pound dollar minus 0.28. All three lost in the 2026 holdout. I no longer read the chart with it."},
-    {n:"Kairo multi-timeframe engine", fam:"structure", k:["multi timeframe", "multi-timeframe", "engine", "horizon", "scalp", "intraday", "swing", "three reads", "new method", "how do you read"], r:"rejected", say:"I now read six timeframes, from the daily down to the one minute, as three separate reads: a scalp from the fifteen, five and one minute, an intraday from the one hour, fifteen and five minute, and a swing from the daily, four hour and one hour. Each takes its entry, stop and targets from its own timeframes only. Its rules were written down before testing. The backtest on gold, euro dollar and pound dollar did not pass on any of the nine horizon and market combinations: six were rejected and three had too few trades to judge, and the average result after costs was negative in eight of the nine. So every opportunity is paper only."},
+    {n:"Kairo multi-timeframe engine", fam:"structure", k:["multi timeframe", "multi-timeframe", "engine", "horizon", "scalp", "intraday", "swing", "position", "four reads", "three reads", "new method", "how do you read"], r:"rejected", say:"I read seven timeframes, from the daily down to the one minute (including thirty minute structure where available), as four separate reads: a scalp from the fifteen, five and one minute, an intraday from the one hour, fifteen and five minute, a swing from the daily, four hour and one hour, and a position read from the daily and four hour. Each takes its entry, stop and targets from its own timeframes only. Its pre-registered backtest on gold, euro dollar and pound dollar did not pass on any of the nine tested scalp, intraday and swing combinations: six were rejected and three had too few trades to judge, and position remains unvalidated. So every opportunity is paper only."},
   ];
   const CONCEPTS = [
     [["break of structure", "bos", "structure break"], "A break of structure is a candle closing beyond the last confirmed swing high or low, in the direction of the trend. I use it to set the trend on each of my six timeframes, from the daily to the one minute."],
@@ -103,13 +103,45 @@ const KB = (() => {
   /* the news read in plain words (KNews), with whether a setup's side goes with it; context only */
   const newsSay = (d, side) => { try { return typeof KNews !== "undefined" && d && d.newsRead ? KNews.say(d.newsRead, d.symbol, Math.floor(Date.now() / 1000), side || null) : []; } catch (e) { return []; } };
   const sideOf = o => o.setup ? o.setup.side : o.candidate ? o.candidate.side : null;
+  function standingLabel(o, sym) {
+    const emp = o && o.setup && o.setup.empirical ? o.setup.empirical : null;
+    if (emp && emp.tier === "validated") return "statistically validated out of sample";
+    if (emp && emp.tier === "rejected") return "technically structured on this chart, but rejected in broker walk-forward testing (paper only)";
+    const ev = sym && o && o.setup ? evidence(o.setup.evidenceKey, sym) : null;
+    if (ev && /Verdict:\s*rejected/i.test(ev)) return "technically structured on this chart, but rejected in broker walk-forward testing (paper only)";
+    return "technically supported on this chart, but empirically unvalidated (paper only)";
+  }
+  function teach(d, hz) {
+    const m = d && d.mtf; if (!m) return ["I need a loaded market chart before I can walk you through a lesson."];
+    const target = hz && m.horizons[hz] ? hz : (cur(d) ? cur(d).hz : m.auto);
+    const o = m.horizons[target], H = KEngine.CFG.horizons[target], s = o.setup, f = v => KEngine.fmt(v, m.digits);
+    const w = x => x === "bull" ? "up" : x === "bear" ? "down" : "unclear", out = [];
+    const D = m.tf && m.tf.D1, dFlip = D && D.trend === "bull" ? D.flipDown : D && D.trend === "bear" ? D.flipUp : null;
+    out.push(`Lesson on ${d.name} (${H.say} read): the daily trend is ${w(m.daily.trend)}` + (dFlip != null ? `, and it flips if a daily candle closes ${m.daily.trend === "bull" ? "below" : "above"} ${f(dFlip)}.` : "."));
+    if (s) {
+      out.push(`Structure: this is a ${s.type} ${s.side} from the ${s.where} (${s.trendFollowing ? "with" : "against"} the ${KEngine.TF_SAY[H.ctx]} trend). Entry ${f(s.entry)}, stop ${f(s.stop)}` + (s.stopSetATR != null ? ` (${s.stopSetATR} setup ATRs)` : "") + `, first target ${f(s.t1)} (${s.rr1} R after spread).`);
+      out.push(`Why that stop matters: if price reaches ${f(s.stop)}, the setup idea is invalidated. Never widen a stop to avoid taking a loss.`);
+    } else if (o.candidate) {
+      out.push(`Setup status: ${o.status.toLowerCase()}. Price is watching a ${o.candidate.type} ${o.candidate.side} at the ${o.candidate.where}` + (o.next ? `, waiting for ${o.next}.` : "."));
+    } else {
+      out.push(`Setup status: ${o.status.toLowerCase()}. Patience matters — with no clear level, doing nothing protects capital.`);
+    }
+    const reg = m.tf && m.tf[H.set] && m.tf[H.set].regime;
+    if (reg) out.push(`Market regime on ${KEngine.TF_SAY[H.set]}: ${reg.trend || "unknown"} with ${reg.vol || "unknown"} volatility` + (reg.volState ? ` and ${reg.volState} volume.` : "."));
+    const oppAlt = (o.others || []).find(x => (s ? x.side !== s.side : o.candidate ? x.side !== o.candidate.side : false));
+    if (oppAlt) out.push(`Competing scenario: a ${oppAlt.type} ${oppAlt.side} (${(oppAlt.confirmationStatus || oppAlt.state).replace(/_/g, " ")}) is also on the chart, which is why confirmation matters before acting.`);
+    if (m.comparison && m.comparison.conflicts && m.comparison.conflicts.length) out.push(`Cross-horizon conflict: ${m.comparison.conflicts[0]}.`);
+    out.push(`Evidence check: this read is ${standingLabel(o, m.symbol)}.`);
+    return out;
+  }
   function read(d, hz) { const m = d && d.mtf; if (!m) return ["I could not compute the multi-timeframe read for " + (d ? d.name : "this market") + "."]; hz = m.horizons[hz] ? hz : cur(d).hz; const o = m.horizons[hz], out = KEngine.say(m, hz, d.name);
-    if (o.setup) { const ev = evidence(o.setup.evidenceKey, m.symbol); out.splice(Math.min(2, out.length), 0, "Before the levels, the record: " + (ev || "this way of reading did not pass its backtest") + ". So this is paper only, not a trade."); }   // the record comes before any entry line
+    if (o.setup) { const ev = evidence(o.setup.evidenceKey, m.symbol); out.splice(Math.min(2, out.length), 0, "Before the levels, the record: " + (ev || standingLabel(o, m.symbol)) + ". So this is paper only, not a trade."); }   // the record comes before any entry line
     out.push(...newsSay(d, sideOf(o)));
     const p = paperSay(o, m.digits); if (p) out.push(p); const g = o.status === KEngine.STATUS.ENTRY ? gateSay(o) : null; if (g) out.push(g);
     if (o.setup) out.push("I do not place trades.");
     return out; }
   function answer(raw, data) { const t = " " + raw.toLowerCase().replace(/[?!.,]/g, " ") + " ";
+    if (/teach me|help me learn|explain (this|the) (chart|setup|read|decision)|walk me through|bullish vs bearish|buy vs sell|both sides|what would change your mind|how did you decide/.test(t) && data && data.mtf) return teach(data);
     if (/should i (take|enter|buy|sell|trade)|take (this|the|that) trade|can i (buy|sell|enter)|is it (safe|good) to (buy|sell)/.test(t))
       return ["My answer comes from the tests, not from the chart. No rule has passed validation, so the answer is no trade.", data && cur(data) ? "What you see on " + data.name + " is a chart read for paper trading. On the " + cur(data).H.say + " read the status is " + (cur(data).o.shown || cur(data).o.status).toLowerCase() + "." : "Ask me to analyse a market and I will show you what I see, as a paper call."];
     if (/what works|anything work|which (rule|strategy|method|one)|best (strategy|rule|method|setup)|worthy|worth (using|trading)|profitable|what do you trust|what should i use/.test(t))
@@ -138,11 +170,11 @@ const KB = (() => {
     for (const tf of [H.ctx, H.set, H.trg]) { const S = m.tf[tf]; if (!S) continue; const nm = KEngine.TF_SAY[tf], to = S.trend === "bull" ? S.flipDown : S.trend === "bear" ? S.flipUp : null;
       out.push(`The ${nm} trend is ${w(S.trend)}.` + (to != null ? ` It turns ${S.trend === "bull" ? "down" : "up"} when a ${nm} candle closes ${S.trend === "bull" ? "below" : "above"} ${f(to)}.` : S.trend ? " It needs a fresh swing, then a close beyond it, before it can turn." : "")); }
     if (o.plan && !o.setup) out.push(o.plan); if (o.paper) out.push(paperSay(o, m.digits));
-    if (o.setup) { const ev = evidence(o.setup.evidenceKey, m.symbol); out.push("Before the levels, the record: " + (ev || "this way of reading did not pass its backtest") + ". So this is paper only, not a trade.", ...KEngine.say(m, hz, d.name).slice(2)); }
+    if (o.setup) { const ev = evidence(o.setup.evidenceKey, m.symbol); out.push("Before the levels, the record: " + (ev || standingLabel(o, m.symbol)) + ". So this is paper only, not a trade.", ...KEngine.say(m, hz, d.name).slice(2)); }
     else if (o.next) out.push("What I am waiting for: " + o.next + ".");
     out.push(...newsSay(d, sideOf(o)));
     const g = o.status === KEngine.STATUS.ENTRY ? gateSay(o) : null; if (g) out.push(g);
     out.push("I checked at " + new Date(d.as_of_utc.replace(" ", "T") + "Z").toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", hour12:false}) + " your time" + (d.every ? ", and while watching " + (d.broker ? "I get your broker's chart about every " + (d.every > 200 ? "five minutes" : "minute") : "I check every " + (d.every > 60 ? "two minutes" : "fifteen seconds")) : "") + ". Price is " + f(m.price) + "."); return out.filter(Boolean); }
-  return {answer, status, summary, read, gateSay, paperSay, newsSay, evidence, evidenceMap, importEvidence, clearImportedEvidence, EVIDENCE, WF_KEY, cur, RULES, CONCEPTS};
+  return {answer, status, summary, read, teach, standingLabel, gateSay, paperSay, newsSay, evidence, evidenceMap, importEvidence, clearImportedEvidence, EVIDENCE, WF_KEY, cur, RULES, CONCEPTS};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = KB;

@@ -547,6 +547,9 @@ function renderComparison(m, curHz) {
   const bTxt = cmp.actionable ? "Confirmed paper entry" : top && top.confirmationStatus === "pending_confirmation" ? "Pending confirmation · not an entry" : top && top.confirmationStatus === "potential_setup" ? "Potential setup · waiting" : top && top.confirmationStatus === "blocked" ? "Blocked · no trade" : "No qualifying trade";
   const ch = el("div", "ch"); ch.append(el("small", "", "Strategy & horizon comparison"), el("span", "cbadge" + (bCls ? " " + bCls : ""), bTxt)); box.append(ch);
   if (cmp.preferredReason) box.append(el("p", "creason", cmp.preferredReason));
+  if (typeof data !== "undefined" && data && data.reassessment && data.reassessment.headline) {
+    box.append(el("div", "creass", data.reassessment.headline));
+  }
   if (cmp.conflicts && cmp.conflicts.length) {
     for (const cf of cmp.conflicts) box.append(el("div", "cconf", "Conflict: " + cf + "."));
   } else {
@@ -703,7 +706,16 @@ async function watchTick() { if (!data || state === "speaking" || state === "thi
   try { const r = await KData.read(sym); if (!data || data !== prev || state === "speaking") return; const calls = process(r);
     if (prev.viewOnly) for (const t in prev.viewOnly) if (!r.candles[t]) { r.candles[t] = prev.candles[t]; (r.viewOnly || (r.viewOnly = {}))[t] = true; }   // keep a view-only chart on screen; it is refreshed below
     const nr = r.newsRead; if (nr && nr.side && !nr.pending && mark("news|" + sym + "|" + nr.t)) calls.push(...KB.newsSay(r, null));   // a new news lean on this market, said once
-    data = r; if (sig(r) !== lastSig) render(); else { r.hz = hzNow(); headline(); $("verdict").lastElementChild.textContent = vtext(r); }
+    const reass = prev.mtf && r.mtf && KEngine.reassess ? KEngine.reassess(prev.mtf, r.mtf) : null;
+    r.reassessment = reass && reass.changed ? reass : (prev.reassessment || null);
+    if (reass && reass.changed) {
+      for (const ch of reass.changes) {
+        if ((ch.kind === "daily_trend" || (ch.kind === "status_change" && ch.to === ST.CONFIRM)) && mark(`reass|${sym}|${ch.kind}|${ch.horizon || "D1"}|${ch.to}`)) {
+          calls.push(`Update on ${r.name}: ${ch.summary}.`);
+        }
+      }
+    }
+    data = r; if (sig(r) !== lastSig || (reass && reass.changed)) render(); else { r.hz = hzNow(); headline(); $("verdict").lastElementChild.textContent = vtext(r); }
     if (r.viewOnly && r.viewOnly[tf]) KData.extra(sym, tf).then(b => { if (data === r) { r.candles[tf] = b; draw(); } }).catch(() => {});
     setTf(tf); if (calls.length) sayAll(calls.slice(0, 5), () => {}); } catch (e) {} }
 $("watch").onclick = async () => { const w = $("watch"); if (watchT) { clearInterval(watchT); watchT = 0; try { localStorage.removeItem("kairo_watch"); } catch (e) {} w.classList.remove("on"); setState(state); w.textContent = "Watch the markets"; try { wake && wake.release(); } catch (e) {} wake = null; return; }

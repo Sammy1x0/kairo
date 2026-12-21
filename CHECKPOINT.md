@@ -15,12 +15,17 @@ Updated: 2026-12-21
   - `index.html`: chart line label parity (`BLOCKED`/`INVALID`/`MISSED` instead of `ENTRY`), journal `reg.trend` fix, `M30` voice/text command patterns, zero DOM XSS sinks.
   - `kairo-brain.js`: 4-horizon `SYSTEM` prompt (`position` + `M30`) and Track 5/6 fields (`confirmation_status`, `competing_candidates`, `empirical_standing`, `stop_setup_atr`) in `context()`.
   - Real MT5 validation (`GBPUSD`, `EURUSD`, `XAUUSD`): `causalNoLookahead: true` on all 12 `(symbol, horizon)` pairs; all rolling-window pairs kept at `untested` / `inconclusive`.
+- **Track 7 (Verified — `4/4` tests in `tests/track7.test.mjs`, `30/30` total)**:
+  - `backtest/public_history.mjs`: autonomous free Binance public OHLCV + volume walk-forward validator (`BTCUSDT`, `PAXGUSDT`, `EURUSDT`, tagged `external_binance_spot` / `brokerSpecific: false`). Validated 106 trades, `causalNoLookahead: true` on all 12/12 pairs; all cells stayed `inconclusive`/`untested`.
+  - `kairo-engine.js`: `KEngine.reassess(prevRead, nextRead)` detecting daily flips, status changes, side flips, block changes, preferred horizon shifts, and conflict changes.
+  - `kairo-knowledge.js` & `kairo-brain.js`: 7-TF/4-horizon `KB.RULES` update, `KB.standingLabel()` (technical-vs-empirical distinction), `KB.teach()` grounded owner lessons (`teach me`, `bullish vs bearish`).
+  - `index.html`: live reassessment wired into `watchTick()` and rendered safely via `textContent` in `#comp` (`.creass`), zero DOM XSS sinks.
 
 ## Validation Command
 ```bash
 node --test tests/*.test.mjs
 ```
-(`26/26` passing)
+(`30/30` passing)
 
 ## Details & Next Steps
 See `KAIRO_HANDOFF.md` and `AGENTS.md`.
