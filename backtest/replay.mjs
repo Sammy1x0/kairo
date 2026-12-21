@@ -55,7 +55,7 @@ export function summarizeTrades(trades) {
   const summary=stats(trades), byCondition={};
   const cells=new Map();
   for (const t of trades) {
-    const key=[t.symbol,t.horizon,t.strategy,t.regime,t.session].join("|");
+    const key=[t.symbol,t.horizon,t.strategy,t.regime,t.side,t.session].join("|");
     if(!cells.has(key)) cells.set(key,[]);
     cells.get(key).push(t);
   }
@@ -96,7 +96,7 @@ export function runReplay({
        Math.min(r[1],r[4])<r[3] || Math.max(r[1],r[4])>r[2])) throw Error("Invalid history "+tf);
   }
   const cache=new Map(), decisions={}, rejected={};
-  let evaluated=0;
+  let evaluated=0,missingIntervals=0;
   const seenIds = new Set();
   const trades = [];
   let openTrade = null;
@@ -108,6 +108,12 @@ export function runReplay({
     if (closeT < startTime) continue;
     if (closeT > endTime) break;
 
+    // Match the scheduled observer. A missing interval has an unknown path,
+    // including weekends. A gap in price on contiguous bars is still graded.
+    if(openTrade && t!==trgBars[i-1][0]+trgSec) {
+      missingIntervals++;
+      openTrade=null;
+    }
     // Grade through the paper journal to keep gaps, partial exits, MAE/MFE and costs identical.
     if(openTrade) {
       const [e]=openTrade.journal.update(symbol,{now:closeT},{[trgTf]:[bar]});
@@ -152,12 +158,14 @@ export function runReplay({
       // Isolated, unsized strategy simulation. Never write to a user's journal.
       let stored=null;
       const journal=KJournal.create({get:()=>stored,set:(_,v)=>{stored=v}});
-      journal.record({...s,singleTarget:s.singleTarget || !gradeT2},{plan},{symbol,now:closeT});
+      const storedSetup=journal.record({...s,singleTarget:s.singleTarget || !gradeT2},{plan},{symbol,now:closeT});
+      if(!storedSetup) throw Error("Could not record replay setup");
       openTrade={journal,trend:hzRead.trend};
     }
   }
 
-  const audit={evaluated,decisions,rejected,censored:openTrade?1:0,calendarProvided:news.length>0};
+  const atBoundary=openTrade?1:0;
+  const audit={evaluated,decisions,rejected,censored:missingIntervals+atBoundary,missingIntervals,atBoundary,calendarProvided:news.length>0};
   return { symbol, horizon, triggerTf: trgTf, trades, summary: {...summarizeTrades(trades),audit} };
 }
 

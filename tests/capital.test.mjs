@@ -195,3 +195,30 @@ test("a split exit uses the full proposed size and does not count the spread twi
   // 11.5 pips + two quarter-spread slips at $0.20/pip + $0.14 commission.
   assert.ok(Math.abs(both.riskUsd-2.55)<1e-8);
 });
+
+test("replay censors unseen intervals and unresolved splits but grades a contiguous price gap",t=>{
+  const engine=require("../kairo-engine.js");
+  const bars=Array.from({length:125},(_,i)=>[i*300,1.1,1.1001,1.0999,1.1]);
+  const eventT=bars[119][0];
+  const setup={...s,confirmedT:eventT,expiresT:eventT+3600,triggerTf:"M5"};
+  const frames={M5:bars,M15:[bars[0]],H1:[bars[0]]};
+  // Supply a deterministic trigger. Use real costs, clock, journal and settlement.
+  t.mock.method(engine,"read",()=>({horizons:{intraday:{setup,status:setup.status,blocks:[]}}}));
+  t.mock.method(engine,"select",x=>x);
+  const replay=options=>runReplay({symbol:"EURUSD",frames,...options});
+  const censored=replay({endTime:eventT});
+  assert.deepEqual([censored.summary.audit.atBoundary,censored.trades.length],[1,0]);
+  bars[119]=[eventT,1.097,1.098,1.096,1.0975];
+  const priced=replay();
+  assert.equal(priced.trades.length,1);
+  assert.ok(priced.trades[0].r < -1);
+  bars.splice(119,1);
+  const gap=replay();
+  assert.deepEqual([gap.summary.audit.missingIntervals,gap.summary.audit.censored,gap.trades.length],[1,1,0]);
+});
+
+test("replay evidence keeps opposing sides separate for the same strategy and session",()=>{
+  const fields={symbol:"GBPUSD",horizon:"intraday",strategy:"range",regime:"range",session:"London",mae:0,mfe:1};
+  const metrics=summarizeTrades([{...fields,side:"buy",r:-1},{...fields,side:"sell",r:2}]);
+  assert.deepEqual(Object.values(metrics.byCondition).map(x=>x.avgR),[-1,2]);
+});

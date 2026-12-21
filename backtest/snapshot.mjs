@@ -68,19 +68,31 @@ for(const symbol of symbols){
   }
 }
 console.log(JSON.stringify({ref,at:live.t,symbols:symbols.length,framesPerSymbol:Object.keys(TF_SEC).length,
+  splitOrder:["inSample","outOfSample","holdout"],config:KEngine.CFG.id,
   limitations:"Frozen broker snapshot, modeled execution costs, no archived event calendar or portfolio simulation"}));
 if(process.argv[3]!=="--verify-only") for(const symbol of process.argv.length>3?process.argv.slice(3):["EURUSD","GBPUSD","BTCUSD"]){
   const frames=sample[symbol];
   for(const [horizon,H] of Object.entries(KEngine.CFG.horizons)){
     const bars=frames[H.trg], opts={frames,symbol,horizon};
     assert.ok(verifyNoLookahead(symbol,frames,bars[Math.floor(.7*bars.length)][0],horizon).ok);
-    const {inSample,outOfSample,holdout}=walkForwardSplit(opts);
+    const {inSample,outOfSample,holdout,trades}=walkForwardSplit(opts);
     const windows=[inSample,outOfSample,holdout], folds=walkForwardFolds(opts);
+    const cuts=[-Infinity,bars[Math.floor(bars.length*.6)][0],bars[Math.floor(bars.length*.8)][0],Infinity];
+    const achievedR=[trades.inSample,trades.outOfSample,trades.holdout].map((ts,i)=>{
+      const lo=cuts[i],hi=cuts[i+1];
+      assert.equal(ts.length,windows[i].n);
+      for(const t of ts) {
+        assert.ok(t.entryT>lo && t.exitT>=t.entryT && t.exitT<=hi,"split leakage");
+        assert.ok(Number.isFinite(t.r) && t.costTotal>0,"missing R or modeled costs");
+      }
+      return ts.map(t=>t.r);
+    });
     const totals={};
     for(const w of windows) for(const [code,n] of Object.entries(w.audit.rejected))
       totals[code]=(totals[code]||0)+n;
     console.log(JSON.stringify({symbol,horizon,bars:bars.length,evaluated:windows.map(w=>w.audit.evaluated),
       settled:windows.map(w=>w.n),avgR:windows.map(w=>w.avgR),censored:windows.map(w=>w.audit.censored),
-      foldN:folds.map(w=>w.n),blocks:totals}));
+      missingIntervals:windows.map(w=>w.audit.missingIntervals),foldN:folds.map(w=>w.n),foldAvgR:folds.map(w=>w.avgR),
+      blocks:totals,achievedR,performance:windows.map(({audit,...metrics})=>metrics)}));
   }
 }
