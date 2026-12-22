@@ -33,6 +33,17 @@ const KEngine = (() => {
     RISK_BLOCKED:"RISK BLOCKED",
     NO_TRADE:"NO TRADE",
   });
+  const ENTRY_CLASS = Object.freeze({
+    ORIGINAL_VALID:"ORIGINAL ENTRY VALID",
+    BETTER_DEVELOPING:"BETTER ENTRY DEVELOPING",
+    BREAKOUT_RETEST:"BREAKOUT AND RETEST",
+    NORMAL_PULLBACK:"NORMAL PULLBACK",
+    SWEEP_RECOVERY:"LIQUIDITY SWEEP AND RECOVERY",
+    FAILED_BREAKOUT:"FAILED BREAKOUT",
+    ENTRY_MISSED:"ENTRY MISSED",
+    PRICE_CHASING:"PRICE CHASING",
+    SETUP_INVALIDATED:"SETUP INVALIDATED",
+  });
   /* The champion configuration. Every number was fixed before any backtest of this engine was run (pre-registration). */
   const CFG = Object.freeze({
     id:"champion-1",
@@ -514,6 +525,7 @@ const KEngine = (() => {
       triggerVolume, evidenceKey, empirical, reasonsFor:forIt, against, invalidIf, historicalConfirmed:true, _hitStop:hitStop, _hitT1:hitT1, _trigI:c.trig.i};
     const rv = revalidateEntry(setupObj, R, {cfg, px, ask:ctx.ask, spread, now:ctx.now, dataAgeSec:ctx.dataAgeSec, dg});
     setupObj.revalidation = rv;
+    setupObj.adaptiveEntry = rv.adaptiveEntry || null;
     setupObj.executionState = rv.executionState;
     setupObj.thesisState = rv.thesisState;
     setupObj.triggerState = rv.triggerState;
@@ -558,18 +570,19 @@ const KEngine = (() => {
     const liveReward = dir > 0 ? (setup.t1Chart - execEntry) : (execEntry - setup.t1);
     const liveRR1 = liveRisk > 0 ? r2(liveReward / liveRisk) : 0;
 
+    const wrap = obj => { obj.adaptiveEntry = assessAdaptiveEntry(setup, obj, R, {cfg, px, ask, spread, dg}); return obj; };
     if (Number.isFinite(ctx.dataAgeSec) && ctx.dataAgeSec > H.staleSec) {
       blocks.push({code:"STALE", text:`price data is ${Math.round(ctx.dataAgeSec / 60)} minutes old (limit ${Math.round(H.staleSec / 60)}m)`});
-      return {ready:false, executionState:EXEC_STATUS.NO_TRADE, thesisState:"unknown", triggerState:"stale", spreadTrgATR, liveRR1, execEntry, blocks, contradictions:["market data is stale"], restoreConditions:["wait for fresh market data"], invalidateConditions:[`price reaches stop at ${f(setup.stop)}`]};
+      return wrap({ready:false, executionState:EXEC_STATUS.NO_TRADE, thesisState:"unknown", triggerState:"stale", spreadTrgATR, liveRR1, execEntry, blocks, contradictions:["market data is stale"], restoreConditions:["wait for fresh market data"], invalidateConditions:[`price reaches stop at ${f(setup.stop)}`]});
     }
     if (setup._hitStop || (dir > 0 ? px <= setup.stopChart : px >= setup.stop)) {
-      return {ready:false, executionState:EXEC_STATUS.INVALID, thesisState:"invalidated", triggerState:"invalidated", spreadTrgATR, liveRR1, execEntry, blocks, contradictions:["stop level reached"], restoreConditions:["wait for a new setup"], invalidateConditions:[`stop at ${f(setup.stop)} breached`]};
+      return wrap({ready:false, executionState:EXEC_STATUS.INVALID, thesisState:"invalidated", triggerState:"invalidated", spreadTrgATR, liveRR1, execEntry, blocks, contradictions:["stop level reached"], restoreConditions:["wait for a new setup"], invalidateConditions:[`stop at ${f(setup.stop)} breached`]});
     }
     if (Number.isFinite(setup.expiresT) && now > setup.expiresT) {
-      return {ready:false, executionState:EXEC_STATUS.EXPIRED, thesisState:"expired", triggerState:"expired", spreadTrgATR, liveRR1, execEntry, blocks, contradictions:["setup time window expired"], restoreConditions:["wait for a fresh setup"], invalidateConditions:[]};
+      return wrap({ready:false, executionState:EXEC_STATUS.EXPIRED, thesisState:"expired", triggerState:"expired", spreadTrgATR, liveRR1, execEntry, blocks, contradictions:["setup time window expired"], restoreConditions:["wait for a fresh setup"], invalidateConditions:[]});
     }
     if (setup._hitT1 || (setup.ageBars != null && setup.ageBars > cfg.fresh) || (setup.moved != null && setup.moved > cfg.chase)) {
-      return {ready:false, executionState:EXEC_STATUS.MISSED, thesisState:"valid", triggerState:"missed", spreadTrgATR, liveRR1, execEntry, blocks, contradictions:["entry window passed or price ran away"], restoreConditions:["wait for a fresh pullback or new setup"], invalidateConditions:[`price reaches stop at ${f(setup.stop)}`]};
+      return wrap({ready:false, executionState:EXEC_STATUS.MISSED, thesisState:"valid", triggerState:"missed", spreadTrgATR, liveRR1, execEntry, blocks, contradictions:["entry window passed or price ran away"], restoreConditions:["wait for a fresh pullback or new setup"], invalidateConditions:[`price reaches stop at ${f(setup.stop)}`]});
     }
 
     // Check confirmation integrity against original trigger level and strategy-relevant sub-timeframes
@@ -605,22 +618,98 @@ const KEngine = (() => {
       if (oppSubs.length) againstList.push(`${oppSubs.join("/")} momentum`);
       contradictions.push(`${parts.length ? parts.join(", ") + " but " : ""}${againstList.length ? againstList.join(" and ") + " turned against the " + setup.side : "price moved back past the original confirmation level " + f(trigLvl)}`);
       restoreConditions.push(`fresh ${TF_SAY[H.trg]} close back ${dir > 0 ? "above" : "below"} ${f(trigLvl)} with compatible momentum`);
-      return {ready:false, executionState:EXEC_STATUS.REVALIDATE, thesisState:C && C.trend === want ? "intact_weakened" : "weakened", triggerState:"failed_confirmation", spreadTrgATR, liveRR1, execEntry, blocks, contradictions, restoreConditions, invalidateConditions};
+      return wrap({ready:false, executionState:EXEC_STATUS.REVALIDATE, thesisState:C && C.trend === want ? "intact_weakened" : "weakened", triggerState:"failed_confirmation", spreadTrgATR, liveRR1, execEntry, blocks, contradictions, restoreConditions, invalidateConditions});
     }
     if (trgContra && setup.ageBars >= 1) {
       contradictions.push(`${TF_TAG[H.trg]} momentum/EMA positioning weakened after the original confirmation`);
       restoreConditions.push(`renewed ${TF_SAY[H.trg]} ${want === "bull" ? "bullish" : "bearish"} momentum above/below EMA20`);
-      return {ready:false, executionState:EXEC_STATUS.WEAKENED, thesisState:C && C.trend === want ? "intact_weakened" : "weakened", triggerState:"historical_weakened", spreadTrgATR, liveRR1, execEntry, blocks, contradictions, restoreConditions, invalidateConditions};
+      return wrap({ready:false, executionState:EXEC_STATUS.WEAKENED, thesisState:C && C.trend === want ? "intact_weakened" : "weakened", triggerState:"historical_weakened", spreadTrgATR, liveRR1, execEntry, blocks, contradictions, restoreConditions, invalidateConditions});
     }
     if (blocks.length || (setup.blocks && setup.blocks.length)) {
-      return {ready:false, executionState:EXEC_STATUS.NO_TRADE, thesisState:"valid", triggerState:"blocked", spreadTrgATR, liveRR1, execEntry, blocks, contradictions, restoreConditions:[], invalidateConditions};
+      return wrap({ready:false, executionState:EXEC_STATUS.NO_TRADE, thesisState:"valid", triggerState:"blocked", spreadTrgATR, liveRR1, execEntry, blocks, contradictions, restoreConditions:[], invalidateConditions});
     }
     if (liveRR1 < cfg.minRR) {
       blocks.push({code:"RR", text:`net reward-to-risk at current executable price (${f(execEntry)}) is only ${liveRR1}R`});
-      return {ready:false, executionState:EXEC_STATUS.NO_TRADE, thesisState:"valid", triggerState:"blocked", spreadTrgATR, liveRR1, execEntry, blocks, contradictions:["net R:R at executable price dropped below minimum"], restoreConditions:[`better entry improving net R:R above ${cfg.minRR}R`], invalidateConditions};
+      return wrap({ready:false, executionState:EXEC_STATUS.NO_TRADE, thesisState:"valid", triggerState:"blocked", spreadTrgATR, liveRR1, execEntry, blocks, contradictions:["net R:R at executable price dropped below minimum"], restoreConditions:[`better entry improving net R:R above ${cfg.minRR}R`], invalidateConditions});
     }
     const note = setup.moved < -0.02 ? ["normal pullback within valid confirmation"] : [];
-    return {ready:true, executionState:EXEC_STATUS.READY, thesisState:"valid", triggerState:"active", spreadTrgATR, liveRR1, execEntry, blocks:[], contradictions:note, restoreConditions:[], invalidateConditions};
+    const baseRv = {ready:true, executionState:EXEC_STATUS.READY, thesisState:"valid", triggerState:"active", spreadTrgATR, liveRR1, execEntry, blocks:[], contradictions:note, restoreConditions:[], invalidateConditions};
+    baseRv.adaptiveEntry = assessAdaptiveEntry(setup, baseRv, R, {cfg, px, ask, spread, dg});
+    return baseRv;
+  }
+
+  /* Adaptive entry intelligence: compares original entry against current structure and distinguishes
+     all 9 entry classifications without automatically chasing price or shifting stale entries. */
+  function assessAdaptiveEntry(setup, rv, R, ctx) {
+    ctx = ctx || {};
+    const cfg = ctx.cfg || CFG, hz = setup.horizon, H = cfg.horizons[hz] || CFG.horizons.swing;
+    const dg = ctx.dg == null ? 5 : ctx.dg, f = v => fmt(v, dg);
+    const dir = setup.dir > 0 || setup.side === "buy" ? 1 : -1;
+    const px = Number.isFinite(ctx.px) ? ctx.px : setup.entry;
+    const spread = Number.isFinite(ctx.spread) ? Math.max(0, ctx.spread) : (Number.isFinite(setup.spread) ? setup.spread : 0);
+    const S = R && R[H.set], T = R && R[H.trg];
+    const wS = S && Number.isFinite(S.atrLast) && S.atrLast > 0 ? S.atrLast : 0;
+    const wantZone = dir > 0 ? "demand" : "supply";
+    const original = {entry:setup.entry, execEntry:rv.execEntry, stop:setup.stop, t1:setup.t1, liveRR1:rv.liveRR1, spreadR:setup.spreadR ?? null, spreadTrgATR:rv.spreadTrgATR ?? null};
+
+    const findZoneCandidate = (requireNear) => {
+      if (!S || !Array.isArray(S.zones)) return null;
+      const zones = S.zones.filter(z => z && !z.broken && z.kind === wantZone);
+      for (let i = zones.length - 1; i >= 0; i--) {
+        const z = zones[i];
+        const edge = dir > 0 ? z.hi : z.lo;
+        const between = dir > 0 ? (edge > setup.stopChart && edge <= px) : (edge < setup.stop && edge >= px);
+        const near = !requireNear || (wS > 0 ? (dir > 0 ? px <= z.hi + 0.3 * wS && px >= z.lo : px >= z.lo - 0.3 * wS && px <= z.hi) : between);
+        if (!between || !near) continue;
+        const riskC = dir > 0 ? (edge - setup.stopChart) : (setup.stop - edge);
+        const rewC = dir > 0 ? (setup.t1Chart - edge - spread) : (edge - setup.t1 - spread);
+        if (!(riskC > 0) || (wS > 0 && Number.isFinite(H.maxStopATR) && riskC > H.maxStopATR * wS)) continue;
+        const netRR1 = r2(rewC / (riskC + spread));
+        if (netRR1 < cfg.minRR) continue;
+        return {
+          conditional:true,
+          entry:edge,
+          stop:setup.stop,
+          t1:setup.t1,
+          netRR1,
+          spreadR:r2(spread / (riskC + spread)),
+          source:`${TF_SAY[H.set]} ${wantZone} zone`,
+          requiresConfirmation:`fresh ${TF_SAY[H.trg]} close ${dir > 0 ? "above" : "below"} swing after retest of ${f(edge)}`,
+        };
+      }
+      return null;
+    };
+
+    if (rv.executionState === EXEC_STATUS.INVALID) {
+      return {classification:ENTRY_CLASS.SETUP_INVALIDATED, action:"CANCEL", original, revised:null, reason:`stop at ${f(setup.stop)} breached; do not move entry or widen stop`};
+    }
+    if (setup.type === "breakout" && (rv.executionState === EXEC_STATUS.REVALIDATE || rv.triggerState === "failed_confirmation")) {
+      const rev = findZoneCandidate(true);
+      return {classification:ENTRY_CLASS.FAILED_BREAKOUT, action:"AWAIT_CONFIRMATION", original, revised:rev, reason:`breakout lost its trigger level ${f(setup.triggerLevel ?? setup.entry)}; await renewed confirmation before entering`};
+    }
+    if (rv.executionState === EXEC_STATUS.MISSED || rv.executionState === EXEC_STATUS.EXPIRED) {
+      const chasing = !setup._hitT1 && rv.executionState === EXEC_STATUS.MISSED && Number.isFinite(setup.moved) && setup.moved > cfg.chase && (setup.ageBars == null || setup.ageBars <= cfg.fresh);
+      const rev = findZoneCandidate(false);
+      if (chasing) {
+        return {classification:ENTRY_CLASS.PRICE_CHASING, action:rev ? "AWAIT_CONFIRMATION" : "CANCEL", original, revised:rev, reason:rev ? `price ran ${r2(setup.moved)}R past entry; do not chase — wait for a conditional pullback to ${f(rev.entry)} (${rev.netRR1}R)` : `price ran ${r2(setup.moved)}R past entry with no valid retest zone; do not chase`};
+      }
+      return {classification:ENTRY_CLASS.ENTRY_MISSED, action:rev ? "AWAIT_CONFIRMATION" : "CANCEL", original, revised:rev, reason:rev ? `original entry window expired; conditional re-entry only if price retests ${rev.source} at ${f(rev.entry)}` : `original entry window expired; wait for a new setup`};
+    }
+    if (rv.executionState === EXEC_STATUS.REVALIDATE || rv.executionState === EXEC_STATUS.WEAKENED) {
+      const rev = findZoneCandidate(true);
+      if (rev) {
+        return {classification:ENTRY_CLASS.BETTER_DEVELOPING, action:"REVISE_CONDITIONAL", original, revised:rev, reason:`original entry requires revalidation; conditional entry developing at ${rev.source} (${f(rev.entry)}, ${rev.netRR1}R vs original ${rv.liveRR1}R)`};
+      }
+      return {classification:ENTRY_CLASS.BETTER_DEVELOPING, action:"AWAIT_CONFIRMATION", original, revised:null, reason:`original confirmation weakened; keep entry paused until ${rv.restoreConditions[0] || "fresh trigger confirmation"}`};
+    }
+    if (rv.ready === true) {
+      const hasSweep = setup.type === "sweep" && ((T && T.sweeps && T.sweeps.length > 0) || (S && S.sweeps && S.sweeps.length > 0));
+      if (hasSweep) return {classification:ENTRY_CLASS.SWEEP_RECOVERY, action:"KEEP_ORIGINAL", original, revised:null, reason:`liquidity sweep recovered with active trigger confirmation; original entry remains valid`};
+      if (setup.type === "breakout") return {classification:ENTRY_CLASS.BREAKOUT_RETEST, action:"KEEP_ORIGINAL", original, revised:null, reason:`breakout and retest confirmed with compatible momentum; original entry remains valid`};
+      if (Number.isFinite(setup.moved) && setup.moved < -0.02) return {classification:ENTRY_CLASS.NORMAL_PULLBACK, action:"KEEP_ORIGINAL", original, revised:null, reason:`normal pullback within intact confirmation; original entry remains valid`};
+      return {classification:ENTRY_CLASS.ORIGINAL_VALID, action:"KEEP_ORIGINAL", original, revised:null, reason:`current price, momentum, spread, and net R:R support the original entry`};
+    }
+    return {classification:ENTRY_CLASS.BETTER_DEVELOPING, action:"AWAIT_CONFIRMATION", original, revised:null, reason:`entry blocked by current conditions; wait before acting`};
   }
 
   const session = t => { const h = new Date(t * 1000).getUTCHours(); return h < 7 ? "Asia" : h < 12 ? "London" : h < 16 ? "Overlap" : h < 21 ? "New York" : "Late"; };
@@ -807,6 +896,6 @@ const KEngine = (() => {
     return {changed:changes.length > 0, changes, headline:top ? `Reassessed: ${top.summary}.` : null};
   }
 
-  return {VERSION, CFG, STATUS, EXEC_STATUS, TF_SEC, TF_SAY, TF_TAG, TFS, read, scan, events, overlay, say, reassess, revalidateEntry, atr, pivots, session, fmt, assessEvidence, resolveEvidence};
+  return {VERSION, CFG, STATUS, EXEC_STATUS, ENTRY_CLASS, TF_SEC, TF_SAY, TF_TAG, TFS, read, scan, events, overlay, say, reassess, revalidateEntry, assessAdaptiveEntry, atr, pivots, session, fmt, assessEvidence, resolveEvidence};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = KEngine;

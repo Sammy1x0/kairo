@@ -55,14 +55,16 @@ const KRisk = (() => {
     const accountType = spec && spec.accountType ? spec.accountType : (state.settings && state.settings.accountType) ? st.accountType : (isCentSuffix(rawSym) ? "cent" : st.accountType);
     const accountCurrency = spec && spec.accountCurrency ? spec.accountCurrency : (accountType === "cent" ? "USC" : st.accountCurrency);
     const isCent = accountType === "cent" || accountCurrency === "USC";
-    const out = {ok:false, blocks, notes, lots:null, lossUsd:null, lossAccount:null, lossPct:null, lossAtMinLotUsd:null, lossAtMinLotPct:null, usdPerUnit:null, accountType, accountCurrency, contractSize:spec && fin(spec.contractSize) ? spec.contractSize : null, executionState:"RISK BLOCKED"};
+    const specVerified = Boolean(spec && ((fin(spec.tickSize) && spec.tickSize > 0 && fin(spec.tickValue) && spec.tickValue > 0) || (fin(spec.contractSize) && spec.contractSize > 0)));
+    const out = {ok:false, blocks, notes, lots:null, lossUsd:null, lossAccount:null, lossPct:null, lossAtMinLotUsd:null, lossAtMinLotPct:null, usdPerUnit:null, accountType, accountCurrency, contractSize:spec && fin(spec.contractSize) ? spec.contractSize : null, specVerified, centConversionApplied:false, executionState:"RISK BLOCKED"};
     const block = (code, text) => blocks.push({code, text});
     if (!setup) { block("NO_SETUP", "there is no confirmed setup to size"); return out; }
     const sym = norm(rawSym), now = fin(state.now) ? state.now : null, dir = setup.dir > 0 || setup.side === "buy" ? 1 : -1;
     if (st.kill) block("KILL", "the kill switch is on, so nothing is allowed until you turn it off");
     if (setup.executionState && setup.executionState !== "READY TO EXECUTE") block("STATUS", `execution readiness is ${String(setup.executionState).toLowerCase()}, not ready to execute`);
     else if (setup.status && setup.status !== "ENTRY CONFIRMED") block("STATUS", `the engine does not show a confirmed entry here (${String(setup.status).toLowerCase()})`);
-    if (state.requireVerifiedSpec === true && !spec) block("SPEC_MISSING", "broker symbol specifications (contract size, tick value, volume step) are missing; unverified live sizing is blocked");
+    if (state.requireVerifiedSpec === true && !specVerified) block("SPEC_MISSING", "broker symbol specifications (contract size, tick value, volume step) are missing; unverified live sizing is blocked");
+    if (!specVerified) notes.push({code:"SPEC_ESTIMATED", text:`using estimated ${accountType} contract specifications; verify against JustMarkets terminal before live use`});
     /* data */
     const limit = STALE[setup.horizon] || STALE.scalp;
     if (!fin(state.dataAgeSec)) block("STALE", "I cannot tell how old the price data is");
@@ -81,7 +83,7 @@ const KRisk = (() => {
     /* news */
     if (now != null) for (const n of state.news || []) { if (!n || !fin(n.t) || !n.cur || !sym.includes(String(n.cur).toUpperCase()) || Math.abs(n.t - now) > NEWS_SEC) continue;
       const m = Math.round(Math.abs(n.t - now) / 60); block("NEWS", `big ${n.cur} news ${n.t > now ? "in " + Math.max(1, m) + " minutes" : m + " minutes ago"}${n.name ? ": " + n.name : ""}`); break; }
-    /* money: broker-aware sizing (supports JustMarkets USC cent accounts & explicit brokerSpec) */
+    /* money: broker-aware sizing (supports JustMarkets USC cent accounts & prevents double conversion) */
     const minLot = spec && fin(spec.minLot) && spec.minLot > 0 ? spec.minLot : MIN_LOT;
     const step = spec && fin(spec.volumeStep) && spec.volumeStep > 0 ? spec.volumeStep : 0.01;
     const maxLot = spec && fin(spec.maxLot) && spec.maxLot > 0 ? spec.maxLot : Infinity;
@@ -89,7 +91,10 @@ const KRisk = (() => {
     if (priceOk) {
       if (spec && fin(spec.tickSize) && spec.tickSize > 0 && fin(spec.tickValue) && spec.tickValue > 0) {
         const valPerUnitLot = spec.tickValue / spec.tickSize;
-        const usdValPerUnitLot = accountCurrency === "USC" ? valPerUnitLot / 100 : valPerUnitLot;
+        const tvCur = spec.tickValueCurrency || accountCurrency;
+        const applyCentDiv = tvCur === "USC";
+        out.centConversionApplied = applyCentDiv;
+        const usdValPerUnitLot = applyCentDiv ? valPerUnitLot / 100 : valPerUnitLot;
         k = usdValPerUnitLot * step;
       } else {
         const baseK = usdPer(sym, setup.entry);
@@ -98,6 +103,7 @@ const KRisk = (() => {
             const stdContract = sym === "XAUUSD" ? 100 : sym === "BTCUSD" ? 1 : 100000;
             k = baseK * (spec.contractSize / stdContract) * (step / 0.01);
           } else {
+            out.centConversionApplied = isCent;
             k = baseK * (isCent ? CENT_FACTOR : 1) * (step / 0.01);
           }
         }
@@ -107,7 +113,9 @@ const KRisk = (() => {
     if (priceOk && !k) block("SYMBOL", `I do not know what one lot of ${sym || "this symbol"} is worth in dollars, so I cannot size it`);
     const minSteps = Math.max(1, Math.round(minLot / step));
     if (k && dist > 0) out.lossAtMinLotUsd = r2(k * minSteps * dist);
-    const bal = st.balanceUsd, equity = fin(j.equityUsd) && bal != null ? Math.min(j.equityUsd, bal) : bal;
+    const balUsc = state.settings && fin(Number(state.settings.balanceUsc)) && Number(state.settings.balanceUsc) > 0 ? Number(state.settings.balanceUsc) : null;
+    const bal = st.balanceUsd != null ? st.balanceUsd : (balUsc != null ? balUsc / 100 : null);
+    const equity = fin(j.equityUsd) && bal != null ? Math.min(j.equityUsd, bal) : bal;
     if (bal == null) block("NO_BALANCE", out.lossAtMinLotUsd != null ? `no account balance entered, so I cannot size this; at ${minLot} lot the stop would cost about ${money(out.lossAtMinLotUsd)} USD` : "no account balance entered, so I cannot size this");
     else { if (out.lossAtMinLotUsd != null) out.lossAtMinLotPct = r2(100 * out.lossAtMinLotUsd / equity);
       const dayLimit = equity * st.dailyLossPct / 100, lostToday = fin(j.todayLossUsd) ? Math.max(0, j.todayLossUsd) : 0;
