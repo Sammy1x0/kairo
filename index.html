@@ -522,7 +522,14 @@ function card(hz) { const d = data, m = d.mtf, o = m.horizons[hz], H = KEngine.C
       ["Expected hold", span(s.holdMin[0]) + " to " + span(s.holdMin[1])], ["Time stop", s.timeStopBars + " " + T[H.trg] + " candles"], ["Spread used", f(s.spread) + (s.spreadTrgATR != null ? ` (${Math.round(s.spreadTrgATR * 100)}% ${T[H.trg]} ATR)` : "")]].forEach(([a, b]) => kv.append(el("small", "", a), el("b", "", b))); box.append(kv);
     line("Target 1 is", s.t1Name + ".");
     if (s.revalidation && s.revalidation.contradictions && s.revalidation.contradictions.length) line("Revalidation", s.revalidation.contradictions.join("; ") + ".");
-    if (s.revalidation && s.revalidation.restoreConditions && s.revalidation.restoreConditions.length) line("To restore readiness", s.revalidation.restoreConditions.join("; ") + "."); }
+    if (s.revalidation && s.revalidation.restoreConditions && s.revalidation.restoreConditions.length) line("To restore readiness", s.revalidation.restoreConditions.join("; ") + ".");
+    if (s.adaptiveEntry) {
+      line("Entry assessment", `${s.adaptiveEntry.classification} — ${s.adaptiveEntry.reason}.`);
+      if (s.adaptiveEntry.revised) {
+        const rv = s.adaptiveEntry.revised;
+        line("Conditional revised entry", `${f(rv.entry)} (${rv.netRR1}R, ${rv.source}; requires ${rv.requiresConfirmation}).`);
+      }
+    } }
   else { line("Execution readiness", exSt + (o.decision ? " (" + o.decision + ")" : "") + "."); line("Confirmation", cLabel + "."); if (o.trend) line("Trend", `${KEngine.TF_TAG[H.ctx]} ${wordOf(o.trend.context)} · ${KEngine.TF_TAG[H.set]} ${wordOf(o.trend.setup)} · ${KEngine.TF_TAG[H.trg]} ${wordOf(o.trend.trigger)}`); }
   if (o.plan) line("Plan", o.plan); line(exSt === "READY TO EXECUTE" ? "Now" : "Waiting for", o.next ? o.next + "." : "");
   if (o.blocks.length) line("Engine blocks it", o.blocks.map(b => b.text).join("; ") + ".");
@@ -537,10 +544,11 @@ function card(hz) { const d = data, m = d.mtf, o = m.horizons[hz], H = KEngine.C
   if (p) line("Paper journal", KB.paperSay(o, m.digits));
   if (s) { const gb = el("div", "gate"), min = g && g.lossAtMinLotUsd != null && !g.blocks.some(x => x.code === "NO_BALANCE") ? ` At 0.01 lot the stop loses ${usd(g.lossAtMinLotUsd)}.` : "";
     const curTag = g && g.accountCurrency === "USC" && g.lossAccount != null ? ` (${g.lossAccount} USC cent)` : "";
+    const estTag = g && g.specVerified === false ? " (estimated spec)" : "";
     if (p && p.taken && p.id === s.id) { gb.classList.add("ok"); gb.textContent = `Risk gate: taken on paper · ${p.lots} lots · loses ${usd(p.lossUsd)} at the stop.` + (p.lossAtMinLotUsd != null ? ` At 0.01 lot the stop loses ${usd(p.lossAtMinLotUsd)}.` : ""); }
     else if (!g) gb.textContent = "Risk gate: not loaded, so nothing is sized. Treat this as blocked.";
-    else if (g.ok) { gb.classList.add("ok"); gb.textContent = `Risk gate: allowed (${g.accountType || "standard"}) · ${g.lots} lots · loses ${usd(g.lossUsd)}${curTag} at the stop.` + min; }
-    else { gb.classList.add("no"); gb.textContent = "Risk gate: blocked · " + g.blocks.map(b => b.text).join("; ") + "." + min; }
+    else if (g.ok) { gb.classList.add("ok"); gb.textContent = `Risk gate: allowed (${g.accountType || "standard"})${estTag} · ${g.lots} lots · loses ${usd(g.lossUsd)}${curTag} at the stop.` + min; }
+    else { gb.classList.add("no"); gb.textContent = "Risk gate: blocked" + estTag + " · " + g.blocks.map(b => b.text).join("; ") + "." + min; }
     box.append(gb); const ev = KB.evidence(s.evidenceKey, d.symbol); let own = null; try { own = J ? J.stats()[s.evidenceKey] : null; } catch (e) {}
     line("Tested record", (ev ? cap(ev) + "." : "none in its favour. This method did not pass its backtest.") + (own ? ` On this device: ${own.n} settled paper ${own.n === 1 ? "entry" : "entries"}, ${own.note}.` : "")); }
   box.append(el("p", "tag", "Paper only · " + d.spreadNote)); return box; }

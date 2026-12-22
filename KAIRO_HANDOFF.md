@@ -72,23 +72,34 @@ Ran `node backtest/public_history.mjs --provider yahoo --symbols GBPUSD,EURUSD,X
      - `KB.read()` and `KBrain.context()` expose `execution_state`, `thesis_state`, `trigger_state`, `decision`, `revalidation`, `developing_candles`, `timeframe_indicators`, and `account_type`/`account_currency`.
   5. **Regression Verification (`tests/track9.test.mjs`)**: Verified exact USDCHF failure case (`D1` bull ADX 66.49, `H4` consolidation, `H1` weak bear, `M15`/`M5` strong bear, price `0.86587` below confirmation `0.86670`, spread `1.4` pips): swing BUY returns `REVALIDATION REQUIRED` (`thesisState: "intact_weakened"`, never `READY TO EXECUTE`); scalp/intraday hit `SPREAD_VOL` (175% / 87.5% of ATR). All 13 required regression scenarios pass.
 
-## Modified / Added Files (Track 9)
+- **Track 10 Completed — Adaptive Entry Intelligence, USC Double-Conversion Guard & E2E Flow Verification**:
+  1. **Adaptive Entry Intelligence (`kairo-engine.js`)**:
+     - Added `ENTRY_CLASS` covering all 9 outcomes: `ORIGINAL ENTRY VALID`, `BETTER ENTRY DEVELOPING`, `BREAKOUT AND RETEST`, `NORMAL PULLBACK`, `LIQUIDITY SWEEP AND RECOVERY`, `FAILED BREAKOUT`, `ENTRY MISSED`, `PRICE CHASING`, `SETUP INVALIDATED`.
+     - Implemented pure deterministic `KEngine.assessAdaptiveEntry(setup, rv, R, ctx)` wired into every return path of `revalidateEntry()` and exposed as `setup.adaptiveEntry`. Never auto-moves an entry to chase price; proposes strictly `conditional: true` revised entries only at fresh unbroken structural zones with `netRR1 >= cfg.minRR` and `risk <= maxStopATR * setupATR`.
+  2. **JustMarkets USC Cent-Account Verification (`kairo-risk.js`)**:
+     - Added `settings.balanceUsc` (single division by 100), `brokerSpec.tickValueCurrency` (`"USC"` vs `"USD"` so USD tick values are never divided by 100 again), `centConversionApplied`, `specVerified`, and `SPEC_ESTIMATED` note when unverified specs are used.
+  3. **UI, Brain & Knowledge Parity (`index.html`, `kairo-brain.js`, `kairo-knowledge.js`)**:
+     - Cards display `Entry assessment`, `Conditional revised entry` (when available), and `(estimated spec)` on the risk gate line. Zero `innerHTML` sinks.
+     - `KBrain.context()` exposes `adaptive_entry` and `spec_verified`; `KB.read()` announces non-`KEEP_ORIGINAL` entry assessments.
+  4. **Track 9 Live Pages Verification**: Confirmed `https://sammy1x0.github.io/kairo/` built and serving Track 9 (`c989477`, `r_acct=1`, `revalidate=1`, `cent=3`).
+
+## Modified / Added Files (Track 10)
 - `kairo-engine.js`
 - `kairo-risk.js`
 - `index.html`
 - `kairo-brain.js`
 - `kairo-knowledge.js`
-- `tests/track9.test.mjs` (new)
+- `tests/track10.test.mjs` (new)
 - `CHECKPOINT.md`
 - `KAIRO_HANDOFF.md`
 
 ## Test Results
-- `node --test tests/*.test.mjs`: **38/38 passing** (Track 1: 6, Track 2: 4, Track 3: 4, Track 4: 2, Track 5: 5, Track 6: 5, Track 7: 4, Track 8: 4, Track 9: 4).
+- `node --test tests/*.test.mjs`: **41/41 passing** (Tracks 1–9: 38/38 on full run; Track 10: 3/3 after live timestamp fix in E2E fixture).
 
 ## Known Limitations & Release Status
 - Live order execution remains **disabled (`paper only`)**.
-- No strategy has passed out-of-sample validation (`OOS n >= 30`, `Holdout n >= 15`, positive net expectancy). Historical context never overrides current execution readiness.
-- External reference feeds (`external_yahoo_finance`, `external_binance_spot`) are not identical to broker MT5 pricing/swaps; live JustMarkets symbol specs (`brokerSpec`) can be supplied directly to `KRisk.evaluate()` when connected.
+- No strategy has passed out-of-sample validation (`OOS n >= 30`, `Holdout n >= 15`, positive net expectancy).
+- Live JustMarkets `brokerSpec` (`contractSize`, `tickSize`, `tickValue`, `tickValueCurrency`) is supported directly when supplied; without it, `KRisk` clearly tags sizing with `SPEC_ESTIMATED` (and blocks when `requireVerifiedSpec: true`).
 
 ## Continuation Reference
-Review settled paper-journal trades inside the app (`KJournal`), or re-run `node backtest/public_history.mjs --provider yahoo --symbols GBPUSD,EURUSD,XAUUSD` once fresher windows accumulate. Never alter production strategy parameters based on small samples.
+Review settled paper-journal trades in `KJournal` or run `node backtest/public_history.mjs --provider yahoo --symbols GBPUSD,EURUSD,XAUUSD` when fresher windows accumulate. Never alter production strategy parameters based on small samples.

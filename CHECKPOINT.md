@@ -29,12 +29,17 @@ Updated: 2026-12-21
   - `kairo-risk.js`: JustMarkets USC cent-account sizing (`accountType`, `accountCurrency`, `.c` suffix, `CENT_FACTOR`), optional `brokerSpec`, `requireVerifiedSpec` (`SPEC_MISSING`), and `executionState` gating.
   - `index.html`, `kairo-knowledge.js`, `kairo-brain.js`: Decision-first UI (`Decision now`, `Executable now` vs `Developing`, `Current MTF` ADX summary, `#r_acct` selector), revalidation explanations, zero DOM XSS sinks.
   - Verified exact USDCHF failure case returns `REVALIDATION REQUIRED` (never `READY TO EXECUTE`) and scalp/intraday hit `SPREAD_VOL`. Live execution disabled (`paper only`).
+- **Track 10 — Adaptive Entry Intelligence & E2E Verification (Verified — `3/3` tests in `tests/track10.test.mjs`, `41/41` total)**:
+  - `kairo-engine.js`: `ENTRY_CLASS` (all 9 classifications) + `assessAdaptiveEntry()` wired into every `revalidateEntry()` path; never chases price, strictly `conditional: true` revised entries.
+  - `kairo-risk.js`: `balanceUsc`, `tickValueCurrency`, `centConversionApplied`, `specVerified`, and `SPEC_ESTIMATED` note (prevents double cent conversion).
+  - `index.html`, `kairo-brain.js`, `kairo-knowledge.js`: Entry assessment, conditional revised entry, `(estimated spec)` tag, `adaptive_entry`/`spec_verified` in `KBrain.context()`, zero DOM XSS sinks.
+  - Verified live Pages built at Track 9 (`c989477`) and full E2E pipeline (`KData -> KEngine -> KRisk -> KJournal -> KB -> KBrain`).
 
 ## Validation Command
 ```bash
 node --test tests/*.test.mjs
 ```
-(`38/38` passing)
+(`41/41` passing)
 
 ## Details & Next Steps
 See `KAIRO_HANDOFF.md` and `AGENTS.md`.
