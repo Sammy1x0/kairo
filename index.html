@@ -250,6 +250,7 @@
   <div class="set"><span>Get the latest version</span><button class="ghost" id="reload">Reload app</button></div>
   <div class="set"><span>Paper history</span><button class="ghost" id="histopen">Open history</button></div>
   <h4>Risk</h4>
+  <div class="set"><span>Account type</span><select id="r_acct"><option value="standard">Standard (USD)</option><option value="cent">JustMarkets Cent (USC)</option></select></div>
   <div class="set"><span>Account balance, US dollars</span><input id="r_bal" type="number" inputmode="decimal" min="0" step="any" placeholder="not set" autocomplete="off"></div>
   <div class="set"><span>Risk per trade, percent (1 at most)</span><input id="r_pct" type="number" inputmode="decimal" min="0" max="1" step="any" placeholder="1" autocomplete="off"></div>
   <div class="set"><span>Daily loss limit, percent (3 at most)</span><input id="r_day" type="number" inputmode="decimal" min="0" max="3" step="any" placeholder="3" autocomplete="off"></div>
@@ -486,6 +487,8 @@ function process(r) { const m = r.mtf, calls = []; if (!m) return calls; const s
   const st = RISK ? KRisk.settings() : null, jstate = () => { try { return J ? J.state(now, st ? st.balanceUsd : null, {dayOffsetSec:st ? (st.dayOffsetHrs || 0) * 3600 : 0}) : {}; } catch (e) { return {}; } }; let js = jstate();
   for (const hz of HZS) { const o = m.horizons[hz], s = o.setup, H = KEngine.CFG.horizons[hz]; o.risk = null; o.paper = null; o.shown = o.status;
     if (s && st) { try { o.risk = KRisk.evaluate(s, {settings:st, symbol:sym, now, spread:m.spread, spreadKnown:m.spreadKnown, dataAgeSec:Math.max(0, now - r.feedT), news:KData.news(), journal:js}); } catch (e) { o.risk = null; } }
+    if (s && s.executionState === "READY TO EXECUTE" && o.risk && !o.risk.ok) { o.executionState = "RISK BLOCKED"; o.decision = "WAIT"; }
+    else if (o.status === ST.ENTRY && o.risk && !o.risk.ok) { o.executionState = "RISK BLOCKED"; o.decision = "WAIT"; }
     if (s && s.status === ST.ENTRY && J) { try { const setTf = m.tf && m.tf[H.set], reg = setTf && setTf.regime;
       if (J.record(s, o.risk || {}, {symbol:sym, now, engine:m.version, config:m.config, balanceUsd:st ? st.balanceUsd : null,
         features:{er:reg ? reg.er : null, atrPct:reg ? reg.atrPct : null, regime:reg ? reg.trend : null, newsLean:r.newsRead ? r.newsRead.side : null}})) js = jstate(); } catch (e) {} }
@@ -499,40 +502,44 @@ function process(r) { const m = r.mtf, calls = []; if (!m) return calls; const s
       calls.push(`Entry confirmed on ${r.name}: a ${H.say} ${s.side}${s.trendFollowing ? " with the trend" : ", against the " + KEngine.TF_SAY[H.ctx] + " trend"}.`, `Entry ${f(s.entry)}, stop loss ${f(s.stop)}, first target ${f(s.t1)}. Good only up to ${f(s.entryMax)}.`, ...(g ? [g] : []), "Paper only."); }
     else if (o.status === ST.INVALID && said.includes(o.id + "|seen") && mark(o.id + "|invalid")) calls.push(`Setup invalidated on ${r.name}: the ${H.say} ${s ? s.side + " " : ""}idea is finished.`); }
   return calls; }
-const sig = d => { const m = d.mtf; return m ? JSON.stringify([mode, m.auto, m.daily.trend, HZS.map(hz => { const o = m.horizons[hz]; return [o.id, o.status, o.shown, o.next, o.blocks.map(b => b.code), o.risk ? [o.risk.ok, o.risk.lots, o.risk.blocks.map(b => b.code)] : 0, o.paper ? o.paper.status : 0]; })]) : "none"; };
+const sig = d => { const m = d.mtf; return m ? JSON.stringify([mode, m.auto, m.daily.trend, HZS.map(hz => { const o = m.horizons[hz]; return [o.id, o.status, o.executionState, o.shown, o.next, o.blocks.map(b => b.code), o.risk ? [o.risk.ok, o.risk.lots, o.risk.blocks.map(b => b.code)] : 0, o.paper ? o.paper.status : 0]; })]) : "none"; };
 
 /* ---------- render + commands ---------- */
 function headline() { const d = data, t = tick[d.symbol]; $("sname").textContent = d.symbol + " · " + d.name; $("sprice").textContent = fmt(d.price, d.digits);
   const e = $("schg"); if (t) { e.className = t.chg >= 0 ? "up" : "dn"; e.textContent = (t.chg >= 0 ? "▲ " : "▼ ") + Math.abs(t.chg).toFixed(2) + "% today"; } else e.textContent = ""; }
 function vtext(d) { const hz = hzNow(), o = hz && d.mtf.horizons[hz], s = o && o.setup, when = (watchT ? "watching · " : "") + "checked " + new Date(d.as_of_utc.replace(" ", "T") + "Z").toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", second:"2-digit", hour12:false});
-  return s && o.status === ST.ENTRY ? s.side + " · entry " + fmt(s.entry, d.digits) + " · SL " + fmt(s.stop, d.digits) + " · TP1 " + fmt(s.t1, d.digits) + " · TP2 " + fmt(s.t2, d.digits) : when; }
+  return s && o.executionState === "READY TO EXECUTE" ? s.side + " · entry " + fmt(s.entry, d.digits) + " · SL " + fmt(s.stop, d.digits) + " · TP1 " + fmt(s.t1, d.digits) + " · TP2 " + fmt(s.t2, d.digits) : (o && o.executionState ? o.executionState.toLowerCase() + " · " : "") + when; }
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 function card(hz) { const d = data, m = d.mtf, o = m.horizons[hz], H = KEngine.CFG.horizons[hz], s = o.setup, g = o.risk, p = o.paper, f = v => fmt(v, m.digits), T = KEngine.TF_TAG;
-  const box = el("details", "card" + (hz === d.hz ? " sel" : "") + (o.shown === ST.ENTRY ? " go" : "")), sm = el("summary"), badge = el("em", tone(o.shown), o.shown);
+  const exSt = o.executionState || o.shown;
+  const box = el("details", "card" + (hz === d.hz ? " sel" : "") + (exSt === "READY TO EXECUTE" ? " go" : "")), sm = el("summary"), badge = el("em", exSt === "READY TO EXECUTE" ? "go" : /WAIT|CONFIRM|REVALIDATION|POTENTIAL/.test(exSt) ? "wait" : /INVALID|MISSED|EXPIRED|RISK/.test(exSt) ? "bad" : tone(o.shown), exSt);
   box.open = hz === d.hz; sm.append(el("span", "", `${H.say} · ${T[H.ctx]} / ${T[H.set]} / ${T[H.trg]}`), badge); box.append(sm);
   const line = (label, text) => { if (!text) return; const pp = el("p"); pp.append(el("b", "", label + " "), text); box.append(pp); };
   const cStage = o.confirmationStatus || (o.status === ST.ENTRY ? "confirmed" : o.status === ST.CONFIRM ? "pending_confirmation" : o.status === ST.SETUP ? "potential_setup" : o.blocks.length ? "blocked" : "none");
-  const cLabel = {confirmed:"Confirmed trigger close (paper only)", pending_confirmation:"Pending confirmation — awaiting trigger candle close (not an entry)", potential_setup:"Potential setup — awaiting price reach (not an entry)", blocked:"Blocked — " + (o.blocks.map(b => b.code.toLowerCase()).join(", ") || "no trade"), invalidated:"Setup invalidated", missed:"Entry window expired", none:"Scanning — no qualifying setup"}[cStage] || cStage;
-  if (s) { box.append(el("p", "side " + s.side, `${s.side.toUpperCase()} · ${s.type} · ${s.trendFollowing ? "with the trend" : "countertrend"}`)); line("Confirmation", cLabel + "."); line("From", "the " + s.where + ".");
-    const kv = el("div", "kv"); [["Entry", f(s.entry)], ["Enter no worse than", f(s.entryMax)], ["Stop loss", f(s.stop)], ["Target 1", f(s.t1)], ["Target 2", f(s.t2)], ["Reward to risk after spread", s.rr1 + " R · " + s.rr2 + " R"],
-      ["Expected hold", span(s.holdMin[0]) + " to " + span(s.holdMin[1])], ["Time stop", s.timeStopBars + " " + T[H.trg] + " candles"], ["Spread used", f(s.spread)]].forEach(([a, b]) => kv.append(el("small", "", a), el("b", "", b))); box.append(kv);
-    line("Target 1 is", s.t1Name + "."); }
-  else { line("Confirmation", cLabel + "."); if (o.trend) line("Trend", `${KEngine.TF_TAG[H.ctx]} ${wordOf(o.trend.context)} · ${KEngine.TF_TAG[H.set]} ${wordOf(o.trend.setup)} · ${KEngine.TF_TAG[H.trg]} ${wordOf(o.trend.trigger)}`); }
-  if (o.plan) line("Plan", o.plan); line(o.status === ST.ENTRY ? "Now" : "Waiting for", o.next ? o.next + "." : "");
+  const cLabel = {confirmed:"Confirmed trigger close (paper only)", revalidation_required:"Historical confirmation invalidated by current market — revalidation required", confirmation_weakened:"Confirmation weakened by current momentum — wait", pending_confirmation:"Pending confirmation — awaiting trigger candle close (not an entry)", potential_setup:"Potential setup — awaiting price reach (not an entry)", blocked:"Blocked — " + (o.blocks.map(b => b.code.toLowerCase()).join(", ") || "no trade"), invalidated:"Setup invalidated", missed:"Entry window expired", none:"Scanning — no qualifying setup"}[cStage] || cStage;
+  if (s) { box.append(el("p", "side " + s.side, `${s.side.toUpperCase()} · ${s.type} · ${s.trendFollowing ? "with the trend" : "countertrend"}`)); line("Execution readiness", exSt + (o.decision ? " (" + o.decision + ")" : "") + "."); line("Confirmation", cLabel + (s.triggerLevel != null ? ` (original ${T[H.trg]} level ${f(s.triggerLevel)}).` : ".")); line("From", "the " + s.where + ".");
+    const kv = el("div", "kv"); [["Entry", f(s.entry)], ["Enter no worse than", f(s.entryMax)], ["Stop loss", f(s.stop)], ["Target 1", f(s.t1)], ["Target 2", f(s.t2)], ["Reward to risk after spread", s.rr1 + " R · " + s.rr2 + " R" + (s.liveRR1 != null && s.liveRR1 !== s.rr1 ? ` (live ${s.liveRR1} R)` : "")],
+      ["Expected hold", span(s.holdMin[0]) + " to " + span(s.holdMin[1])], ["Time stop", s.timeStopBars + " " + T[H.trg] + " candles"], ["Spread used", f(s.spread) + (s.spreadTrgATR != null ? ` (${Math.round(s.spreadTrgATR * 100)}% ${T[H.trg]} ATR)` : "")]].forEach(([a, b]) => kv.append(el("small", "", a), el("b", "", b))); box.append(kv);
+    line("Target 1 is", s.t1Name + ".");
+    if (s.revalidation && s.revalidation.contradictions && s.revalidation.contradictions.length) line("Revalidation", s.revalidation.contradictions.join("; ") + ".");
+    if (s.revalidation && s.revalidation.restoreConditions && s.revalidation.restoreConditions.length) line("To restore readiness", s.revalidation.restoreConditions.join("; ") + "."); }
+  else { line("Execution readiness", exSt + (o.decision ? " (" + o.decision + ")" : "") + "."); line("Confirmation", cLabel + "."); if (o.trend) line("Trend", `${KEngine.TF_TAG[H.ctx]} ${wordOf(o.trend.context)} · ${KEngine.TF_TAG[H.set]} ${wordOf(o.trend.setup)} · ${KEngine.TF_TAG[H.trg]} ${wordOf(o.trend.trigger)}`); }
+  if (o.plan) line("Plan", o.plan); line(exSt === "READY TO EXECUTE" ? "Now" : "Waiting for", o.next ? o.next + "." : "");
   if (o.blocks.length) line("Engine blocks it", o.blocks.map(b => b.text).join("; ") + ".");
   if (s) { line("For", s.reasonsFor.join("; ") + "."); if (s.against.length) line("Against", s.against.join("; ") + "."); line("Invalid if", s.invalidIf.join("; or ") + ".");
     if (s.empirical) line("Empirical standing", s.empirical.note + " (categorical standing, not win probability)."); }
   if (o.others && o.others.length) {
-    const alts = o.others.slice(0, 3).map(x => `${x.type} ${x.side} (${(x.confirmationStatus || x.state).replace(/_/g, " ")}${x.rr1 != null ? ", " + x.rr1 + "R" : ""})`).join("; ");
+    const alts = o.others.slice(0, 3).map(x => `${x.type} ${x.side} (${(x.executionState || x.confirmationStatus || x.state).toLowerCase()}${x.rr1 != null ? ", " + x.rr1 + "R" : ""})`).join("; ");
     line("Competing on " + H.say, alts + ".");
   }
   if (!s && o.plan) { const ev = KB.evidence(hz, d.symbol); if (ev) line("Tested record", cap(ev) + "."); }   /* a plan is shown with the horizon's measured record too, not only a full setup */
   if (d.newsRead) line("News read", KB.newsSay(d, s ? s.side : o.candidate ? o.candidate.side : null).join(" "));   /* context from the tested news rule; it changes no status */
   if (p) line("Paper journal", KB.paperSay(o, m.digits));
   if (s) { const gb = el("div", "gate"), min = g && g.lossAtMinLotUsd != null && !g.blocks.some(x => x.code === "NO_BALANCE") ? ` At 0.01 lot the stop loses ${usd(g.lossAtMinLotUsd)}.` : "";
+    const curTag = g && g.accountCurrency === "USC" && g.lossAccount != null ? ` (${g.lossAccount} USC cent)` : "";
     if (p && p.taken && p.id === s.id) { gb.classList.add("ok"); gb.textContent = `Risk gate: taken on paper · ${p.lots} lots · loses ${usd(p.lossUsd)} at the stop.` + (p.lossAtMinLotUsd != null ? ` At 0.01 lot the stop loses ${usd(p.lossAtMinLotUsd)}.` : ""); }
     else if (!g) gb.textContent = "Risk gate: not loaded, so nothing is sized. Treat this as blocked.";
-    else if (g.ok) { gb.classList.add("ok"); gb.textContent = `Risk gate: allowed · ${g.lots} lots · loses ${usd(g.lossUsd)} at the stop.` + min; }
+    else if (g.ok) { gb.classList.add("ok"); gb.textContent = `Risk gate: allowed (${g.accountType || "standard"}) · ${g.lots} lots · loses ${usd(g.lossUsd)}${curTag} at the stop.` + min; }
     else { gb.classList.add("no"); gb.textContent = "Risk gate: blocked · " + g.blocks.map(b => b.text).join("; ") + "." + min; }
     box.append(gb); const ev = KB.evidence(s.evidenceKey, d.symbol); let own = null; try { own = J ? J.stats()[s.evidenceKey] : null; } catch (e) {}
     line("Tested record", (ev ? cap(ev) + "." : "none in its favour. This method did not pass its backtest.") + (own ? ` On this device: ${own.n} settled paper ${own.n === 1 ? "entry" : "entries"}, ${own.note}.` : "")); }
@@ -543,10 +550,24 @@ function renderComparison(m, curHz) {
   const cmp = m && m.comparison; if (!cmp) { box.hidden = true; box.textContent = ""; return; }
   box.hidden = false; box.textContent = "";
   const top = cmp.rankedHorizons && cmp.rankedHorizons[0];
-  const bCls = cmp.actionable ? "go" : top && (top.confirmationStatus === "pending_confirmation" || top.confirmationStatus === "potential_setup") ? "wait" : top && top.confirmationStatus === "blocked" ? "bad" : "";
-  const bTxt = cmp.actionable ? "Confirmed paper entry" : top && top.confirmationStatus === "pending_confirmation" ? "Pending confirmation · not an entry" : top && top.confirmationStatus === "potential_setup" ? "Potential setup · waiting" : top && top.confirmationStatus === "blocked" ? "Blocked · no trade" : "No qualifying trade";
-  const ch = el("div", "ch"); ch.append(el("small", "", "Strategy & horizon comparison"), el("span", "cbadge" + (bCls ? " " + bCls : ""), bTxt)); box.append(ch);
-  if (cmp.preferredReason) box.append(el("p", "creason", cmp.preferredReason));
+  const curO = m.horizons && m.horizons[curHz];
+  const curEx = (curO && curO.executionState) || (top && top.executionState) || "NO TRADE";
+  const bCls = curEx === "READY TO EXECUTE" ? "go" : /WAIT|CONFIRM|REVALIDATION|POTENTIAL/.test(curEx) ? "wait" : /INVALID|MISSED|EXPIRED|RISK|BLOCKED/.test(curEx) ? "bad" : "";
+  const ch = el("div", "ch"); ch.append(el("small", "", "Decision now · multi-horizon"), el("span", "cbadge" + (bCls ? " " + bCls : ""), curEx)); box.append(ch);
+  const decParts = [];
+  if (cmp.bestExecutable) decParts.push(`Executable now: ${cmp.bestExecutable.horizon.toUpperCase()} ${cmp.bestExecutable.side || ""} (${cmp.bestExecutable.type || "setup"})`);
+  else decParts.push("Executable now: NONE — wait or stay flat");
+  if (cmp.bestDeveloping && (!cmp.bestExecutable || cmp.bestDeveloping.horizon !== cmp.bestExecutable.horizon)) {
+    decParts.push(`Developing: ${cmp.bestDeveloping.horizon.toUpperCase()} ${cmp.bestDeveloping.side || ""} (${cmp.bestDeveloping.executionState.toLowerCase()})`);
+  }
+  box.append(el("p", "creason", decParts.join(" · ") + ". " + (cmp.preferredReason || "")));
+  if (m.tf) {
+    const tfs = ["D1", "H4", "H1", "M15", "M5", "M1"].filter(t => m.tf[t]).map(t => {
+      const s = m.tf[t], ind = s.indicators, dir = s.trend === "bull" ? "↑" : s.trend === "bear" ? "↓" : "→";
+      return `${KEngine.TF_TAG[t]} ${dir}${ind && ind.adx != null ? " ADX " + ind.adx : ""}`;
+    });
+    if (tfs.length) box.append(el("div", "cconf ok", "Current MTF: " + tfs.join(" · ")));
+  }
   if (typeof data !== "undefined" && data && data.reassessment && data.reassessment.headline) {
     box.append(el("div", "creass", data.reassessment.headline));
   }
@@ -565,14 +586,14 @@ function renderComparison(m, curHz) {
       if (rk.side) { mid.append(el("b", rk.side, rk.side.toUpperCase()), " " + (rk.type || "setup")); }
       else mid.append("no active candidate");
       if (rk.rr1 != null) mid.append(` · ${rk.rr1}R`);
-      if (rk.spreadR != null) mid.append(` · cost ${Math.round(rk.spreadR * 100)}%`);
+      if (rk.spreadTrgATR != null) mid.append(` · spr ${Math.round(rk.spreadTrgATR * 100)}%ATR`);
       if (rk.empiricalTier) mid.append(` · ${rk.empiricalTier}`);
-      const stCls = rk.actionable ? "go" : rk.confirmationStatus === "pending_confirmation" || rk.confirmationStatus === "potential_setup" ? "wait" : rk.confirmationStatus === "blocked" || rk.confirmationStatus === "invalidated" ? "bad" : "";
-      const stTxt = SHORT[rk.status] || (rk.confirmationStatus || "").replace(/_/g, " ");
+      const stTxt = rk.executionState || SHORT[rk.status] || "";
+      const stCls = stTxt === "READY TO EXECUTE" ? "go" : /WAIT|CONFIRM|REVALIDATION|POTENTIAL/.test(stTxt) ? "wait" : /INVALID|MISSED|EXPIRED|RISK|NO TRADE/.test(stTxt) ? "bad" : "";
       row.append(el("i", "", "#" + (idx + 1)), mid, el("em", stCls, stTxt));
       list.append(row);
     });
-    box.append(list, el("small", "cnote", "Rank reflects confirmation stage, R:R after costs and out-of-sample standing — never a win probability."));
+    box.append(list, el("small", "cnote", "Historical context never overrides current execution readiness. Rank is not a win probability."));
   }
 }
 let lastSig = "";
@@ -652,8 +673,8 @@ $("keysave").onclick = async () => { const svc = KEYS.find(x => x.id === $("keys
   keyState[svc.id] = code >= 200 && code < 300 ? "ok" : code === 400 || code === 401 || code === 403 ? "bad" : "unknown"; renderKeys();
   caption(keyState[svc.id] === "ok" ? svc.name + " accepted the key. It is ready." : keyState[svc.id] === "bad" ? svc.name + " rejected that key. Check it was copied in full, or make a new one." : "I saved the key but could not reach " + svc.name + " to check it. It will be tried when it is needed."); };
 /* risk settings: kept by KRisk in this browser only */
-function riskFill() { const on = RISK, s = on ? KRisk.settings() : null; for (const id of ["r_bal", "r_pct", "r_day", "r_kill"]) $(id).disabled = !on; if (!on) { $("r_note").textContent = "The risk gate did not load, so nothing is sized. Reload the app to try again."; return; }
-  $("r_bal").value = s.balanceUsd == null ? "" : s.balanceUsd; $("r_pct").value = s.riskPct; $("r_day").value = s.dailyLossPct; const k = $("r_kill"); k.textContent = s.kill ? "ON · everything blocked" : "Off"; k.classList.toggle("on", s.kill); }
+function riskFill() { const on = RISK, s = on ? KRisk.settings() : null; for (const id of ["r_acct", "r_bal", "r_pct", "r_day", "r_kill"]) $(id).disabled = !on; if (!on) { $("r_note").textContent = "The risk gate did not load, so nothing is sized. Reload the app to try again."; return; }
+  $("r_acct").value = s.accountType === "cent" ? "cent" : "standard"; $("r_bal").value = s.balanceUsd == null ? "" : s.balanceUsd; $("r_pct").value = s.riskPct; $("r_day").value = s.dailyLossPct; const k = $("r_kill"); k.textContent = s.kill ? "ON · everything blocked" : "Off"; k.classList.toggle("on", s.kill); }
 const regate = () => { if (data) { process(data); render(); draw(); } };
 $("r_kill").onclick = () => { if (!RISK) return; KRisk.save({kill:!KRisk.settings().kill}); riskFill(); regate(); };
 /* paper history: the journal list, its record by kind of setup, export and clear */
@@ -674,7 +695,7 @@ $("feedx").onclick = () => $("feedbox").close();
 $("reload").onclick = async () => { $("reload").textContent = "Reloading…"; try { await Promise.all(["./", "kairo-core.js", "kairo-engine.js", "kairo-risk.js", "kairo-journal.js", "kairo-news.js", "kairo-knowledge.js", "kairo-data.js", "kairo-brain.js"].map(u => fetch(u, {cache:"reload"}))); } catch (e) {} location.reload(); };
 $("feed").onclick = openFeed;
 $("feedsave").onclick = () => { KBrain.setModel($("brainmodel").value); try { localStorage.setItem("kairo_voice", $("voicesel").value); } catch (e) {} pickVoice(); KBrain.reset();
-  if (RISK) { const num = id => { const v = parseFloat($(id).value); return Number.isFinite(v) && v > 0 ? v : null; }; KRisk.save({balanceUsd:num("r_bal"), riskPct:num("r_pct"), dailyLossPct:num("r_day")}); regate(); }
+  if (RISK) { const num = id => { const v = parseFloat($(id).value); return Number.isFinite(v) && v > 0 ? v : null; }, acct = $("r_acct").value === "cent" ? "cent" : "standard"; KRisk.save({accountType:acct, accountCurrency:acct === "cent" ? "USC" : "USD", balanceUsd:num("r_bal"), riskPct:num("r_pct"), dailyLossPct:num("r_day")}); regate(); }
   $("feedbox").close(); caption(KBrain.on() ? "Saved. The AI brain is on." : "Saved on this device."); };
 let clearArm = 0; $("feedclear").onclick = () => { const bt = $("feedclear"); if (!clearArm) { bt.textContent = "Tap again to remove"; bt.style.color = "var(--dn)"; bt.style.borderColor = "var(--dn)"; clearArm = setTimeout(() => { clearArm = 0; bt.textContent = "Remove all keys"; bt.style.color = bt.style.borderColor = ""; }, 4000); return; } clearTimeout(clearArm); clearArm = 0; bt.textContent = "Remove all keys"; bt.style.color = bt.style.borderColor = ""; KData.setKey(""); KBrain.setKey(""); KGoogle.setKey(""); for (const k in keyState) delete keyState[k]; KBrain.reset(); $("feedbox").close(); caption("Keys removed from this device."); };
 async function brainAsk(raw) { hush(); const id = runId; log("You", raw); setState("thinking"); caption("…");

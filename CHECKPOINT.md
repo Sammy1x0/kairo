@@ -24,13 +24,17 @@ Updated: 2026-12-21
   - `backtest/replay.mjs`: `triggerVolume` propagated onto completed trades; `deriveH4FromH1` added and volume summed in `deriveM30FromM15`.
   - `backtest/public_history.mjs`: Yahoo Finance provider (`GBPUSD=X`, `EURUSD=X`, `GC=F` with real volume, `brokerSpecific: false`), `/tmp/kairo_cache/` caching, `auditOk` + `maxDrawdownR` fixes, research-only `--scalp-diag` (`nearest` vs `beyond` identical). Validated 66 trades, `causalNoLookahead: 9/9`.
   - `index.html` & `kairo-brain.js`: explicit `Broker MT5` vs `External reference feed` + freshness display (`broker_feed`, `data_age_minutes`), zero DOM XSS sinks.
-  - Live execution disabled (`paper only`). No Track 9 initiated.
+- **Track 9 — Real-Time Intelligence, Entry Revalidation & USC Cent Risk (Verified — `4/4` tests in `tests/track9.test.mjs`, `38/38` total)**:
+  - `kairo-engine.js`: causal `EMA20`/`EMA50`, Wilder `ADX`/`+DI`/`-DI`, `momentum`, provisional `developing` candles, `EXEC_STATUS`, `maxSpreadTrgATR` (`SPREAD_VOL`), `KEngine.revalidateEntry()`, `bestExecutable` vs `bestDeveloping`.
+  - `kairo-risk.js`: JustMarkets USC cent-account sizing (`accountType`, `accountCurrency`, `.c` suffix, `CENT_FACTOR`), optional `brokerSpec`, `requireVerifiedSpec` (`SPEC_MISSING`), and `executionState` gating.
+  - `index.html`, `kairo-knowledge.js`, `kairo-brain.js`: Decision-first UI (`Decision now`, `Executable now` vs `Developing`, `Current MTF` ADX summary, `#r_acct` selector), revalidation explanations, zero DOM XSS sinks.
+  - Verified exact USDCHF failure case returns `REVALIDATION REQUIRED` (never `READY TO EXECUTE`) and scalp/intraday hit `SPREAD_VOL`. Live execution disabled (`paper only`).
 
 ## Validation Command
 ```bash
 node --test tests/*.test.mjs
 ```
-(`34/34` passing)
+(`38/38` passing)
 
 ## Details & Next Steps
 See `KAIRO_HANDOFF.md` and `AGENTS.md`.

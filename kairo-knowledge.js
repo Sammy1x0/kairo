@@ -135,9 +135,14 @@ const KB = (() => {
     return out;
   }
   function read(d, hz) { const m = d && d.mtf; if (!m) return ["I could not compute the multi-timeframe read for " + (d ? d.name : "this market") + "."]; hz = m.horizons[hz] ? hz : cur(d).hz; const o = m.horizons[hz], out = KEngine.say(m, hz, d.name);
+    if (o.executionState && (o.executionState === "REVALIDATION REQUIRED" || o.executionState === "CONFIRMATION WEAKENED") && o.setup && o.setup.revalidation) {
+      out.push(`Execution readiness: ${o.executionState.toLowerCase()}.`);
+      if (o.setup.revalidation.contradictions.length) out.push(`Contradiction: ${o.setup.revalidation.contradictions[0]}.`);
+      if (o.setup.revalidation.restoreConditions.length) out.push(`To restore readiness: ${o.setup.revalidation.restoreConditions[0]}.`);
+    }
     if (o.setup) { const ev = evidence(o.setup.evidenceKey, m.symbol); out.splice(Math.min(2, out.length), 0, "Before the levels, the record: " + (ev || standingLabel(o, m.symbol)) + ". So this is paper only, not a trade."); }   // the record comes before any entry line
     out.push(...newsSay(d, sideOf(o)));
-    const p = paperSay(o, m.digits); if (p) out.push(p); const g = o.status === KEngine.STATUS.ENTRY ? gateSay(o) : null; if (g) out.push(g);
+    const p = paperSay(o, m.digits); if (p) out.push(p); const g = o.executionState === "READY TO EXECUTE" || o.status === KEngine.STATUS.ENTRY ? gateSay(o) : null; if (g) out.push(g);
     if (o.setup) out.push("I do not place trades.");
     return out; }
   function answer(raw, data) { const t = " " + raw.toLowerCase().replace(/[?!.,]/g, " ") + " ";

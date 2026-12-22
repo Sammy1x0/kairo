@@ -54,23 +54,41 @@ Ran `node backtest/public_history.mjs --provider yahoo --symbols GBPUSD,EURUSD,X
   - `EURUSDT` (`EURUSD` proxy, `n=31`): `scalp` −0.86R (`cost 0.43R`), `intraday` +0.20R (`cost 0.29R`), `swing` −0.43R (`cost 0.08R`), `position` +0.44R (`cost 0.02R`).
 - **Broker MT5 rolling feed (`GBPUSD`, `EURUSD`, `XAUUSD`, `causalNoLookahead: 12/12`)**: all rolling windows remained `n=0–5` (`untested`/`inconclusive`); pre-registered `KB.EVIDENCE` baseline (`OOS n=25–275`, all `REJECTED`/`INCONCLUSIVE`) remains preserved.
 
-## Modified / Added Files (Track 8)
-- `backtest/replay.mjs`
-- `backtest/public_history.mjs`
+- **Track 9 Completed — Current-Market-First Intelligence, Dynamic Entry Revalidation & USC Cent-Account Risk**:
+  1. **Causal Per-Timeframe Indicators & Developing Candles (`kairo-engine.js`)**:
+     - Added strictly causal `emaSeries`, `adxCalc` (Wilder `ADX`, `+DI`, `-DI`, `diDir`, `diStrength`), and `calcIndicators` (`ema20`, `ema50`, `ema20Slope`, `priceVsEma20`, `momentum`) on closed bars inside `scan()`.
+     - Added provisional `developing` candle summary (never fed into `scan()`) and `quote: {bid, ask, spread, spreadKnown}` on `KEngine.read()`.
+  2. **Separated Execution States & Dynamic Entry Revalidation (`kairo-engine.js`)**:
+     - Added `EXEC_STATUS`: `POTENTIAL SETUP`, `AWAITING CONFIRMATION`, `CONFIRMED — AWAITING ENTRY`, `READY TO EXECUTE`, `CONFIRMATION WEAKENED`, `REVALIDATION REQUIRED`, `ENTRY MISSED`, `SETUP EXPIRED`, `SETUP INVALIDATED`, `RISK BLOCKED`, `NO TRADE`.
+     - Added per-horizon `maxSpreadTrgATR` (`scalp: 0.50`, `intraday: 0.45`, `swing: 0.35`, `position: 0.30`) with `SPREAD_VOL` blocking.
+     - Implemented `KEngine.revalidateEntry(setup, R, ctx)` checking freshness, stop/expiry/missed, live executable price net R:R (no spread double-counting), `SPREAD_VOL`, closed-back-through `triggerLevel`, and strategy-relative sub-TF contradiction (never letting M1 alone kill a swing). Weakened/failed historical confirmations return to `STATUS.CONFIRM` with explicit `contradictions`, `restoreConditions`, and `invalidateConditions`.
+     - Updated `compareHorizons()` to separate `bestExecutable` from `bestDeveloping`.
+  3. **JustMarkets MT5 USC Cent-Account & Broker-Aware Risk (`kairo-risk.js`, `index.html`)**:
+     - Added `accountType` (`standard` | `cent`), `accountCurrency` (`USD` | `USC`), `.c` suffix detection (`USDCHF.c`), `CENT_FACTOR = 0.01`, optional `brokerSpec` (`contractSize`, `tickSize`, `tickValue`, `minLot`, `maxLot`, `volumeStep`), `requireVerifiedSpec` (`SPEC_MISSING` block), and `executionState !== "READY TO EXECUTE"` gating.
+     - Added `#r_acct` selector (`Standard (USD)` / `JustMarkets Cent (USC)`) in `#feedbox`.
+  4. **Decision-First UI, Brain & Knowledge Parity (`index.html`, `kairo-knowledge.js`, `kairo-brain.js`)**:
+     - `#comp` now leads with `Decision now · multi-horizon`, `Executable now` vs `Developing`, compact `Current MTF` summary (`D1..M1` direction + `ADX`), reassessment headline, contradictions, and ranked horizons with `executionState` and `spr %ATR`.
+     - Cards display `Execution readiness`, original confirmation level, `Revalidation`, `To restore readiness`, live R:R, spread % of trigger ATR, and account currency (`USC` cent vs `USD`).
+     - `KB.read()` and `KBrain.context()` expose `execution_state`, `thesis_state`, `trigger_state`, `decision`, `revalidation`, `developing_candles`, `timeframe_indicators`, and `account_type`/`account_currency`.
+  5. **Regression Verification (`tests/track9.test.mjs`)**: Verified exact USDCHF failure case (`D1` bull ADX 66.49, `H4` consolidation, `H1` weak bear, `M15`/`M5` strong bear, price `0.86587` below confirmation `0.86670`, spread `1.4` pips): swing BUY returns `REVALIDATION REQUIRED` (`thesisState: "intact_weakened"`, never `READY TO EXECUTE`); scalp/intraday hit `SPREAD_VOL` (175% / 87.5% of ATR). All 13 required regression scenarios pass.
+
+## Modified / Added Files (Track 9)
+- `kairo-engine.js`
+- `kairo-risk.js`
 - `index.html`
 - `kairo-brain.js`
-- `tests/track8.test.mjs` (new)
+- `kairo-knowledge.js`
+- `tests/track9.test.mjs` (new)
 - `CHECKPOINT.md`
 - `KAIRO_HANDOFF.md`
 
 ## Test Results
-- `node --test tests/*.test.mjs`: **34/34 passing** (Track 1: 6, Track 2: 4, Track 3: 4, Track 4: 2, Track 5: 5, Track 6: 5, Track 7: 4, Track 8: 4).
+- `node --test tests/*.test.mjs`: **38/38 passing** (Track 1: 6, Track 2: 4, Track 3: 4, Track 4: 2, Track 5: 5, Track 6: 5, Track 7: 4, Track 8: 4, Track 9: 4).
 
 ## Known Limitations & Release Status
 - Live order execution remains **disabled (`paper only`)**.
-- No strategy has passed out-of-sample validation (`OOS n >= 30`, `Holdout n >= 15`, positive net expectancy). Kairo clearly separates *technically supported, empirically unvalidated* chart reads from statistically validated strategies.
-- External reference feeds (`external_yahoo_finance`, `external_binance_spot`) are not identical to broker MT5 pricing/swaps and `GBPUSD=X`/`EURUSD=X` lack tick volume.
-- **Stable release complete**: do not start another large development track unless real broker data or live paper-journal outcomes reveal a concrete defect.
+- No strategy has passed out-of-sample validation (`OOS n >= 30`, `Holdout n >= 15`, positive net expectancy). Historical context never overrides current execution readiness.
+- External reference feeds (`external_yahoo_finance`, `external_binance_spot`) are not identical to broker MT5 pricing/swaps; live JustMarkets symbol specs (`brokerSpec`) can be supplied directly to `KRisk.evaluate()` when connected.
 
 ## Continuation Reference
-If continuing later: review settled paper-journal trades inside the app (`KJournal`), or re-run `node backtest/public_history.mjs --provider yahoo --symbols GBPUSD,EURUSD,XAUUSD` once fresher windows accumulate. Never alter production strategy parameters based on small samples.
+Review settled paper-journal trades inside the app (`KJournal`), or re-run `node backtest/public_history.mjs --provider yahoo --symbols GBPUSD,EURUSD,XAUUSD` once fresher windows accumulate. Never alter production strategy parameters based on small samples.
