@@ -11,15 +11,15 @@
 "use strict";
 const KRisk = (() => {
   const KEY = "kairo_risk";
-  const defaults = Object.freeze({balanceUsd:null, riskPct:1, dailyLossPct:3, maxDrawdownPct:20, cooldownMin:30, maxOpen:1, kill:false, dayOffsetHrs:0, accountType:"standard", accountCurrency:"USD"});
+  const defaults = Object.freeze({balanceUsd:null, riskPct:1, dailyLossPct:3, maxDrawdownPct:20, cooldownMin:30, maxOpen:1, kill:false, dayOffsetHrs:0, accountType:"standard", accountCurrency:"USD", allowCorrelatedScaling:false, maxPortfolioRiskPct:2, correlatedScaleFactor:0.5});
   /* the ceilings of config/risk_policy.json (1% a trade, 2% open in total, 3% a day, 20% drawdown halt). Settings on the device can only
      tighten them; loosening a limit is a deliberate change to that file, recorded in RESEARCH_STATUS.md, not a field in the app. */
-  const CAP = Object.freeze({riskPct:1, dailyLossPct:3, maxDrawdownPct:20, maxOpen:2});
+  const CAP = Object.freeze({riskPct:1, dailyLossPct:3, maxDrawdownPct:20, maxOpen:2, maxPortfolioRiskPct:2});
   /* dollars per 1.0 of price move at 0.01 standard lot: the same table as LOT in kairo-core.js */
   const LOT = Object.freeze({XAUUSD:1, BTCUSD:.01, EURUSD:1000, GBPUSD:1000, AUDUSD:1000, NZDUSD:1000});
   const GROUPS = [["EURUSD", "GBPUSD", "AUDUSD", "NZDUSD", "XAUUSD"], ["USDCHF", "USDCAD", "USDJPY"]];
   const STALE = Object.freeze({scalp:150, intraday:480, swing:2700, position:21600});   // seconds; the same limits as KEngine.CFG.horizons[*].staleSec
-  const MIN_LOT = 0.01, CENT_FACTOR = 0.01, NEWS_SEC = 1800, MIN_STOP_SPREADS = 3;
+  const MIN_LOT = 0.01, CENT_FACTOR = 0.01, NEWS_SEC = 1800, MIN_STOP_SPREADS = 3, CORR_THRESH = 0.65;
   const fin = Number.isFinite, r2 = v => Math.round(v * 100) / 100;
   const norm = s => String(s || "").toUpperCase().replace(/[^A-Z].*$/, "");                // USDCHF.c, EURUSD.m -> USDCHF, EURUSD
   const isCentSuffix = s => /\.c$/i.test(String(s || "").trim());
@@ -36,15 +36,53 @@ const KRisk = (() => {
       if (!pd) { const g = groupOf(s); if (g && g.includes(ps)) return {symbol:ps, cur:null, same:false}; continue; }
       for (const b of currencies(ps, pd)) { const hit = mine.find(m => m.cur === b.cur && m.sign === b.sign); if (hit) return {symbol:ps, cur:hit.cur, same:false}; } }
     return null; }
+  function corrLookup(correlations, a, b) {
+    if (!correlations || !correlations.matrix) return null;
+    const m = correlations.matrix;
+    return m[a] && fin(m[a][b]) ? m[a][b] : null;
+  }
+  /* Aggregate net currency exposure, total open risk, and correlated positions across open paper trades */
+  function portfolioExposure(sym, dir, open, correlations, equityUsd) {
+    const s = norm(sym), d = dir > 0 ? 1 : dir < 0 ? -1 : 0, list = Array.isArray(open) ? open : [];
+    const netCurrencies = {};
+    let openRiskUsd = 0, sameSymbol = false;
+    const correlatedPositions = [];
+    const mine = currencies(s, d);
+    for (const p of list) {
+      const ps = norm(p.symbol);
+      const pd = p.dir > 0 || p.side === "buy" ? 1 : p.dir < 0 || p.side === "sell" ? -1 : 0;
+      if (fin(p.lossUsd) && p.lossUsd > 0) openRiskUsd += p.lossUsd;
+      for (const c of currencies(ps, pd)) netCurrencies[c.cur] = (netCurrencies[c.cur] || 0) + c.sign;
+      if (ps === s) { sameSymbol = true; continue; }
+      let hitCur = null;
+      if (pd && mine.length) {
+        for (const b of currencies(ps, pd)) {
+          const hit = mine.find(m => m.cur === b.cur && m.sign === b.sign);
+          if (hit) { hitCur = hit.cur; break; }
+        }
+      }
+      const rVal = corrLookup(correlations, s, ps);
+      const empCorr = rVal != null && Math.abs(rVal) >= CORR_THRESH && pd && (d * pd * rVal > 0);
+      if (hitCur || empCorr || (!pd && groupOf(s) && groupOf(s).includes(ps))) {
+        correlatedPositions.push({symbol:ps, cur:hitCur, r:rVal != null ? r2(rVal) : null, reason:hitCur ? `shared ${hitCur} exposure` : empCorr ? `correlated (r=${r2(rVal)})` : "same currency group"});
+      }
+    }
+    const openRiskPct = fin(equityUsd) && equityUsd > 0 ? r2(100 * openRiskUsd / equityUsd) : null;
+    return {netCurrencies, openRiskUsd:r2(openRiskUsd), openRiskPct, sameSymbol, correlatedPositions};
+  }
   const money = v => (Math.round(v * 100) / 100).toFixed(2);
 
   function clean(o) { o = o || {}; const d = defaults, pos = (v, def) => fin(Number(v)) && v !== null && v !== "" && Number(v) > 0 ? Number(v) : def;
     const off = fin(Number(o.dayOffsetHrs)) && o.dayOffsetHrs !== null && o.dayOffsetHrs !== "" ? Math.max(-12, Math.min(14, Number(o.dayOffsetHrs))) : d.dayOffsetHrs;
     const acctType = o.accountType === "cent" ? "cent" : "standard";
     const acctCur = o.accountCurrency === "USC" || acctType === "cent" ? "USC" : "USD";
+    const sf = pos(o.correlatedScaleFactor, d.correlatedScaleFactor);
     return {balanceUsd:pos(o.balanceUsd, null), riskPct:Math.min(CAP.riskPct, pos(o.riskPct, d.riskPct)), dailyLossPct:Math.min(CAP.dailyLossPct, pos(o.dailyLossPct, d.dailyLossPct)), maxDrawdownPct:Math.min(CAP.maxDrawdownPct, pos(o.maxDrawdownPct, d.maxDrawdownPct)),
       cooldownMin:fin(Number(o.cooldownMin)) && o.cooldownMin !== null && o.cooldownMin !== "" && Number(o.cooldownMin) >= 0 ? Number(o.cooldownMin) : d.cooldownMin,
-      maxOpen:Math.min(CAP.maxOpen, Math.max(1, Math.floor(pos(o.maxOpen, d.maxOpen)))), kill:o.kill === true, dayOffsetHrs:off, accountType:acctType, accountCurrency:acctCur}; }
+      maxOpen:Math.min(CAP.maxOpen, Math.max(1, Math.floor(pos(o.maxOpen, d.maxOpen)))), kill:o.kill === true, dayOffsetHrs:off, accountType:acctType, accountCurrency:acctCur,
+      allowCorrelatedScaling:o.allowCorrelatedScaling === true,
+      maxPortfolioRiskPct:Math.min(CAP.maxPortfolioRiskPct, pos(o.maxPortfolioRiskPct, d.maxPortfolioRiskPct)),
+      correlatedScaleFactor:Math.max(0.25, Math.min(1, sf))}; }
   const store = () => { try { return typeof localStorage !== "undefined" ? localStorage : null; } catch (e) { return null; } };
   function settings() { const s = store(); let raw = null; try { raw = s ? JSON.parse(s.getItem(KEY) || "null") : null; } catch (e) { raw = null; } return clean(Object.assign({}, defaults, raw || {})); }
   function save(obj) { const out = clean(Object.assign({}, settings(), obj || {})), s = store(); try { if (s) s.setItem(KEY, JSON.stringify(out)); } catch (e) { /* storage full or blocked: the settings still apply to this call */ } return out; }
@@ -117,12 +155,31 @@ const KRisk = (() => {
     const bal = st.balanceUsd != null ? st.balanceUsd : (balUsc != null ? balUsc / 100 : null);
     const equity = fin(j.equityUsd) && bal != null ? Math.min(j.equityUsd, bal) : bal;
     if (bal == null) block("NO_BALANCE", out.lossAtMinLotUsd != null ? `no account balance entered, so I cannot size this; at ${minLot} lot the stop would cost about ${money(out.lossAtMinLotUsd)} USD` : "no account balance entered, so I cannot size this");
-    else { if (out.lossAtMinLotUsd != null) out.lossAtMinLotPct = r2(100 * out.lossAtMinLotUsd / equity);
+    const open = Array.isArray(j.open) ? j.open : [];
+    const corrs = state.correlations || (state.intermarket && state.intermarket.correlations) || null;
+    const exp = portfolioExposure(sym, dir, open, corrs, equity);
+    out.portfolioExposure = exp;
+    out.correlatedScaleFactor = 1;
+    const clash = exposureClash(sym, dir, open);
+    const maxPortfolioUsd = equity != null ? equity * st.maxPortfolioRiskPct / 100 : null;
+    if (bal != null && maxPortfolioUsd != null && exp.openRiskUsd >= maxPortfolioUsd) {
+      block("PORTFOLIO_RISK", `open paper risk is ${money(exp.openRiskUsd)} USD, already at the ${st.maxPortfolioRiskPct}% portfolio ceiling (${money(maxPortfolioUsd)} USD)`);
+    }
+    if (bal != null) {
+      if (out.lossAtMinLotUsd != null) out.lossAtMinLotPct = r2(100 * out.lossAtMinLotUsd / equity);
       const dayLimit = equity * st.dailyLossPct / 100, lostToday = fin(j.todayLossUsd) ? Math.max(0, j.todayLossUsd) : 0;
       if (lostToday >= dayLimit) block("DAILY_LOSS", `today's paper loss is ${money(lostToday)} dollars, at the daily limit of ${money(dayLimit)}; stop for today`);
       if (fin(j.peakBalanceUsd) && j.peakBalanceUsd > 0) { const dd = 100 * (j.peakBalanceUsd - equity) / j.peakBalanceUsd;
         if (dd >= st.maxDrawdownPct) block("DRAWDOWN", `the account is ${r2(dd)} percent below its peak; the limit is ${st.maxDrawdownPct}`); }
-      if (k && dist > 0) { const budget = Math.max(0, Math.min(equity * st.riskPct / 100, dayLimit - lostToday));          // only ever smaller, never larger
+      if (k && dist > 0) {
+        let budget = Math.max(0, Math.min(equity * st.riskPct / 100, dayLimit - lostToday, Math.max(0, maxPortfolioUsd - exp.openRiskUsd)));
+        if (st.allowCorrelatedScaling && !exp.sameSymbol && exp.correlatedPositions.length > 0) {
+          const factor = Math.pow(st.correlatedScaleFactor, exp.correlatedPositions.length);
+          out.correlatedScaleFactor = r2(factor);
+          budget = budget * factor;
+          const who = exp.correlatedPositions.map(c => `${c.symbol} (${c.reason})`).join(", ");
+          notes.push({code:"CORRELATED_SCALED", text:`position size scaled to ${Math.round(factor * 100)}% due to correlated exposure with ${who}; portfolio risk stays within ${st.maxPortfolioRiskPct}%`});
+        }
         let steps = Math.floor(Math.round(budget / (dist * k) * 1e9) / 1e9);
         if (Number.isFinite(maxLot)) steps = Math.min(steps, Math.floor(maxLot / step));
         const lots = Math.round(steps * step * 1e4) / 1e4;
@@ -131,15 +188,19 @@ const KRisk = (() => {
     /* behaviour */
     if (now != null && fin(j.lastLossT) && st.cooldownMin > 0) { const left = st.cooldownMin * 60 - (now - j.lastLossT);
       if (left > 0) block("COOLDOWN", `the last paper trade lost; wait ${Math.max(1, Math.ceil(left / 60))} more minutes before the next one`); }
-    const open = Array.isArray(j.open) ? j.open : [], clash = exposureClash(sym, dir, open);
-    if (clash) block("CORRELATED", clash.same ? `there is already an open paper position on ${sym}` : clash.cur ? `there is already an open paper position on ${clash.symbol} with the same ${clash.cur} direction as ${sym}` : `there is already an open paper position on ${clash.symbol}, which moves with ${sym}`);
-    else if (open.length >= st.maxOpen) block("MAX_OPEN", `${open.length} paper position${open.length === 1 ? " is" : "s are"} already open; the limit is ${st.maxOpen}`);
+    if (exp.sameSymbol) block("CORRELATED", `there is already an open paper position on ${sym}`);
+    else if (clash && !st.allowCorrelatedScaling) block("CORRELATED", clash.cur ? `there is already an open paper position on ${clash.symbol} with the same ${clash.cur} direction as ${sym}` : `there is already an open paper position on ${clash.symbol}, which moves with ${sym}`);
+    else if (!exp.sameSymbol && exp.correlatedPositions.length > 0 && !st.allowCorrelatedScaling) {
+      const cp = exp.correlatedPositions[0];
+      block("CORRELATED", `there is already an open paper position on ${cp.symbol} (${cp.reason})`);
+    }
+    if (open.length >= st.maxOpen) block("MAX_OPEN", `${open.length} paper position${open.length === 1 ? " is" : "s are"} already open; the limit is ${st.maxOpen}`);
     if (setup.id && Array.isArray(j.ids) && j.ids.includes(setup.id)) block("DUPLICATE", "this exact setup has already been taken");
     out.ok = !blocks.length;
     out.executionState = out.ok ? "READY TO EXECUTE" : "RISK BLOCKED";
     if (!out.ok) { out.lots = null; out.lossUsd = null; out.lossAccount = null; out.lossPct = null; }
     return out; }
 
-  return {KEY, defaults, LOT, GROUPS, STALE, MIN_LOT, CENT_FACTOR, settings, save, evaluate, usdPer, groupOf, currencies, exposureClash, norm, isCentSuffix};
+  return {KEY, defaults, CAP, LOT, GROUPS, STALE, MIN_LOT, CENT_FACTOR, CORR_THRESH, settings, save, evaluate, usdPer, groupOf, currencies, exposureClash, portfolioExposure, norm, isCentSuffix};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = KRisk;

@@ -39,12 +39,15 @@ const KBrain = (() => {
       hzs[hz] = {timeframes:o.tfs, status:o.shown || o.status, engine_status:o.status, execution_state:o.executionState || null, thesis_state:o.thesisState || null, trigger_state:o.triggerState || null, decision:o.decision || null, confirmation_status:o.confirmationStatus || null, trend:o.trend ? {daily:w(o.trend.daily), context:w(o.trend.context), setup:w(o.trend.setup), trigger:w(o.trend.trigger)} : null,
         tested_record:KB.evidence(hz, d.symbol), waiting_for:o.next, plan:o.plan, wait_for_area:o.candidate || null, blocks:(o.blocks || []).map(b => b.text), competing_candidates:(o.others || []).slice(0, 3), steps:(o.steps || []).map(x => ({step:x.name, done:x.done})),
         setup:s ? {id:s.id, side:s.side, type:s.type, with_trend:s.trendFollowing, from:s.where, entry:s.entry, exec_entry:s.execEntry ?? null, enter_no_worse_than:s.entryMax, stop:s.stop, stop_setup_atr:s.stopSetATR ?? null, spread_trg_atr:s.spreadTrgATR ?? null, first_target:s.t1, first_target_is:s.t1Name, second_target:s.t2, second_target_is:s.t2Name,
-          reward_to_risk_after_spread:{first_target:s.rr1, second_target:s.rr2, live_first_target:s.liveRR1 ?? null}, revalidation:s.revalidation || null, adaptive_entry:s.adaptiveEntry || null, expected_hold_minutes:s.holdMin, time_stop:s.timeStopBars + " " + s.triggerTf + " candles", empirical_standing:s.empirical ? s.empirical.note : null, reasons_for:s.reasonsFor, reasons_against:s.against, invalid_if:s.invalidIf,
+          reward_to_risk_after_spread:{first_target:s.rr1, second_target:s.rr2, live_first_target:s.liveRR1 ?? null}, revalidation:s.revalidation || null, adaptive_entry:s.adaptiveEntry || null, evidence_profile:s.evidenceProfile ? {composite:s.evidenceProfile.composite, score_delta:s.evidenceProfile.scoreDelta, disagreements:s.evidenceProfile.disagreements, supporting:s.evidenceProfile.supporting, collapsed_groups:s.evidenceProfile.collapsedGroups} : null, expected_hold_minutes:s.holdMin, time_stop:s.timeStopBars + " " + s.triggerTf + " candles", empirical_standing:s.empirical ? s.empirical.note : null, reasons_for:s.reasonsFor, reasons_against:s.against, invalid_if:s.invalidIf,
           tested_record:KB.evidence(s.evidenceKey, d.symbol) || "none in its favour: the engine did not pass its backtest"} : null,
-        risk_gate:g ? {allowed:g.ok, execution_state:g.executionState || null, account_type:g.accountType || "standard", account_currency:g.accountCurrency || "USD", spec_verified:!!g.specVerified, lots:g.lots, money_lost_at_stop_usd:g.lossUsd, money_lost_at_stop_account:g.lossAccount ?? null, money_lost_at_stop_at_0_01_lot_usd:g.lossAtMinLotUsd, blocks:(g.blocks || []).map(b => b.text)} : null,
+        risk_gate:g ? {allowed:g.ok, execution_state:g.executionState || null, account_type:g.accountType || "standard", account_currency:g.accountCurrency || "USD", spec_verified:!!g.specVerified, lots:g.lots, money_lost_at_stop_usd:g.lossUsd, money_lost_at_stop_account:g.lossAccount ?? null, money_lost_at_stop_at_0_01_lot_usd:g.lossAtMinLotUsd, correlated_scale_factor:g.correlatedScaleFactor ?? 1, portfolio_exposure:g.portfolioExposure || null, blocks:(g.blocks || []).map(b => b.text), notes:(g.notes || []).map(n => n.text)} : null,
         paper_position:p ? {status:p.status, side:p.side, entry:p.entry, stop:p.stop, first_target:p.t1, counted_by_risk_gate:p.taken, lots:p.lots, outcome:p.outcome} : null}; }
     const tfs = {}, tfInd = {}; for (const tf in m.tf) if (m.tf[tf]) { tfs[tf] = w(m.tf[tf].trend); if (m.tf[tf].indicators) tfInd[tf] = m.tf[tf].indicators; }
+    const im = m.intermarket || d.intermarket || null;
+    const imCtx = im ? {dxy:im.dxy || null, strongest:im.strongest || null, weakest:im.weakest || null, pair_buy:im.pairBuy || null, dxy_buy:im.dxyBuy || null, pairs_used:im.pairsUsed || []} : null;
     return JSON.stringify({market:d.symbol, name:d.name, price:m.price, quote:m.quote || null, spread:m.spread, spread_source:d.spreadNote, broker_feed:!!d.broker, data_age_minutes:Number.isFinite(d.data_age_min) ? d.data_age_min : null, read_time_utc:d.as_of_utc, price_source:d.source, engine:m.version, config:m.config, paper_only:true,
+      intermarket:imCtx,
       news_read:d.newsRead ? {lean:d.newsRead.side, lean_starts_utc_epoch:d.newsRead.from, lean_ends_utc_epoch:d.newsRead.until, rule_tested_on_this_market:d.newsRead.tested, tested_record:d.newsRead.record, releases:d.newsRead.events.map(e => ({currency:e.cur, name:e.name, actual:e.actual, forecast:e.forecast, versus_forecast:e.s === null ? "no forecast" : e.s > 0 ? "above" : e.s < 0 ? "below" : "in line", past_releases_learned_from:e.n, used_in_lean:e.counts}))} : null,
       sudden_move:d.move && Math.abs(d.move.x) >= 1.5 ? {direction:d.move.move < 0 ? "down" : "up", times_a_normal_15_minute_candle:Math.round(Math.abs(d.move.x) * 10) / 10, from:d.move.from, to:d.move.to} : null,
       daily_bias:{trend:w(m.daily.trend), since_break_at:m.daily.level, break_kind:m.daily.kind}, timeframe_trends:tfs, timeframe_indicators:tfInd, developing_candles:m.developing || null, selected_horizon:d.hz || m.auto, best_horizon_now:m.auto, comparison:m.comparison || null, horizons:hzs,
@@ -84,7 +87,8 @@ const KBrain = (() => {
     const decls = [
       {name:"get_journal_stats", description:"Get paper journal summary stats (settled count, win rate, average R by setup type).", parameters:{type:"OBJECT", properties:{}}},
       {name:"get_horizon_detail", description:"Get full computed details for a specific horizon (scalp, intraday, swing, or position).", parameters:{type:"OBJECT", properties:{horizon:{type:"STRING", enum:["scalp", "intraday", "swing", "position"]}}, required:["horizon"]}},
-      {name:"get_news_read", description:"Get the current news-surprise read and upcoming/recent releases.", parameters:{type:"OBJECT", properties:{}}}
+      {name:"get_news_read", description:"Get the current news-surprise read and upcoming/recent releases.", parameters:{type:"OBJECT", properties:{}}},
+      {name:"get_intermarket_context", description:"Get current currency strength, synthetic/direct DXY regime, and intermarket alignment.", parameters:{type:"OBJECT", properties:{}}}
     ];
     const exec = (name, args) => {
       let res;
@@ -94,6 +98,8 @@ const KBrain = (() => {
         try { const c = JSON.parse(context(data)); res = c.horizons && c.horizons[args && args.horizon] ? c.horizons[args.horizon] : {note:"horizon not found"}; } catch (e) { res = {error:e.message}; }
       } else if (name === "get_news_read") {
         try { const c = JSON.parse(context(data)); res = c.news_read || {note:"no active news read"}; } catch (e) { res = {error:e.message}; }
+      } else if (name === "get_intermarket_context") {
+        try { const c = JSON.parse(context(data)); res = c.intermarket || {note:"intermarket context unavailable"}; } catch (e) { res = {error:e.message}; }
       } else {
         res = {error:"unknown tool"};
       }

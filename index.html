@@ -254,6 +254,7 @@
   <div class="set"><span>Account balance, US dollars</span><input id="r_bal" type="number" inputmode="decimal" min="0" step="any" placeholder="not set" autocomplete="off"></div>
   <div class="set"><span>Risk per trade, percent (1 at most)</span><input id="r_pct" type="number" inputmode="decimal" min="0" max="1" step="any" placeholder="1" autocomplete="off"></div>
   <div class="set"><span>Daily loss limit, percent (3 at most)</span><input id="r_day" type="number" inputmode="decimal" min="0" max="3" step="any" placeholder="3" autocomplete="off"></div>
+  <div class="set"><span>Scale down correlated trades instead of blocking</span><input id="r_scale" type="checkbox" style="width:auto"></div>
   <div class="set"><span>Kill switch</span><button class="ghost" id="r_kill">Off</button></div>
   <p class="note" id="r_note">The risk gate can only block a setup or make its size smaller. It never rounds a size up. With no balance entered nothing is sized. Stored only in this browser on this device.</p>
   <h4>API keys</h4>
@@ -274,7 +275,7 @@
   <h4>By kind of setup</h4><div id="histstats"></div>
   <h4>Entries</h4><div id="histlist"></div>
   <div class="row" style="margin-top:14px"><button class="ghost" id="histclear">Clear history</button><button class="go" id="histexport">Export</button></div></dialog>
-<script src="kairo-core.js"></script><script src="kairo-engine.js"></script><script src="kairo-risk.js"></script><script src="kairo-journal.js"></script><script src="kairo-news.js"></script><script src="kairo-knowledge.js"></script><script src="kairo-data.js"></script><script src="kairo-brain.js"></script>
+<script src="kairo-core.js"></script><script src="kairo-intermarket.js"></script><script src="kairo-engine.js"></script><script src="kairo-risk.js"></script><script src="kairo-journal.js"></script><script src="kairo-news.js"></script><script src="kairo-knowledge.js"></script><script src="kairo-data.js"></script><script src="kairo-brain.js"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -486,7 +487,7 @@ function process(r) { const m = r.mtf, calls = []; if (!m) return calls; const s
   calls.push(...exitCalls(changed, r.name, m.digits));
   const st = RISK ? KRisk.settings() : null, jstate = () => { try { return J ? J.state(now, st ? st.balanceUsd : null, {dayOffsetSec:st ? (st.dayOffsetHrs || 0) * 3600 : 0}) : {}; } catch (e) { return {}; } }; let js = jstate();
   for (const hz of HZS) { const o = m.horizons[hz], s = o.setup, H = KEngine.CFG.horizons[hz]; o.risk = null; o.paper = null; o.shown = o.status;
-    if (s && st) { try { o.risk = KRisk.evaluate(s, {settings:st, symbol:sym, now, spread:m.spread, spreadKnown:m.spreadKnown, dataAgeSec:Math.max(0, now - r.feedT), news:KData.news(), journal:js}); } catch (e) { o.risk = null; } }
+    if (s && st) { try { o.risk = KRisk.evaluate(s, {settings:st, symbol:sym, now, spread:m.spread, spreadKnown:m.spreadKnown, dataAgeSec:Math.max(0, now - r.feedT), news:KData.news(), journal:js, correlations:m.intermarket && m.intermarket.correlations ? m.intermarket.correlations : null}); } catch (e) { o.risk = null; } }
     if (s && s.executionState === "READY TO EXECUTE" && o.risk && !o.risk.ok) { o.executionState = "RISK BLOCKED"; o.decision = "WAIT"; }
     else if (o.status === ST.ENTRY && o.risk && !o.risk.ok) { o.executionState = "RISK BLOCKED"; o.decision = "WAIT"; }
     if (s && s.status === ST.ENTRY && J) { try { const setTf = m.tf && m.tf[H.set], reg = setTf && setTf.regime;
@@ -534,7 +535,15 @@ function card(hz) { const d = data, m = d.mtf, o = m.horizons[hz], H = KEngine.C
   if (o.plan) line("Plan", o.plan); line(exSt === "READY TO EXECUTE" ? "Now" : "Waiting for", o.next ? o.next + "." : "");
   if (o.blocks.length) line("Engine blocks it", o.blocks.map(b => b.text).join("; ") + ".");
   if (s) { line("For", s.reasonsFor.join("; ") + "."); if (s.against.length) line("Against", s.against.join("; ") + "."); line("Invalid if", s.invalidIf.join("; or ") + ".");
-    if (s.empirical) line("Empirical standing", s.empirical.note + " (categorical standing, not win probability)."); }
+    if (s.empirical) line("Empirical standing", s.empirical.note + " (categorical standing, not win probability).");
+    if (s.evidenceProfile) {
+      const ep = s.evidenceProfile;
+      const imTxt = ep.buckets && ep.buckets.intermarket && (ep.buckets.intermarket.pairStrength || ep.buckets.intermarket.dxy)
+        ? [ep.buckets.intermarket.pairStrength ? ep.buckets.intermarket.pairStrength.summary : "", ep.buckets.intermarket.dxy ? ep.buckets.intermarket.dxy.summary : ""].filter(Boolean).join("; ")
+        : "";
+      if (imTxt) line("Intermarket", imTxt + " (supporting evidence only).");
+      if (ep.disagreements && ep.disagreements.length) line("Evidence notes", ep.disagreements.join("; ") + ".");
+    } }
   if (o.others && o.others.length) {
     const alts = o.others.slice(0, 3).map(x => `${x.type} ${x.side} (${(x.executionState || x.confirmationStatus || x.state).toLowerCase()}${x.rr1 != null ? ", " + x.rr1 + "R" : ""})`).join("; ");
     line("Competing on " + H.say, alts + ".");
@@ -545,9 +554,11 @@ function card(hz) { const d = data, m = d.mtf, o = m.horizons[hz], H = KEngine.C
   if (s) { const gb = el("div", "gate"), min = g && g.lossAtMinLotUsd != null && !g.blocks.some(x => x.code === "NO_BALANCE") ? ` At 0.01 lot the stop loses ${usd(g.lossAtMinLotUsd)}.` : "";
     const curTag = g && g.accountCurrency === "USC" && g.lossAccount != null ? ` (${g.lossAccount} USC cent)` : "";
     const estTag = g && g.specVerified === false ? " (estimated spec)" : "";
+    const scNote = g && g.notes ? g.notes.find(n => n.code === "CORRELATED_SCALED") : null;
+    const scTag = scNote ? ` · scaled ${Math.round((g.correlatedScaleFactor || 1) * 100)}% (correlated)` : "";
     if (p && p.taken && p.id === s.id) { gb.classList.add("ok"); gb.textContent = `Risk gate: taken on paper · ${p.lots} lots · loses ${usd(p.lossUsd)} at the stop.` + (p.lossAtMinLotUsd != null ? ` At 0.01 lot the stop loses ${usd(p.lossAtMinLotUsd)}.` : ""); }
     else if (!g) gb.textContent = "Risk gate: not loaded, so nothing is sized. Treat this as blocked.";
-    else if (g.ok) { gb.classList.add("ok"); gb.textContent = `Risk gate: allowed (${g.accountType || "standard"})${estTag} · ${g.lots} lots · loses ${usd(g.lossUsd)}${curTag} at the stop.` + min; }
+    else if (g.ok) { gb.classList.add("ok"); gb.textContent = `Risk gate: allowed (${g.accountType || "standard"})${estTag}${scTag} · ${g.lots} lots · loses ${usd(g.lossUsd)}${curTag} at the stop.` + min; }
     else { gb.classList.add("no"); gb.textContent = "Risk gate: blocked" + estTag + " · " + g.blocks.map(b => b.text).join("; ") + "." + min; }
     box.append(gb); const ev = KB.evidence(s.evidenceKey, d.symbol); let own = null; try { own = J ? J.stats()[s.evidenceKey] : null; } catch (e) {}
     line("Tested record", (ev ? cap(ev) + "." : "none in its favour. This method did not pass its backtest.") + (own ? ` On this device: ${own.n} settled paper ${own.n === 1 ? "entry" : "entries"}, ${own.note}.` : "")); }
@@ -569,6 +580,12 @@ function renderComparison(m, curHz) {
     decParts.push(`Developing: ${cmp.bestDeveloping.horizon.toUpperCase()} ${cmp.bestDeveloping.side || ""} (${cmp.bestDeveloping.executionState.toLowerCase()})`);
   }
   box.append(el("p", "creason", decParts.join(" · ") + ". " + (cmp.preferredReason || "")));
+  if (m.intermarket && (m.intermarket.dxy || m.intermarket.strongest)) {
+    const imParts = [];
+    if (m.intermarket.dxy && m.intermarket.dxy.summary) imParts.push(m.intermarket.dxy.summary);
+    if (m.intermarket.strongest && m.intermarket.weakest) imParts.push(`Strength: ${m.intermarket.strongest} strongest / ${m.intermarket.weakest} weakest`);
+    if (imParts.length) box.append(el("p", "creason", imParts.join(" · ") + " (supporting context only)."));
+  }
   if (m.tf) {
     const tfs = ["D1", "H4", "H1", "M15", "M5", "M1"].filter(t => m.tf[t]).map(t => {
       const s = m.tf[t], ind = s.indicators, dir = s.trend === "bull" ? "↑" : s.trend === "bear" ? "↓" : "→";
@@ -681,8 +698,8 @@ $("keysave").onclick = async () => { const svc = KEYS.find(x => x.id === $("keys
   keyState[svc.id] = code >= 200 && code < 300 ? "ok" : code === 400 || code === 401 || code === 403 ? "bad" : "unknown"; renderKeys();
   caption(keyState[svc.id] === "ok" ? svc.name + " accepted the key. It is ready." : keyState[svc.id] === "bad" ? svc.name + " rejected that key. Check it was copied in full, or make a new one." : "I saved the key but could not reach " + svc.name + " to check it. It will be tried when it is needed."); };
 /* risk settings: kept by KRisk in this browser only */
-function riskFill() { const on = RISK, s = on ? KRisk.settings() : null; for (const id of ["r_acct", "r_bal", "r_pct", "r_day", "r_kill"]) $(id).disabled = !on; if (!on) { $("r_note").textContent = "The risk gate did not load, so nothing is sized. Reload the app to try again."; return; }
-  $("r_acct").value = s.accountType === "cent" ? "cent" : "standard"; $("r_bal").value = s.balanceUsd == null ? "" : s.balanceUsd; $("r_pct").value = s.riskPct; $("r_day").value = s.dailyLossPct; const k = $("r_kill"); k.textContent = s.kill ? "ON · everything blocked" : "Off"; k.classList.toggle("on", s.kill); }
+function riskFill() { const on = RISK, s = on ? KRisk.settings() : null; for (const id of ["r_acct", "r_bal", "r_pct", "r_day", "r_scale", "r_kill"]) $(id).disabled = !on; if (!on) { $("r_note").textContent = "The risk gate did not load, so nothing is sized. Reload the app to try again."; return; }
+  $("r_acct").value = s.accountType === "cent" ? "cent" : "standard"; $("r_bal").value = s.balanceUsd == null ? "" : s.balanceUsd; $("r_pct").value = s.riskPct; $("r_day").value = s.dailyLossPct; $("r_scale").checked = s.allowCorrelatedScaling === true; const k = $("r_kill"); k.textContent = s.kill ? "ON · everything blocked" : "Off"; k.classList.toggle("on", s.kill); }
 const regate = () => { if (data) { process(data); render(); draw(); } };
 $("r_kill").onclick = () => { if (!RISK) return; KRisk.save({kill:!KRisk.settings().kill}); riskFill(); regate(); };
 /* paper history: the journal list, its record by kind of setup, export and clear */
@@ -700,10 +717,10 @@ $("histexport").onclick = async () => { if (!J) return; const text = J.exportTex
 let histArm = 0; $("histclear").onclick = () => { const bt = $("histclear"); if (!J) return; if (!histArm) { bt.textContent = "Tap again to clear"; bt.style.color = "var(--dn)"; histArm = setTimeout(() => { histArm = 0; bt.textContent = "Clear history"; bt.style.color = ""; }, 4000); return; }
   clearTimeout(histArm); histArm = 0; bt.textContent = "Clear history"; bt.style.color = ""; J.clear(); $("histbox").close(); regate(); caption("Paper history cleared on this device."); };
 $("feedx").onclick = () => $("feedbox").close();
-$("reload").onclick = async () => { $("reload").textContent = "Reloading…"; try { await Promise.all(["./", "kairo-core.js", "kairo-engine.js", "kairo-risk.js", "kairo-journal.js", "kairo-news.js", "kairo-knowledge.js", "kairo-data.js", "kairo-brain.js"].map(u => fetch(u, {cache:"reload"}))); } catch (e) {} location.reload(); };
+$("reload").onclick = async () => { $("reload").textContent = "Reloading…"; try { await Promise.all(["./", "kairo-core.js", "kairo-intermarket.js", "kairo-engine.js", "kairo-risk.js", "kairo-journal.js", "kairo-news.js", "kairo-knowledge.js", "kairo-data.js", "kairo-brain.js"].map(u => fetch(u, {cache:"reload"}))); } catch (e) {} location.reload(); };
 $("feed").onclick = openFeed;
 $("feedsave").onclick = () => { KBrain.setModel($("brainmodel").value); try { localStorage.setItem("kairo_voice", $("voicesel").value); } catch (e) {} pickVoice(); KBrain.reset();
-  if (RISK) { const num = id => { const v = parseFloat($(id).value); return Number.isFinite(v) && v > 0 ? v : null; }, acct = $("r_acct").value === "cent" ? "cent" : "standard"; KRisk.save({accountType:acct, accountCurrency:acct === "cent" ? "USC" : "USD", balanceUsd:num("r_bal"), riskPct:num("r_pct"), dailyLossPct:num("r_day")}); regate(); }
+  if (RISK) { const num = id => { const v = parseFloat($(id).value); return Number.isFinite(v) && v > 0 ? v : null; }, acct = $("r_acct").value === "cent" ? "cent" : "standard"; KRisk.save({accountType:acct, accountCurrency:acct === "cent" ? "USC" : "USD", balanceUsd:num("r_bal"), riskPct:num("r_pct"), dailyLossPct:num("r_day"), allowCorrelatedScaling:$("r_scale").checked === true}); regate(); }
   $("feedbox").close(); caption(KBrain.on() ? "Saved. The AI brain is on." : "Saved on this device."); };
 let clearArm = 0; $("feedclear").onclick = () => { const bt = $("feedclear"); if (!clearArm) { bt.textContent = "Tap again to remove"; bt.style.color = "var(--dn)"; bt.style.borderColor = "var(--dn)"; clearArm = setTimeout(() => { clearArm = 0; bt.textContent = "Remove all keys"; bt.style.color = bt.style.borderColor = ""; }, 4000); return; } clearTimeout(clearArm); clearArm = 0; bt.textContent = "Remove all keys"; bt.style.color = bt.style.borderColor = ""; KData.setKey(""); KBrain.setKey(""); KGoogle.setKey(""); for (const k in keyState) delete keyState[k]; KBrain.reset(); $("feedbox").close(); caption("Keys removed from this device."); };
 async function brainAsk(raw) { hush(); const id = runId; log("You", raw); setState("thinking"); caption("…");

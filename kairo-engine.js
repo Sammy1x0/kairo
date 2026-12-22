@@ -377,7 +377,172 @@ const KEngine = (() => {
 
   const confirmStageOf = status => status === STATUS.ENTRY ? "confirmed" : status === STATUS.CONFIRM ? "pending_confirmation" : status === STATUS.SETUP ? "potential_setup" : status === STATUS.INVALID ? "invalidated" : status === STATUS.MISSED ? "missed" : "none";
 
-  /* score a candidate by stage, confirmation quality, R:R, execution feasibility, cost drag, and empirical OOS standing */
+  /* Adaptive strategy-specific weights across 6 orthogonal evidence buckets (never double-count correlated indicators).
+     Intermarket and news are strictly supporting evidence, never automatic vetoes. */
+  const EVIDENCE_WEIGHTS = Object.freeze({
+    scalp: {
+      pullback: {structure:0.32, momentumTrend:0.16, execution:0.34, intermarket:0.08, news:0.04, empirical:0.06},
+      breakout: {structure:0.34, momentumTrend:0.16, execution:0.32, intermarket:0.08, news:0.04, empirical:0.06},
+      momentum: {structure:0.30, momentumTrend:0.20, execution:0.32, intermarket:0.08, news:0.04, empirical:0.06},
+      sweep:    {structure:0.36, momentumTrend:0.08, execution:0.36, intermarket:0.08, news:0.04, empirical:0.08},
+      range:    {structure:0.36, momentumTrend:0.08, execution:0.36, intermarket:0.08, news:0.04, empirical:0.08},
+    },
+    intraday: {
+      pullback: {structure:0.28, momentumTrend:0.22, execution:0.26, intermarket:0.12, news:0.04, empirical:0.08},
+      breakout: {structure:0.28, momentumTrend:0.22, execution:0.24, intermarket:0.14, news:0.04, empirical:0.08},
+      momentum: {structure:0.26, momentumTrend:0.24, execution:0.24, intermarket:0.14, news:0.04, empirical:0.08},
+      sweep:    {structure:0.34, momentumTrend:0.12, execution:0.28, intermarket:0.12, news:0.04, empirical:0.10},
+      range:    {structure:0.34, momentumTrend:0.12, execution:0.28, intermarket:0.12, news:0.04, empirical:0.10},
+    },
+    swing: {
+      pullback: {structure:0.24, momentumTrend:0.26, execution:0.18, intermarket:0.18, news:0.04, empirical:0.10},
+      breakout: {structure:0.24, momentumTrend:0.24, execution:0.18, intermarket:0.20, news:0.04, empirical:0.10},
+      momentum: {structure:0.22, momentumTrend:0.28, execution:0.16, intermarket:0.20, news:0.04, empirical:0.10},
+      sweep:    {structure:0.30, momentumTrend:0.16, execution:0.22, intermarket:0.16, news:0.04, empirical:0.12},
+      range:    {structure:0.30, momentumTrend:0.14, execution:0.24, intermarket:0.16, news:0.04, empirical:0.12},
+    },
+    position: {
+      pullback: {structure:0.20, momentumTrend:0.28, execution:0.14, intermarket:0.22, news:0.04, empirical:0.12},
+      breakout: {structure:0.20, momentumTrend:0.26, execution:0.14, intermarket:0.24, news:0.04, empirical:0.12},
+      momentum: {structure:0.18, momentumTrend:0.30, execution:0.14, intermarket:0.24, news:0.04, empirical:0.10},
+      sweep:    {structure:0.26, momentumTrend:0.18, execution:0.20, intermarket:0.20, news:0.04, empirical:0.12},
+      range:    {structure:0.26, momentumTrend:0.16, execution:0.20, intermarket:0.20, news:0.04, empirical:0.14},
+    },
+  });
+
+  function resolveIntermarketLib() {
+    if (typeof KIntermarket !== "undefined") return KIntermarket;
+    if (typeof require === "function") { try { return require("./kairo-intermarket.js"); } catch (e) {} }
+    return null;
+  }
+
+  /* Evaluate a setup across 6 orthogonal evidence buckets.
+     Returns {weights, buckets, composite, scoreDelta, disagreements, supporting, vetoApplied:false, collapsedGroups}. */
+  function evaluateEvidence(setup, R, ctx) {
+    ctx = ctx || {};
+    const clamp = v => Math.max(-1, Math.min(1, v));
+    const hz = (setup && setup.horizon) || "swing";
+    const type = (setup && setup.type) || "pullback";
+    const weights = (EVIDENCE_WEIGHTS[hz] && EVIDENCE_WEIGHTS[hz][type]) || EVIDENCE_WEIGHTS.swing.pullback;
+    const dir = setup && (setup.dir > 0 || setup.side === "buy") ? 1 : -1;
+    const want = dir > 0 ? "bull" : "bear", opp = dir > 0 ? "bear" : "bull";
+    const disagreements = [], supporting = [];
+
+    // 1. Structure & price action bucket
+    let structScore = 0.25;
+    if (setup.triggerKind === "CHoCH" || setup.triggerKind === "BOS") structScore += 0.25;
+    if (setup.strongTrigger) { structScore += 0.35; supporting.push("displacement trigger candle"); }
+    if (setup.triggerVolume && setup.triggerVolume.state === "expanding") { structScore += 0.15; supporting.push("expanding trigger volume"); }
+    else if (setup.triggerVolume && setup.triggerVolume.state === "thin") { structScore -= 0.15; disagreements.push("thin trigger volume"); }
+    structScore = clamp(structScore);
+
+    // 2. Momentum & trend bucket (collapses context/setup/daily trend + EMA20/50 + ADX/DI into ONE bucket)
+    const collapsedIndicators = [];
+    const subSignals = [];
+    const pushSig = (label, v) => { collapsedIndicators.push(label); subSignals.push(v); };
+    if (setup.withContext != null) pushSig("context_trend", setup.withContext ? 1 : -0.7);
+    if (setup.withSetup != null) pushSig("setup_trend", setup.withSetup ? 0.8 : -0.5);
+    if (setup.withDaily != null && hz !== "swing" && hz !== "position") pushSig("daily_trend", setup.withDaily ? 0.5 : -0.35);
+    const T = R && setup.triggerTf && R[setup.triggerTf];
+    if (T && T.indicators) {
+      const ti = T.indicators;
+      if (ti.priceVsEma20) pushSig("trigger_ema20", ti.priceVsEma20 === (dir > 0 ? "above" : "below") ? 0.7 : -0.5);
+      if (ti.emaSlope) pushSig("trigger_ema_slope", ti.emaSlope === want ? 0.6 : ti.emaSlope === opp ? -0.5 : 0);
+      if (ti.diDir && Number.isFinite(ti.adx)) {
+        const str = ti.adx >= 25 ? 1 : ti.adx >= 18 ? 0.6 : 0.25;
+        pushSig("trigger_adx_di", ti.diDir === want ? str : ti.diDir === opp ? -str : 0);
+      }
+    }
+    const mtScore = subSignals.length ? clamp(subSignals.reduce((a, b) => a + b, 0) / subSignals.length) : 0;
+    if (mtScore < -0.25) disagreements.push("trend/momentum indicators disagree (supporting evidence only, not a veto)");
+    else if (mtScore > 0.35) supporting.push("trend/momentum bucket aligned");
+
+    // 3. Execution feasibility & cost bucket
+    let exScore = 0;
+    const rr = Number.isFinite(setup.liveRR1) ? setup.liveRR1 : (Number.isFinite(setup.rr1) ? setup.rr1 : 1);
+    exScore += Math.min(0.6, Math.max(-0.6, (rr - 1.2) * 0.45));
+    if (Number.isFinite(setup.spreadR)) exScore += setup.spreadR <= 0.10 ? 0.25 : setup.spreadR >= 0.22 ? -0.4 : 0;
+    if (Number.isFinite(setup.spreadTrgATR)) exScore += setup.spreadTrgATR <= 0.25 ? 0.15 : setup.spreadTrgATR >= 0.50 ? -0.35 : 0;
+    if (Number.isFinite(setup.moved) && setup.moved > 0.2) exScore -= Math.min(0.35, (setup.moved - 0.2) * 0.8);
+    exScore = clamp(exScore);
+
+    // 4. Intermarket bucket (collapses currency strength + DXY into ONE bucket; supporting evidence ONLY)
+    const im = ctx.intermarket || null;
+    const imLib = im ? resolveIntermarketLib() : null;
+    const collapsedIntermarket = [];
+    let pairAlign = null, dxyAlign = null;
+    const imVals = [];
+    if (im && imLib && ctx.sym) {
+      pairAlign = im.strength ? imLib.pairStrengthAlignment(ctx.sym, dir, im.strength) : null;
+      if (pairAlign) {
+        collapsedIntermarket.push("currency_strength");
+        imVals.push(pairAlign.state === "aligned" ? Math.min(1, Math.abs(pairAlign.differential) / 1.5)
+          : pairAlign.state === "opposing" ? -Math.min(1, Math.abs(pairAlign.differential) / 1.5) : 0);
+      }
+      dxyAlign = im.dxy ? imLib.dxyAlignment(ctx.sym, dir, im.dxy) : null;
+      if (dxyAlign && dxyAlign.usdExposure !== 0) {
+        collapsedIntermarket.push("dxy");
+        imVals.push(dxyAlign.state === "aligned" ? 0.7 : dxyAlign.state === "opposing" ? -0.7 : 0);
+      }
+    }
+    const imScore = imVals.length ? clamp(imVals.reduce((a, b) => a + b, 0) / imVals.length) : 0;
+    if (imScore < -0.25) disagreements.push(`intermarket context opposes ${setup.side} (supporting evidence only)`);
+    else if (imScore > 0.25) supporting.push(`intermarket context supports ${setup.side}`);
+
+    // 5. News context bucket (KNews — supporting evidence only, never a veto)
+    let newsScore = 0;
+    const nr = ctx.newsRead || null;
+    if (nr && nr.side) {
+      if (nr.side === setup.side) { newsScore = 0.5; supporting.push("recent news lean aligns (context only)"); }
+      else { newsScore = -0.5; disagreements.push("recent news lean opposes (context only)"); }
+    }
+
+    // 6. Empirical & paper-journal bucket (KB + KJournal — supporting evidence only)
+    let empScore = 0;
+    if (setup.empirical) {
+      if (setup.empirical.tier === "validated") empScore = 0.8;
+      else if (setup.empirical.tier === "preliminary") empScore = 0.3;
+      else if (setup.empirical.tier === "rejected") empScore = -0.6;
+    }
+    const jStats = ctx.journalStats || null;
+    const jKey = setup.evidenceKey || `${hz}|${type}|${setup.withContext ? "with" : "counter"}`;
+    const jCell = jStats && jStats[jKey] ? jStats[jKey] : null;
+    if (jCell && Number.isFinite(jCell.n) && jCell.n >= 30 && Number.isFinite(jCell.avgR)) {
+      const jScore = clamp(jCell.avgR * 2);
+      empScore = empScore !== 0 ? 0.6 * empScore + 0.4 * jScore : jScore;
+    }
+    empScore = clamp(empScore);
+
+    const buckets = {
+      structure: {score:r2(structScore), weight:weights.structure},
+      momentumTrend: {score:r2(mtScore), weight:weights.momentumTrend, collapsedIndicators},
+      execution: {score:r2(exScore), weight:weights.execution},
+      intermarket: {score:r2(imScore), weight:weights.intermarket, collapsedIndicators:collapsedIntermarket, pairStrength:pairAlign, dxy:dxyAlign},
+      news: {score:r2(newsScore), weight:weights.news},
+      empirical: {score:r2(empScore), weight:weights.empirical, journalN:jCell ? jCell.n : 0},
+    };
+    const composite = r2(
+      structScore * weights.structure +
+      mtScore * weights.momentumTrend +
+      exScore * weights.execution +
+      imScore * weights.intermarket +
+      newsScore * weights.news +
+      empScore * weights.empirical
+    );
+    const scoreDelta = r2(Math.max(-25, Math.min(25, composite * 25)));
+    return {
+      weights,
+      buckets,
+      composite,
+      scoreDelta,
+      disagreements,
+      supporting,
+      vetoApplied: false,
+      collapsedGroups: ["momentumTrend", "intermarket"],
+    };
+  }
+
+  /* score a candidate by stage, confirmation quality, R:R, execution feasibility, cost drag, empirical OOS standing, and orthogonal evidence profile */
   function scoreCandidate(c, lastI, cfg, evidence, sym, hz) {
     const base = c.state === "triggered" ? (c.setup.live ? 500 : lastI - c.trig.i <= cfg.linger ? 150 : 0) : c.state === "tapped" ? 350 : c.state === "dead" ? (c.tapI >= 0 && lastI - c.deadI <= cfg.fresh ? 100 : 0) : c.state === "armed" ? 200 : 0;
     if (!base) return 0;
@@ -394,6 +559,7 @@ const KEngine = (() => {
     q -= Math.min(15, (s.ageBars || 0) * 3);
     const emp = s.empirical || assessEvidence(resolveEvidence(evidence, sym, hz || s.horizon, s.type, s.withContext));
     q += emp.scoreAdj || 0;
+    if (s.evidenceProfile && Number.isFinite(s.evidenceProfile.scoreDelta)) q += s.evidenceProfile.scoreDelta;
     return r2(q); }
 
   /* ---- one horizon ---- */
@@ -459,6 +625,14 @@ const KEngine = (() => {
       : s.status === STATUS.MISSED ? "the next setup; this one has gone"
       : s.status === STATUS.INVALID ? "a new place to trade from"
       : "nothing: this one is blocked";
+    if (s.executionState !== EXEC_STATUS.READY) {
+      const rev = s.adaptiveEntry && s.adaptiveEntry.revised ? s.adaptiveEntry.revised : null;
+      base.conditionalEntry = rev ? {entry:rev.entry, stop:rev.stop, t1:rev.t1, netRR1:rev.netRR1, source:rev.source} : null;
+      base.missingConfirmation = (s.revalidation && s.revalidation.restoreConditions && s.revalidation.restoreConditions.length) ? s.revalidation.restoreConditions[0] : base.next;
+    } else {
+      base.conditionalEntry = null;
+      base.missingConfirmation = null;
+    }
     return base; }
 
   /* entry, stop, targets and status of a triggered candidate. Levels use only bars up to the trigger bar, so they never drift. */
@@ -533,6 +707,12 @@ const KEngine = (() => {
     setupObj.spreadTrgATR = rv.spreadTrgATR;
     setupObj.liveRR1 = rv.liveRR1;
     setupObj.execEntry = rv.execEntry;
+    setupObj.evidenceProfile = evaluateEvidence(setupObj, R, ctx);
+    if (setupObj.evidenceProfile && setupObj.evidenceProfile.disagreements.length) {
+      for (const dmsg of setupObj.evidenceProfile.disagreements) {
+        if (dmsg.startsWith("intermarket") && !setupObj.against.includes(dmsg)) setupObj.against.push(dmsg);
+      }
+    }
     if (rv.blocks && rv.blocks.length) {
       for (const b of rv.blocks) if (!setupObj.blocks.some(x => x.code === b.code)) setupObj.blocks.push(b);
     }
@@ -790,7 +970,7 @@ const KEngine = (() => {
       const execSt = o.executionState || EXEC_STATUS.NO_TRADE;
       const q = stageScore(o) + (o.score ? o.score * 0.1 : 0) + (s && s.withDaily ? 10 : 0) - (s && s.spreadR ? s.spreadR * 20 : 0);
       return {horizon:hz, status:o.status, executionState:execSt, decision:o.decision || "NO TRADE", confirmationStatus:o.confirmationStatus || confirmStageOf(o.status), actionable:execSt === EXEC_STATUS.READY && !!s && !s.blocks.length,
-        side, type, score:r2(q), rr1:s ? s.rr1 : null, liveRR1:s ? s.liveRR1 : null, spreadR:s ? s.spreadR : null, spreadTrgATR:s ? s.spreadTrgATR : null, withDaily:s ? s.withDaily : null, withContext:s ? s.withContext : null,
+        side, type, score:r2(q), evidenceScore:s && s.evidenceProfile ? s.evidenceProfile.composite : null, conditionalEntry:o.conditionalEntry || null, missingConfirmation:o.missingConfirmation || null, rr1:s ? s.rr1 : null, liveRR1:s ? s.liveRR1 : null, spreadR:s ? s.spreadR : null, spreadTrgATR:s ? s.spreadTrgATR : null, withDaily:s ? s.withDaily : null, withContext:s ? s.withContext : null,
         strongTrigger:s ? s.strongTrigger : false, empiricalTier:emp ? emp.tier : null, empiricalNote:emp ? emp.note : null,
         blockCodes:(o.blocks || []).map(b => b.code)};
     }).sort((a, b) => b.score - a.score);
@@ -870,11 +1050,22 @@ const KEngine = (() => {
     const ask = Number.isFinite(opts.ask) ? opts.ask : (Number.isFinite(px) && spread > 0 ? px + spread : null);
     const spreadKnown = Number.isFinite(opts.spread) || (Number.isFinite(opts.ask) && Number.isFinite(opts.bid));
     const dataAgeSec = Number.isFinite(opts.dataAgeSec) ? opts.dataAgeSec : undefined;
-    const ctx = {cfg, sym, dg, px, ask, now, spread, dataAgeSec, frames, news:opts.news || [], evidence:opts.evidence || null, asOf:(tf, cut) => closedTo(tf, cut)};
+    const ctx = {cfg, sym, dg, px, ask, now, spread, dataAgeSec, frames, news:opts.news || [], newsRead:opts.newsRead || null, intermarket:opts.intermarket || null, journalStats:opts.journalStats || null, evidence:opts.evidence || null, asOf:(tf, cut) => closedTo(tf, cut)};
     const horizons = {}; for (const hz in cfg.horizons) horizons[hz] = opportunity(hz, R, ctx);
     const D = R.D1, lastBreak = D && D.breaks.length ? D.breaks[D.breaks.length - 1] : null;
     const comparison = compareHorizons(horizons, D ? D.trend : null), auto = comparison.preferredHorizon;
-    return {version:VERSION, config:cfg.id, symbol:sym, digits:dg, price:px, quote:{bid:px, ask, spread, spreadKnown}, spread, spreadKnown, now, tf:R, developing, horizons, auto, comparison,
+    const imLib = opts.intermarket ? resolveIntermarketLib() : null;
+    const intermarket = opts.intermarket ? {
+      dxy: opts.intermarket.dxy || null,
+      strongest: opts.intermarket.strength ? opts.intermarket.strength.strongest : null,
+      weakest: opts.intermarket.strength ? opts.intermarket.strength.weakest : null,
+      ranked: opts.intermarket.strength && Array.isArray(opts.intermarket.strength.ranked) ? opts.intermarket.strength.ranked.slice(0, 8) : [],
+      pairBuy: imLib && opts.intermarket.strength ? imLib.pairStrengthAlignment(sym, 1, opts.intermarket.strength) : null,
+      dxyBuy: imLib && opts.intermarket.dxy ? imLib.dxyAlignment(sym, 1, opts.intermarket.dxy) : null,
+      correlations: opts.intermarket.correlations || null,
+      pairsUsed: opts.intermarket.pairsUsed || [],
+    } : null;
+    return {version:VERSION, config:cfg.id, symbol:sym, digits:dg, price:px, quote:{bid:px, ask, spread, spreadKnown}, spread, spreadKnown, now, tf:R, developing, horizons, auto, comparison, intermarket,
       daily:{trend:D ? D.trend : null, level:lastBreak ? lastBreak.level : null, since:lastBreak ? lastBreak.t : null, kind:lastBreak ? lastBreak.kind : null}}; }
 
   /* ---- what to draw on one timeframe tab: only that timeframe's own structure ---- */
@@ -963,6 +1154,6 @@ const KEngine = (() => {
     return {changed:changes.length > 0, changes, headline:top ? `Reassessed: ${top.summary}.` : null};
   }
 
-  return {VERSION, CFG, STATUS, EXEC_STATUS, ENTRY_CLASS, TF_SEC, TF_SAY, TF_TAG, TFS, read, scan, events, overlay, say, reassess, revalidateEntry, assessAdaptiveEntry, compareEntryRevision, atr, pivots, session, fmt, assessEvidence, resolveEvidence};
+  return {VERSION, CFG, STATUS, EXEC_STATUS, ENTRY_CLASS, EVIDENCE_WEIGHTS, TF_SEC, TF_SAY, TF_TAG, TFS, read, scan, events, overlay, say, reassess, revalidateEntry, assessAdaptiveEntry, compareEntryRevision, evaluateEvidence, atr, pivots, session, fmt, assessEvidence, resolveEvidence};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = KEngine;

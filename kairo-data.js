@@ -76,8 +76,10 @@ const KData = (() => {
     const r = {symbol:sym, name:Kairo.NAMES[sym] || sym, digits:dg, price:lastPx, desk:Kairo.desk(raw.frames, lastPx, dg), speech:[]};
     r.candles = {}; for (const tf in raw.frames) r.candles[tf] = raw.frames[tf].slice(-(show[tf] || 192));
     const barEnd = raw.frames.M1 && raw.frames.M1.length ? raw.frames.M1[raw.frames.M1.length - 1][0] + 60 : m[m.length - 1][0] + 900;
-    r.frames = raw.frames; r.feedT = raw.broker ? (raw.feedT || sec()) : Math.min(raw.feedT || sec(), barEnd); Object.assign(r, engine(sym, raw)); try { r.move = moveOf(raw); } catch (e) { r.move = null; }
     try { r.newsRead = typeof KNews !== "undefined" ? KNews.read(sym, released(), sec()) : null; } catch (e) { r.newsRead = null; }   // context only: no status changes
+    let imSnap = null; try { imSnap = intermarketSnapshot({[sym]: raw.frames}); } catch (e) { imSnap = null; }
+    let jStats = null; try { jStats = typeof KJournal !== "undefined" ? KJournal.create().stats() : null; } catch (e) { jStats = null; }
+    r.frames = raw.frames; r.feedT = raw.broker ? (raw.feedT || sec()) : Math.min(raw.feedT || sec(), barEnd); Object.assign(r, engine(sym, raw, {intermarket:imSnap, newsRead:r.newsRead, journalStats:jStats})); r.intermarket = r.mtf && r.mtf.intermarket ? r.mtf.intermarket : imSnap; try { r.move = moveOf(raw); } catch (e) { r.move = null; }
     r.as_of_utc = new Date().toISOString().slice(0, 19).replace("T", " "); r.every = raw.broker ? (raw.live ? 60 : 300) : fast ? 15 : 120; r.broker = !!raw.broker; r.source = raw.source; r.data_age_min = Math.round((Date.now() / 1000 - m[m.length - 1][0]) / 60);
     if (r.data_age_min > 45) { r.verdict = "NO TRADE"; r.setup = null; r.speech.push("The last price bar is old, so the market is closed or the data is stale. No trade."); }
     if (d.length > 1) quotes[sym] = {symbol:sym, price:r.price, chg:Math.round((r.price / d[d.length - 2][4] - 1) * 10000) / 100, digits:dg};
@@ -90,11 +92,21 @@ const KData = (() => {
     if (!kbEv && !customEvidence) return null;
     return Object.assign({}, kbEv || {}, customEvidence || {});
   }
-  function engine(sym, raw) { const known = Number.isFinite(raw.bid) && Number.isFinite(raw.ask) && raw.ask >= raw.bid, typ = TYPICAL[sym] || 0;
+  function intermarketSnapshot(extraFrames) {
+    if (typeof KIntermarket === "undefined") return null;
+    const pool = {};
+    if (bk && bk.symbols) for (const s in bk.symbols) if (bk.symbols[s] && bk.symbols[s].frames) pool[s] = bk.symbols[s].frames;
+    for (const s in cache) if (cache[s] && cache[s].raw && cache[s].raw.frames) pool[s] = cache[s].raw.frames;
+    if (extraFrames && typeof extraFrames === "object") for (const s in extraFrames) if (extraFrames[s]) pool[s] = extraFrames[s];
+    if (!Object.keys(pool).length) return null;
+    try { return KIntermarket.analyze(pool); } catch (e) { return null; }
+  }
+  function engine(sym, raw, extraOpts) { const known = Number.isFinite(raw.bid) && Number.isFinite(raw.ask) && raw.ask >= raw.bid, typ = TYPICAL[sym] || 0;
     const spreadNote = known ? "live spread from the feed" : typ ? "typical spread" + (MEASURED.includes(sym) ? " (the broker's usual figure, not live)" : " (an assumed figure, not live)") : "spread unknown";
     if (typeof KEngine === "undefined") return {mtf:null, spreadNote};
     if (raw && raw.frames && !raw.frames.M30 && Array.isArray(raw.frames.M15) && raw.frames.M15.length >= 120) raw.frames.M30 = deriveM30(raw.frames.M15);
-    const opts = {digits:digits(sym), news:news(), evidence:evidenceFor(sym), cache:ecache[sym] || (ecache[sym] = new Map())}; if (Number.isFinite(raw.bid)) opts.bid = raw.bid; if (known) opts.spread = raw.ask - raw.bid; else opts.typicalSpread = typ;
+    const xo = extraOpts && typeof extraOpts === "object" ? extraOpts : {};
+    const opts = {digits:digits(sym), news:news(), newsRead:xo.newsRead || null, intermarket:xo.intermarket || null, journalStats:xo.journalStats || null, evidence:xo.evidence || evidenceFor(sym), cache:ecache[sym] || (ecache[sym] = new Map())}; if (Number.isFinite(raw.bid)) opts.bid = raw.bid; if (known) opts.spread = raw.ask - raw.bid; else opts.typicalSpread = typ;
     let mtf = null; try { mtf = KEngine.read(sym, raw.frames, opts); } catch (e) { mtf = null; }
     return {mtf, spreadNote}; }
   /* fast charts (M5, M1) for viewing only, when the main source has no such bars (an older broker feed). The read does not use these. */
@@ -127,6 +139,6 @@ const KData = (() => {
   const released = () => (lv && Array.isArray(lv.released) ? lv.released : []).filter(n => Array.isArray(n) && n.length >= 6).map(n => ({t:n[0], cur:String(n[1]), id:String(n[2]), actual:n[3], forecast:n[4], name:String(n[5])}));
   /* high-importance news in the next 24 hours, from the broker feed: [{t, cur, name}] soonest first */
   const news = () => (lv && Array.isArray(lv.news) ? lv.news : []).filter(n => Array.isArray(n) && n[0] * 1000 > Date.now() - 60000).map(n => ({t:n[0], cur:String(n[1]), name:String(n[2])})).sort((a, b) => a.t - b.t);
-  return {LOCAL, read, extra, tape, key, setKey, needsKey, digits, symbols, board, news, released, TYPICAL, engine, evidenceFor, setEvidence, deriveM30};
+  return {LOCAL, read, extra, tape, key, setKey, needsKey, digits, symbols, board, news, released, TYPICAL, engine, evidenceFor, setEvidence, deriveM30, intermarketSnapshot};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = KData;
