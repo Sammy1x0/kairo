@@ -214,3 +214,74 @@ test("Track 10 E2E flow: KData -> KEngine -> KRisk -> KJournal -> KB -> KBrain p
   assert.match(html, /\(estimated spec\)/);
   assert.doesNotMatch(html, /\.innerHTML\s*=/);
 });
+
+test("Real-world USDCHF.c case study (screenshot observations, not live bars): compares 0.86584 vs 0.86620, flags premature limit fill & M1-only recovery", () => {
+  const spread = 0.00014; // 1.4 pips reference spread
+  const R = {
+    D1:  { tf: "D1",  trend: "bull", atrLast: 0.00646, indicators: { ema20Slope: "rising", priceVsEma20: "above", adx: 66.49, plusDI: 19.97, minusDI: 4.61, diDir: "bull", diStrength: "strong" } },
+    H4:  { tf: "H4",  trend: "bull", atrLast: 0.00182, zones: [{ kind: "demand", lo: 0.86450, hi: 0.86500, broken: false }], sweeps: [], indicators: { ema20Slope: "flat", priceVsEma20: "at", adx: 12.16, plusDI: 13.85, minusDI: 14.12, diDir: "neutral", diStrength: "weak" } },
+    H1:  { tf: "H1",  trend: "bear", atrLast: 0.00100, sweeps: [], indicators: { ema20Slope: "falling", priceVsEma20: "below", adx: 16.93, plusDI: 12.44, minusDI: 18.74, diDir: "bear", diStrength: "weak" } },
+    M15: { tf: "M15", trend: null,   atrLast: 0.00040, indicators: { ema20Slope: "flat", priceVsEma20: "at", adx: 17.74, plusDI: 19.20, minusDI: 17.44, diDir: "bull", diStrength: "weak" } },
+    M1:  { tf: "M1",  trend: "bull", atrLast: 0.00008, indicators: { ema20Slope: "rising", priceVsEma20: "above", adx: 25.04, plusDI: 24.43, minusDI: 10.62, diDir: "bull", diStrength: "strong" } },
+  };
+  const origSetup = baseSetup({
+    id: "USDCHF.c|swing|pullback|buy|orig",
+    entry: 0.86584,
+    stop: 0.86375,
+    stopChart: 0.86375,
+    t1: 0.87315,
+    t1Chart: 0.87315,
+    riskChart: 0.00209,
+    risk: 0.00223,
+    spread,
+    triggerLevel: 0.86670,
+    moved: 0,
+  });
+  const cmp = KEngine.compareEntryRevision(origSetup, 0.86620, R, {
+    px: 0.86635,
+    ask: 0.86635 + spread,
+    spread,
+    now: NOW,
+    dataAgeSec: 30,
+    dg: 5,
+    orderType: "limit",
+  });
+  assert.equal(cmp.verdict, "WORSE_UNCONFIRMED");
+  assert.equal(cmp.priceWorse, true);
+  assert.equal(cmp.structuralBacking, false);
+  assert.equal(cmp.preliminaryLtfOnly, true);
+  assert.equal(cmp.prematureFillRisk, true);
+  assert.ok(cmp.revNetRR1 < cmp.origNetRR1);
+  assert.equal(cmp.stopSetupATR, 1.35); // 24.5 / 18.2 H4 ATR (NOT D1 ATR)
+  assert.equal(cmp.revisedRevalidation.executionState, KEngine.EXEC_STATUS.REVALIDATE);
+  assert.equal(cmp.revisedRevalidation.adaptiveEntry.classification, KEngine.ENTRY_CLASS.AWAITING_RECONFIRM);
+
+  // Separate M1 scalp check: 1.4 pip spread vs 0.8 pip M1 ATR = 175% -> SPREAD_VOL blocked
+  const scalpRv = KEngine.revalidateEntry(
+    baseSetup({ horizon: "scalp", entry: 0.86620, stop: 0.86590, stopChart: 0.86590, t1: 0.86680, t1Chart: 0.86680, risk: 0.00044, riskChart: 0.00030, triggerLevel: 0.86610, moved: 0 }),
+    R,
+    { px: 0.86635, ask: 0.86635 + spread, spread, now: NOW, dataAgeSec: 15, dg: 5 }
+  );
+  assert.equal(scalpRv.ready, false);
+  assert.ok(scalpRv.blocks.some(b => b.code === "SPREAD_VOL"));
+
+  // USC cent account sizing on 967.72 USC ($9.6772) at 1% max risk
+  const riskRes = KRisk.evaluate(
+    { ...origSetup, entry: 0.86620, riskChart: 0.00245, risk: 0.00259, executionState: "READY TO EXECUTE" },
+    {
+      symbol: "USDCHF.c",
+      now: NOW,
+      spread,
+      spreadKnown: false,
+      dataAgeSec: 30,
+      settings: { balanceUsc: 967.72, riskPct: 1, accountType: "cent", accountCurrency: "USC" },
+    }
+  );
+  assert.equal(riskRes.ok, true);
+  assert.equal(riskRes.accountCurrency, "USC");
+  assert.equal(riskRes.specVerified, false);
+  assert.ok(riskRes.notes.some(n => n.code === "SPEC_ESTIMATED"));
+  assert.equal(riskRes.lots, 0.03);
+  assert.ok(riskRes.lossAccount >= 8.9 && riskRes.lossAccount <= 9.1); // ~8.97 USC (0.93% of 967.72 USC)
+  assert.equal(riskRes.lossAtMinLotUsd, 0.03);
+});

@@ -192,7 +192,8 @@ test("Track 9 scenarios 9 & 11: JustMarkets USC cent vs standard USD sizing, SPE
   assert.equal(centRes.accountCurrency, "USC");
   assert.equal(centRes.executionState, "READY TO EXECUTE");
   assert.ok(centRes.lots > 0.01 && centRes.lossUsd <= 1.0);
-  assert.equal(centRes.lossAccount, Math.round(centRes.lossUsd * 100 * 100) / 100);
+  assert.ok(Math.abs(centRes.lossAccount - centRes.lossUsd * 100) <= 1.0);
+  assert.equal(centRes.lossAccount, 98.42);
 
   // Missing brokerSpec when requireVerifiedSpec: true blocks live sizing
   const missSpec = KRisk.evaluate(readySetup, {

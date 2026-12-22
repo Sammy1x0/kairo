@@ -83,23 +83,31 @@ Ran `node backtest/public_history.mjs --provider yahoo --symbols GBPUSD,EURUSD,X
      - `KBrain.context()` exposes `adaptive_entry` and `spec_verified`; `KB.read()` announces non-`KEEP_ORIGINAL` entry assessments.
   4. **Track 9 Live Pages Verification**: Confirmed `https://sammy1x0.github.io/kairo/` built and serving Track 9 (`c989477`, `r_acct=1`, `revalidate=1`, `cent=3`).
 
-## Modified / Added Files (Track 10)
+- **Real-World `USDCHF.c` JustMarkets Standard Cent Case Study (Verified)**:
+  - Screenshot observations evaluated (explicitly distinct from live feed bars): `967.72 USC` (`$9.6772`), Buy Limit revised `0.86584 → 0.86620`, SL `0.86375`, TP `0.87315`, `0.01` lot, D1 bull (`ADX 66.49`, ATR `64.6` pips), H4 bull/consolidating (`ADX 12.16`, ATR `18.2` pips, support `0.86450–0.86500`), H1 weak bear (`ADX 16.93`), M15 recovering (`ADX 17.74`), M1 bull (`ADX 25.04`, ATR `0.8` pips).
+  - **Findings**: Revising `0.86584 → 0.86620` is `WORSE_UNCONFIRMED` (risk increases `20.9 → 24.5` pips, net R:R drops while `H1` remains bearish); `M1` recovery is preliminary only (`preliminaryLtfOnly: true`); stop is structurally well-sized for `H4` (`1.35× H4 ATR`, `0.38× D1 ATR`); resting Buy Limit carries `prematureFillRisk: true`; `M1` scalp is blocked by `SPREAD_VOL` (`175%` of M1 ATR at `1.4`-pip reference spread). Estimated cent risk at `0.01` lot is `~2.99 USC` (`0.31%`); max 1% sizing is `0.03` lot (`~8.97 USC`, `0.93%`).
+  - **Two surgical fixes applied**:
+    1. Added `ENTRY_CLASS.AWAITING_RECONFIRM` (so revalidation without a valid revised zone no longer mislabels as `BETTER ENTRY DEVELOPING`) and exported `KEngine.compareEntryRevision(originalSetup, revisedEntry, R, ctx)`.
+    2. Computed `KRisk` `lossAccount` and `lossPct` from unrounded `rawLossUsd` (fixing cent rounding drift, e.g., `98.42 USC` vs `98 USC`).
+
+## Modified / Added Files (Track 10 + Case Study)
 - `kairo-engine.js`
 - `kairo-risk.js`
 - `index.html`
 - `kairo-brain.js`
 - `kairo-knowledge.js`
+- `tests/track9.test.mjs`
 - `tests/track10.test.mjs` (new)
 - `CHECKPOINT.md`
 - `KAIRO_HANDOFF.md`
 
 ## Test Results
-- `node --test tests/*.test.mjs`: **41/41 passing** (Tracks 1–9: 38/38 on full run; Track 10: 3/3 after live timestamp fix in E2E fixture).
+- `node --test tests/*.test.mjs`: **42/42 passing** (Track 9 cent precision assertion updated from `98` to exact `98.42 USC`; Track 9+10: `8/8` passing).
 
 ## Known Limitations & Release Status
 - Live order execution remains **disabled (`paper only`)**.
-- No strategy has passed out-of-sample validation (`OOS n >= 30`, `Holdout n >= 15`, positive net expectancy).
-- Live JustMarkets `brokerSpec` (`contractSize`, `tickSize`, `tickValue`, `tickValueCurrency`) is supported directly when supplied; without it, `KRisk` clearly tags sizing with `SPEC_ESTIMATED` (and blocks when `requireVerifiedSpec: true`).
+- Case-study indicator values came from user-reported screenshots, not live feed candles or live JustMarkets bid/ask quotes/symbol specs (`SPEC_ESTIMATED` tagged when live `brokerSpec` is absent).
+- No strategy has passed full out-of-sample validation (`OOS n >= 30`, `Holdout n >= 15`, positive net expectancy).
 
 ## Continuation Reference
-Review settled paper-journal trades in `KJournal` or run `node backtest/public_history.mjs --provider yahoo --symbols GBPUSD,EURUSD,XAUUSD` when fresher windows accumulate. Never alter production strategy parameters based on small samples.
+Review settled paper-journal trades in `KJournal` or supply live JustMarkets `brokerSpec` (`contractSize`, `tickSize`, `tickValue`, `tickValueCurrency`) to `KRisk.evaluate()`. Never alter production strategy parameters based on small samples.

@@ -127,7 +127,7 @@ const KRisk = (() => {
         if (Number.isFinite(maxLot)) steps = Math.min(steps, Math.floor(maxLot / step));
         const lots = Math.round(steps * step * 1e4) / 1e4;
         if (lots < minLot) block("MIN_LOT", `the smallest lot, ${minLot}, would risk ${money(k * minSteps * dist)} USD; the limit for this trade is ${money(budget)}, and I never round a size up`);
-        else { out.lots = lots; out.lossUsd = r2(steps * k * dist); out.lossAccount = isCent ? r2(out.lossUsd * 100) : out.lossUsd; out.lossPct = r2(100 * out.lossUsd / equity); } } }
+        else { const rawLossUsd = steps * k * dist; out.lots = lots; out.lossUsd = r2(rawLossUsd); out.lossAccount = isCent ? r2(rawLossUsd * 100) : out.lossUsd; out.lossPct = r2(100 * rawLossUsd / equity); } } }
     /* behaviour */
     if (now != null && fin(j.lastLossT) && st.cooldownMin > 0) { const left = st.cooldownMin * 60 - (now - j.lastLossT);
       if (left > 0) block("COOLDOWN", `the last paper trade lost; wait ${Math.max(1, Math.ceil(left / 60))} more minutes before the next one`); }

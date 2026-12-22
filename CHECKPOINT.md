@@ -34,12 +34,16 @@ Updated: 2026-12-21
   - `kairo-risk.js`: `balanceUsc`, `tickValueCurrency`, `centConversionApplied`, `specVerified`, and `SPEC_ESTIMATED` note (prevents double cent conversion).
   - `index.html`, `kairo-brain.js`, `kairo-knowledge.js`: Entry assessment, conditional revised entry, `(estimated spec)` tag, `adaptive_entry`/`spec_verified` in `KBrain.context()`, zero DOM XSS sinks.
   - Verified live Pages built at Track 9 (`c989477`) and full E2E pipeline (`KData -> KEngine -> KRisk -> KJournal -> KB -> KBrain`).
+- **Real-world `USDCHF.c` Case Study (Verified — `42/42` total)**:
+  - `kairo-engine.js`: added `ENTRY_CLASS.AWAITING_RECONFIRM` and `KEngine.compareEntryRevision()` (`preliminaryLtfOnly`, `prematureFillRisk`, `WORSE_UNCONFIRMED` verdict).
+  - `kairo-risk.js`: fixed USC cent rounding drift by computing `lossAccount` / `lossPct` from unrounded `rawLossUsd`.
+  - Added reproducible `USDCHF.c` screenshot-based regression test in `tests/track10.test.mjs`.
 
 ## Validation Command
 ```bash
 node --test tests/*.test.mjs
 ```
-(`41/41` passing)
+(`42/42` passing)
 
 ## Details & Next Steps
 See `KAIRO_HANDOFF.md` and `AGENTS.md`.

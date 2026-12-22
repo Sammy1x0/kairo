@@ -42,6 +42,7 @@ const KEngine = (() => {
     FAILED_BREAKOUT:"FAILED BREAKOUT",
     ENTRY_MISSED:"ENTRY MISSED",
     PRICE_CHASING:"PRICE CHASING",
+    AWAITING_RECONFIRM:"AWAITING RECONFIRMATION",
     SETUP_INVALIDATED:"SETUP INVALIDATED",
   });
   /* The champion configuration. Every number was fixed before any backtest of this engine was run (pre-registration). */
@@ -700,7 +701,7 @@ const KEngine = (() => {
       if (rev) {
         return {classification:ENTRY_CLASS.BETTER_DEVELOPING, action:"REVISE_CONDITIONAL", original, revised:rev, reason:`original entry requires revalidation; conditional entry developing at ${rev.source} (${f(rev.entry)}, ${rev.netRR1}R vs original ${rv.liveRR1}R)`};
       }
-      return {classification:ENTRY_CLASS.BETTER_DEVELOPING, action:"AWAIT_CONFIRMATION", original, revised:null, reason:`original confirmation weakened; keep entry paused until ${rv.restoreConditions[0] || "fresh trigger confirmation"}`};
+      return {classification:ENTRY_CLASS.AWAITING_RECONFIRM, action:"AWAIT_CONFIRMATION", original, revised:null, reason:`original confirmation weakened; keep entry paused until ${rv.restoreConditions[0] || "fresh trigger confirmation"}`};
     }
     if (rv.ready === true) {
       const hasSweep = setup.type === "sweep" && ((T && T.sweeps && T.sweeps.length > 0) || (S && S.sweeps && S.sweeps.length > 0));
@@ -709,7 +710,73 @@ const KEngine = (() => {
       if (Number.isFinite(setup.moved) && setup.moved < -0.02) return {classification:ENTRY_CLASS.NORMAL_PULLBACK, action:"KEEP_ORIGINAL", original, revised:null, reason:`normal pullback within intact confirmation; original entry remains valid`};
       return {classification:ENTRY_CLASS.ORIGINAL_VALID, action:"KEEP_ORIGINAL", original, revised:null, reason:`current price, momentum, spread, and net R:R support the original entry`};
     }
-    return {classification:ENTRY_CLASS.BETTER_DEVELOPING, action:"AWAIT_CONFIRMATION", original, revised:null, reason:`entry blocked by current conditions; wait before acting`};
+    return {classification:ENTRY_CLASS.AWAITING_RECONFIRM, action:"AWAIT_CONFIRMATION", original, revised:null, reason:`entry blocked by current conditions; wait before acting`};
+  }
+
+  /* Compare a manually or adaptively revised entry against the original setup, checking structural backing,
+     executable net R:R after spread, preliminary LTF-only recovery, and premature resting limit-order fill risk. */
+  function compareEntryRevision(originalSetup, revisedEntry, R, ctx) {
+    ctx = ctx || {};
+    const cfg = ctx.cfg || CFG, hz = originalSetup.horizon, H = cfg.horizons[hz] || CFG.horizons.swing;
+    const dg = ctx.dg == null ? 5 : ctx.dg, f = v => fmt(v, dg);
+    const dir = originalSetup.dir > 0 || originalSetup.side === "buy" ? 1 : -1;
+    const want = dir > 0 ? "bull" : "bear", opp = dir > 0 ? "bear" : "bull";
+    const spread = Number.isFinite(ctx.spread) ? Math.max(0, ctx.spread) : (Number.isFinite(originalSetup.spread) ? originalSetup.spread : 0);
+    const S = R && R[H.set], T = R && R[H.trg];
+    const wS = S && Number.isFinite(S.atrLast) && S.atrLast > 0 ? S.atrLast : null;
+    const origRiskC = dir * (originalSetup.entry - originalSetup.stopChart);
+    const revRiskC = dir * (revisedEntry - originalSetup.stopChart);
+    const origNetRR1 = origRiskC + spread > 0 ? r2((dir * (originalSetup.t1Chart - originalSetup.entry) - spread) / (origRiskC + spread)) : 0;
+    const revNetRR1 = revRiskC + spread > 0 ? r2((dir * (originalSetup.t1Chart - revisedEntry) - spread) / (revRiskC + spread)) : 0;
+    const revSetup = {...originalSetup, entry:revisedEntry, riskChart:revRiskC, risk:revRiskC + spread, rr1:revNetRR1};
+    const rvOrig = revalidateEntry(originalSetup, R, ctx);
+    const rvRev = revalidateEntry(revSetup, R, ctx);
+    const stopSetupATR = wS ? r2(revRiskC / wS) : null;
+    const wantZone = dir > 0 ? "demand" : "supply";
+    const structuralBacking = Boolean(S && Array.isArray(S.zones) && S.zones.some(z => z && !z.broken && z.kind === wantZone && revisedEntry >= z.lo && revisedEntry <= z.hi));
+    const priceWorse = dir * (revisedEntry - originalSetup.entry) > 0;
+    const entryDelta = Math.round((revisedEntry - originalSetup.entry) * 1e5) / 1e5;
+    const ltfBull = ["M15", "M5", "M1"].some(tf => { const X = R && R[tf]; return X && (X.trend === want || (X.indicators && X.indicators.diDir === want && X.indicators.adx >= 20)); });
+    const trgOpposing = Boolean(T && (T.trend === opp || (T.indicators && T.indicators.diDir === opp)));
+    const preliminaryLtfOnly = (hz === "swing" || hz === "position") && ltfBull && trgOpposing;
+    const isLimit = ctx.orderType === "limit";
+    const prematureFillRisk = isLimit && !rvRev.ready;
+    const prematureFillWarning = prematureFillRisk
+      ? `a resting ${originalSetup.side} limit at ${f(revisedEntry)} can execute before ${TF_SAY[H.trg]} confirmation returns, filling into ongoing opposing pressure`
+      : null;
+
+    let verdict = "IMPROVED_PENDING_CONFIRM";
+    let summary = "";
+    if (rvRev.executionState === EXEC_STATUS.INVALID || !(revRiskC > 0)) {
+      verdict = "INVALID";
+      summary = `revised entry ${f(revisedEntry)} is invalid relative to stop ${f(originalSetup.stop)}`;
+    } else if (rvRev.ready && structuralBacking) {
+      verdict = "BETTER_STRUCTURAL";
+      summary = `revised entry ${f(revisedEntry)} sits inside an unbroken ${TF_SAY[H.set]} ${wantZone} zone with active ${TF_SAY[H.trg]} confirmation`;
+    } else if (priceWorse && !rvRev.ready && !structuralBacking) {
+      verdict = rvRev.adaptiveEntry && rvRev.adaptiveEntry.classification === ENTRY_CLASS.PRICE_CHASING ? "WORSE_CHASING" : "WORSE_UNCONFIRMED";
+      summary = `revised entry ${f(revisedEntry)} pays a worse price than ${f(originalSetup.entry)} (net ${revNetRR1}R vs ${origNetRR1}R) without fresh ${TF_SAY[H.trg]} confirmation or ${TF_SAY[H.set]} zone backing`;
+    } else {
+      verdict = "IMPROVED_PENDING_CONFIRM";
+      summary = `revised entry ${f(revisedEntry)} awaits ${TF_SAY[H.trg]} confirmation before execution`;
+    }
+    return {
+      verdict,
+      summary,
+      entryDelta,
+      priceWorse,
+      structuralBacking,
+      origNetRR1,
+      revNetRR1,
+      origRiskChart:Math.round(origRiskC * 1e5) / 1e5,
+      revRiskChart:Math.round(revRiskC * 1e5) / 1e5,
+      stopSetupATR,
+      preliminaryLtfOnly,
+      prematureFillRisk,
+      prematureFillWarning,
+      originalRevalidation:rvOrig,
+      revisedRevalidation:rvRev,
+    };
   }
 
   const session = t => { const h = new Date(t * 1000).getUTCHours(); return h < 7 ? "Asia" : h < 12 ? "London" : h < 16 ? "Overlap" : h < 21 ? "New York" : "Late"; };
@@ -896,6 +963,6 @@ const KEngine = (() => {
     return {changed:changes.length > 0, changes, headline:top ? `Reassessed: ${top.summary}.` : null};
   }
 
-  return {VERSION, CFG, STATUS, EXEC_STATUS, ENTRY_CLASS, TF_SEC, TF_SAY, TF_TAG, TFS, read, scan, events, overlay, say, reassess, revalidateEntry, assessAdaptiveEntry, atr, pivots, session, fmt, assessEvidence, resolveEvidence};
+  return {VERSION, CFG, STATUS, EXEC_STATUS, ENTRY_CLASS, TF_SEC, TF_SAY, TF_TAG, TFS, read, scan, events, overlay, say, reassess, revalidateEntry, assessAdaptiveEntry, compareEntryRevision, atr, pivots, session, fmt, assessEvidence, resolveEvidence};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = KEngine;
