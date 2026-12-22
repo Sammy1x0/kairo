@@ -11,17 +11,18 @@
 "use strict";
 const KRisk = (() => {
   const KEY = "kairo_risk";
-  const defaults = Object.freeze({balanceUsd:null, riskPct:1, dailyLossPct:3, maxDrawdownPct:20, cooldownMin:30, maxOpen:1, kill:false, dayOffsetHrs:0});
+  const defaults = Object.freeze({balanceUsd:null, riskPct:1, dailyLossPct:3, maxDrawdownPct:20, cooldownMin:30, maxOpen:1, kill:false, dayOffsetHrs:0, accountType:"standard", accountCurrency:"USD"});
   /* the ceilings of config/risk_policy.json (1% a trade, 2% open in total, 3% a day, 20% drawdown halt). Settings on the device can only
      tighten them; loosening a limit is a deliberate change to that file, recorded in RESEARCH_STATUS.md, not a field in the app. */
   const CAP = Object.freeze({riskPct:1, dailyLossPct:3, maxDrawdownPct:20, maxOpen:2});
-  /* dollars per 1.0 of price move at 0.01 lot: the same table as LOT in kairo-core.js */
+  /* dollars per 1.0 of price move at 0.01 standard lot: the same table as LOT in kairo-core.js */
   const LOT = Object.freeze({XAUUSD:1, BTCUSD:.01, EURUSD:1000, GBPUSD:1000, AUDUSD:1000, NZDUSD:1000});
   const GROUPS = [["EURUSD", "GBPUSD", "AUDUSD", "NZDUSD", "XAUUSD"], ["USDCHF", "USDCAD", "USDJPY"]];
   const STALE = Object.freeze({scalp:150, intraday:480, swing:2700, position:21600});   // seconds; the same limits as KEngine.CFG.horizons[*].staleSec
-  const MIN_LOT = 0.01, NEWS_SEC = 1800, MIN_STOP_SPREADS = 3;
+  const MIN_LOT = 0.01, CENT_FACTOR = 0.01, NEWS_SEC = 1800, MIN_STOP_SPREADS = 3;
   const fin = Number.isFinite, r2 = v => Math.round(v * 100) / 100;
-  const norm = s => String(s || "").toUpperCase().replace(/[^A-Z].*$/, "");                // EURUSD.m -> EURUSD
+  const norm = s => String(s || "").toUpperCase().replace(/[^A-Z].*$/, "");                // USDCHF.c, EURUSD.m -> USDCHF, EURUSD
+  const isCentSuffix = s => /\.c$/i.test(String(s || "").trim());
   /* USDJPY, USDCAD, USDCHF pay in the other currency, converted at the current price */
   const usdPer = (sym, px) => { const s = norm(sym); return LOT[s] || (/^USD/.test(s) && px > 0 ? 1000 / px : null); };
   const groupOf = sym => { const s = norm(sym); return GROUPS.find(g => g.includes(s)) || null; };
@@ -39,20 +40,29 @@ const KRisk = (() => {
 
   function clean(o) { o = o || {}; const d = defaults, pos = (v, def) => fin(Number(v)) && v !== null && v !== "" && Number(v) > 0 ? Number(v) : def;
     const off = fin(Number(o.dayOffsetHrs)) && o.dayOffsetHrs !== null && o.dayOffsetHrs !== "" ? Math.max(-12, Math.min(14, Number(o.dayOffsetHrs))) : d.dayOffsetHrs;
+    const acctType = o.accountType === "cent" ? "cent" : "standard";
+    const acctCur = o.accountCurrency === "USC" || acctType === "cent" ? "USC" : "USD";
     return {balanceUsd:pos(o.balanceUsd, null), riskPct:Math.min(CAP.riskPct, pos(o.riskPct, d.riskPct)), dailyLossPct:Math.min(CAP.dailyLossPct, pos(o.dailyLossPct, d.dailyLossPct)), maxDrawdownPct:Math.min(CAP.maxDrawdownPct, pos(o.maxDrawdownPct, d.maxDrawdownPct)),
       cooldownMin:fin(Number(o.cooldownMin)) && o.cooldownMin !== null && o.cooldownMin !== "" && Number(o.cooldownMin) >= 0 ? Number(o.cooldownMin) : d.cooldownMin,
-      maxOpen:Math.min(CAP.maxOpen, Math.max(1, Math.floor(pos(o.maxOpen, d.maxOpen)))), kill:o.kill === true, dayOffsetHrs:off}; }
+      maxOpen:Math.min(CAP.maxOpen, Math.max(1, Math.floor(pos(o.maxOpen, d.maxOpen)))), kill:o.kill === true, dayOffsetHrs:off, accountType:acctType, accountCurrency:acctCur}; }
   const store = () => { try { return typeof localStorage !== "undefined" ? localStorage : null; } catch (e) { return null; } };
   function settings() { const s = store(); let raw = null; try { raw = s ? JSON.parse(s.getItem(KEY) || "null") : null; } catch (e) { raw = null; } return clean(Object.assign({}, defaults, raw || {})); }
   function save(obj) { const out = clean(Object.assign({}, settings(), obj || {})), s = store(); try { if (s) s.setItem(KEY, JSON.stringify(out)); } catch (e) { /* storage full or blocked: the settings still apply to this call */ } return out; }
 
   function evaluate(setup, state) { state = state || {}; const st = clean(Object.assign({}, defaults, state.settings || {})), j = state.journal || {}, blocks = [], notes = [];
-    const out = {ok:false, blocks, notes, lots:null, lossUsd:null, lossPct:null, lossAtMinLotUsd:null, lossAtMinLotPct:null, usdPerUnit:null};
+    const rawSym = state.symbol || String(setup && setup.id || "").split("|")[0];
+    const spec = state.brokerSpec && typeof state.brokerSpec === "object" ? state.brokerSpec : null;
+    const accountType = spec && spec.accountType ? spec.accountType : (state.settings && state.settings.accountType) ? st.accountType : (isCentSuffix(rawSym) ? "cent" : st.accountType);
+    const accountCurrency = spec && spec.accountCurrency ? spec.accountCurrency : (accountType === "cent" ? "USC" : st.accountCurrency);
+    const isCent = accountType === "cent" || accountCurrency === "USC";
+    const out = {ok:false, blocks, notes, lots:null, lossUsd:null, lossAccount:null, lossPct:null, lossAtMinLotUsd:null, lossAtMinLotPct:null, usdPerUnit:null, accountType, accountCurrency, contractSize:spec && fin(spec.contractSize) ? spec.contractSize : null, executionState:"RISK BLOCKED"};
     const block = (code, text) => blocks.push({code, text});
     if (!setup) { block("NO_SETUP", "there is no confirmed setup to size"); return out; }
-    const sym = norm(state.symbol || String(setup.id || "").split("|")[0]), now = fin(state.now) ? state.now : null, dir = setup.dir > 0 || setup.side === "buy" ? 1 : -1;
+    const sym = norm(rawSym), now = fin(state.now) ? state.now : null, dir = setup.dir > 0 || setup.side === "buy" ? 1 : -1;
     if (st.kill) block("KILL", "the kill switch is on, so nothing is allowed until you turn it off");
-    if (setup.status && setup.status !== "ENTRY CONFIRMED") block("STATUS", `the engine does not show a confirmed entry here (${String(setup.status).toLowerCase()})`);
+    if (setup.executionState && setup.executionState !== "READY TO EXECUTE") block("STATUS", `execution readiness is ${String(setup.executionState).toLowerCase()}, not ready to execute`);
+    else if (setup.status && setup.status !== "ENTRY CONFIRMED") block("STATUS", `the engine does not show a confirmed entry here (${String(setup.status).toLowerCase()})`);
+    if (state.requireVerifiedSpec === true && !spec) block("SPEC_MISSING", "broker symbol specifications (contract size, tick value, volume step) are missing; unverified live sizing is blocked");
     /* data */
     const limit = STALE[setup.horizon] || STALE.scalp;
     if (!fin(state.dataAgeSec)) block("STALE", "I cannot tell how old the price data is");
@@ -71,21 +81,45 @@ const KRisk = (() => {
     /* news */
     if (now != null) for (const n of state.news || []) { if (!n || !fin(n.t) || !n.cur || !sym.includes(String(n.cur).toUpperCase()) || Math.abs(n.t - now) > NEWS_SEC) continue;
       const m = Math.round(Math.abs(n.t - now) / 60); block("NEWS", `big ${n.cur} news ${n.t > now ? "in " + Math.max(1, m) + " minutes" : m + " minutes ago"}${n.name ? ": " + n.name : ""}`); break; }
-    /* money */
-    const k = priceOk ? usdPer(sym, setup.entry) : null; out.usdPerUnit = k;
+    /* money: broker-aware sizing (supports JustMarkets USC cent accounts & explicit brokerSpec) */
+    const minLot = spec && fin(spec.minLot) && spec.minLot > 0 ? spec.minLot : MIN_LOT;
+    const step = spec && fin(spec.volumeStep) && spec.volumeStep > 0 ? spec.volumeStep : 0.01;
+    const maxLot = spec && fin(spec.maxLot) && spec.maxLot > 0 ? spec.maxLot : Infinity;
+    let k = null; // USD per 1.0 price move per 1 volume step
+    if (priceOk) {
+      if (spec && fin(spec.tickSize) && spec.tickSize > 0 && fin(spec.tickValue) && spec.tickValue > 0) {
+        const valPerUnitLot = spec.tickValue / spec.tickSize;
+        const usdValPerUnitLot = accountCurrency === "USC" ? valPerUnitLot / 100 : valPerUnitLot;
+        k = usdValPerUnitLot * step;
+      } else {
+        const baseK = usdPer(sym, setup.entry);
+        if (baseK != null) {
+          if (spec && fin(spec.contractSize) && spec.contractSize > 0) {
+            const stdContract = sym === "XAUUSD" ? 100 : sym === "BTCUSD" ? 1 : 100000;
+            k = baseK * (spec.contractSize / stdContract) * (step / 0.01);
+          } else {
+            k = baseK * (isCent ? CENT_FACTOR : 1) * (step / 0.01);
+          }
+        }
+      }
+    }
+    out.usdPerUnit = k;
     if (priceOk && !k) block("SYMBOL", `I do not know what one lot of ${sym || "this symbol"} is worth in dollars, so I cannot size it`);
-    if (k && dist > 0) out.lossAtMinLotUsd = r2(k * dist);
+    const minSteps = Math.max(1, Math.round(minLot / step));
+    if (k && dist > 0) out.lossAtMinLotUsd = r2(k * minSteps * dist);
     const bal = st.balanceUsd, equity = fin(j.equityUsd) && bal != null ? Math.min(j.equityUsd, bal) : bal;
-    if (bal == null) block("NO_BALANCE", out.lossAtMinLotUsd != null ? `no account balance entered, so I cannot size this; at 0.01 lot the stop would cost about ${money(out.lossAtMinLotUsd)} dollars` : "no account balance entered, so I cannot size this");
+    if (bal == null) block("NO_BALANCE", out.lossAtMinLotUsd != null ? `no account balance entered, so I cannot size this; at ${minLot} lot the stop would cost about ${money(out.lossAtMinLotUsd)} USD` : "no account balance entered, so I cannot size this");
     else { if (out.lossAtMinLotUsd != null) out.lossAtMinLotPct = r2(100 * out.lossAtMinLotUsd / equity);
       const dayLimit = equity * st.dailyLossPct / 100, lostToday = fin(j.todayLossUsd) ? Math.max(0, j.todayLossUsd) : 0;
       if (lostToday >= dayLimit) block("DAILY_LOSS", `today's paper loss is ${money(lostToday)} dollars, at the daily limit of ${money(dayLimit)}; stop for today`);
       if (fin(j.peakBalanceUsd) && j.peakBalanceUsd > 0) { const dd = 100 * (j.peakBalanceUsd - equity) / j.peakBalanceUsd;
         if (dd >= st.maxDrawdownPct) block("DRAWDOWN", `the account is ${r2(dd)} percent below its peak; the limit is ${st.maxDrawdownPct}`); }
       if (k && dist > 0) { const budget = Math.max(0, Math.min(equity * st.riskPct / 100, dayLimit - lostToday));          // only ever smaller, never larger
-        const steps = Math.floor(Math.round(budget / (dist * k) * 1e9) / 1e9), lots = Math.round(steps) / 100;
-        if (lots < MIN_LOT) block("MIN_LOT", `the smallest lot, 0.01, would risk ${money(k * dist)} dollars; the limit for this trade is ${money(budget)}, and I never round a size up`);
-        else { out.lots = lots; out.lossUsd = r2(steps * k * dist); out.lossPct = r2(100 * out.lossUsd / equity); } } }
+        let steps = Math.floor(Math.round(budget / (dist * k) * 1e9) / 1e9);
+        if (Number.isFinite(maxLot)) steps = Math.min(steps, Math.floor(maxLot / step));
+        const lots = Math.round(steps * step * 1e4) / 1e4;
+        if (lots < minLot) block("MIN_LOT", `the smallest lot, ${minLot}, would risk ${money(k * minSteps * dist)} USD; the limit for this trade is ${money(budget)}, and I never round a size up`);
+        else { out.lots = lots; out.lossUsd = r2(steps * k * dist); out.lossAccount = isCent ? r2(out.lossUsd * 100) : out.lossUsd; out.lossPct = r2(100 * out.lossUsd / equity); } } }
     /* behaviour */
     if (now != null && fin(j.lastLossT) && st.cooldownMin > 0) { const left = st.cooldownMin * 60 - (now - j.lastLossT);
       if (left > 0) block("COOLDOWN", `the last paper trade lost; wait ${Math.max(1, Math.ceil(left / 60))} more minutes before the next one`); }
@@ -93,9 +127,11 @@ const KRisk = (() => {
     if (clash) block("CORRELATED", clash.same ? `there is already an open paper position on ${sym}` : clash.cur ? `there is already an open paper position on ${clash.symbol} with the same ${clash.cur} direction as ${sym}` : `there is already an open paper position on ${clash.symbol}, which moves with ${sym}`);
     else if (open.length >= st.maxOpen) block("MAX_OPEN", `${open.length} paper position${open.length === 1 ? " is" : "s are"} already open; the limit is ${st.maxOpen}`);
     if (setup.id && Array.isArray(j.ids) && j.ids.includes(setup.id)) block("DUPLICATE", "this exact setup has already been taken");
-    out.ok = !blocks.length; if (!out.ok) { out.lots = null; out.lossUsd = null; out.lossPct = null; }
+    out.ok = !blocks.length;
+    out.executionState = out.ok ? "READY TO EXECUTE" : "RISK BLOCKED";
+    if (!out.ok) { out.lots = null; out.lossUsd = null; out.lossAccount = null; out.lossPct = null; }
     return out; }
 
-  return {KEY, defaults, LOT, GROUPS, STALE, MIN_LOT, settings, save, evaluate, usdPer, groupOf, currencies, exposureClash, norm};
+  return {KEY, defaults, LOT, GROUPS, STALE, MIN_LOT, CENT_FACTOR, settings, save, evaluate, usdPer, groupOf, currencies, exposureClash, norm, isCentSuffix};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = KRisk;

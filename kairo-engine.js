@@ -20,6 +20,19 @@ const KEngine = (() => {
   const TFS = ["D1", "H4", "H1", "M30", "M15", "M5", "M1"];
   const STATUS = {SCAN:"SCANNING MARKET", SETUP:"WAITING FOR SETUP", CONFIRM:"WAITING FOR CONFIRMATION", ENTRY:"ENTRY CONFIRMED", MISSED:"ENTRY MISSED",
     INVALID:"SETUP INVALIDATED", MANAGE:"MANAGE POSITION", EXIT:"EXIT CONDITION MET", NONE:"NO TRADE"};
+  const EXEC_STATUS = Object.freeze({
+    POTENTIAL:"POTENTIAL SETUP",
+    AWAITING_CONFIRM:"AWAITING CONFIRMATION",
+    CONFIRMED_WAIT:"CONFIRMED — AWAITING ENTRY",
+    READY:"READY TO EXECUTE",
+    WEAKENED:"CONFIRMATION WEAKENED",
+    REVALIDATE:"REVALIDATION REQUIRED",
+    MISSED:"ENTRY MISSED",
+    EXPIRED:"SETUP EXPIRED",
+    INVALID:"SETUP INVALIDATED",
+    RISK_BLOCKED:"RISK BLOCKED",
+    NO_TRADE:"NO TRADE",
+  });
   /* The champion configuration. Every number was fixed before any backtest of this engine was run (pre-registration). */
   const CFG = Object.freeze({
     id:"champion-1",
@@ -37,10 +50,10 @@ const KEngine = (() => {
     minRR:1.0, fallbackRR:2.0, minStopSpread:3.0, targetMode:"nearest",                      // nearest: the first obstacle must leave 1 R of room or the setup is blocked; beyond: aim at the first obstacle that does
     levelTol:0.3, erTrend:0.35, erRange:0.20,
     horizons:{
-      scalp:   {ctx:"M15", set:"M5",  trg:"M1", timeStop:45,  hold:[5, 30],       staleSec:150,   maxStopATR:2.0, say:"scalp"},
-      intraday:{ctx:"H1",  set:"M15", trg:"M5", timeStop:60,  hold:[30, 300],     staleSec:480,   maxStopATR:2.5, say:"intraday"},
-      swing:   {ctx:"D1",  set:"H4",  trg:"H1", timeStop:120, hold:[360, 7200],   staleSec:2700,  maxStopATR:3.0, say:"swing"},
-      position:{ctx:"D1",  set:"D1",  trg:"H4", timeStop:48,  hold:[2880, 20160], staleSec:21600, maxStopATR:3.5, say:"position"},
+      scalp:   {ctx:"M15", set:"M5",  trg:"M1", timeStop:45,  hold:[5, 30],       staleSec:150,   maxStopATR:2.0, maxSpreadTrgATR:0.50, say:"scalp"},
+      intraday:{ctx:"H1",  set:"M15", trg:"M5", timeStop:60,  hold:[30, 300],     staleSec:480,   maxStopATR:2.5, maxSpreadTrgATR:0.45, say:"intraday"},
+      swing:   {ctx:"D1",  set:"H4",  trg:"H1", timeStop:120, hold:[360, 7200],   staleSec:2700,  maxStopATR:3.0, maxSpreadTrgATR:0.35, say:"swing"},
+      position:{ctx:"D1",  set:"D1",  trg:"H4", timeStop:48,  hold:[2880, 20160], staleSec:21600, maxStopATR:3.5, maxSpreadTrgATR:0.30, say:"position"},
     },
   });
   const fmt = (x, dg) => Number(x).toLocaleString("en-US", {minimumFractionDigits:dg, maximumFractionDigits:dg, useGrouping:dg <= 2});
@@ -102,9 +115,90 @@ const KEngine = (() => {
     let er = NaN; if (n > cfg.rangeN) { let path = 0; for (let i = n - cfg.rangeN + 1; i < n; i++) path += Math.abs(b[i][4] - b[i-1][4]); er = path > 0 ? Math.abs(b[last][4] - b[n - cfg.rangeN][4]) / path : 0; }
     const av = a.filter(Number.isFinite), atrPct = av.length > 50 ? Math.round(100 * av.filter(v => v <= wLast).length / av.length) : null;
     const volume = barVolumeDiag(b, last);
+    const indicators = calcIndicators(b, wLast);
     return {tf, n, bars:b, atr:a, atrLast:wLast, lastT:n ? b[last][0] : null, trend:bias, swings, breaks, breakAt, sweeps, zones, fvgs, boxes, box:boxes.length ? boxes[boxes.length - 1] : null,
-      levels:levels.filter(x => x.n >= 2), liqH, liqL, flipUp:sh ? sh.p : null, flipDown:sl ? sl.p : null, volume,
+      levels:levels.filter(x => x.n >= 2), liqH, liqL, flipUp:sh ? sh.p : null, flipDown:sl ? sl.p : null, volume, indicators,
       regime:{er:Number.isFinite(er) ? r2(er) : null, trend:!Number.isFinite(er) ? null : er >= cfg.erTrend ? "trend" : er <= cfg.erRange ? "range" : "mixed", atrPct, vol:atrPct == null ? null : atrPct >= 75 ? "volatile" : atrPct <= 25 ? "quiet" : "normal", volState:volume ? volume.state : null}}; }
+
+  /* Strictly causal EMA series on bar close */
+  function emaSeries(bars, period) {
+    const n = bars.length, out = new Array(n).fill(NaN);
+    if (n < period) return out;
+    let sum = 0;
+    for (let i = 0; i < period; i++) sum += bars[i][4];
+    let prev = sum / period;
+    out[period - 1] = prev;
+    const k = 2 / (period + 1);
+    for (let i = period; i < n; i++) {
+      prev = bars[i][4] * k + prev * (1 - k);
+      out[i] = prev;
+    }
+    return out;
+  }
+
+  /* Strictly causal Wilder ADX, +DI, -DI over closed bars */
+  function adxCalc(bars, n = 14) {
+    const len = bars.length;
+    if (len < n * 2 + 1) return {adx:null, plusDI:null, minusDI:null, diDir:null, diStrength:null};
+    const tr = new Array(len).fill(0), pdm = new Array(len).fill(0), mdm = new Array(len).fill(0);
+    for (let i = 1; i < len; i++) {
+      const up = bars[i][2] - bars[i - 1][2], dn = bars[i - 1][3] - bars[i][3];
+      pdm[i] = up > dn && up > 0 ? up : 0;
+      mdm[i] = dn > up && dn > 0 ? dn : 0;
+      tr[i] = Math.max(bars[i][2] - bars[i][3], Math.abs(bars[i][2] - bars[i - 1][4]), Math.abs(bars[i][3] - bars[i - 1][4]));
+    }
+    let sTR = 0, sP = 0, sM = 0;
+    for (let i = 1; i <= n; i++) { sTR += tr[i]; sP += pdm[i]; sM += mdm[i]; }
+    const dxs = [];
+    let pdi = sTR > 0 ? 100 * sP / sTR : 0, mdi = sTR > 0 ? 100 * sM / sTR : 0;
+    dxs.push(pdi + mdi > 0 ? 100 * Math.abs(pdi - mdi) / (pdi + mdi) : 0);
+    for (let i = n + 1; i < len; i++) {
+      sTR = sTR - sTR / n + tr[i];
+      sP = sP - sP / n + pdm[i];
+      sM = sM - sM / n + mdm[i];
+      pdi = sTR > 0 ? 100 * sP / sTR : 0;
+      mdi = sTR > 0 ? 100 * sM / sTR : 0;
+      dxs.push(pdi + mdi > 0 ? 100 * Math.abs(pdi - mdi) / (pdi + mdi) : 0);
+    }
+    if (dxs.length < n) return {adx:null, plusDI:r2(pdi), minusDI:r2(mdi), diDir:null, diStrength:null};
+    let adx = 0;
+    for (let i = 0; i < n; i++) adx += dxs[i];
+    adx /= n;
+    for (let i = n; i < dxs.length; i++) adx = (adx * (n - 1) + dxs[i]) / n;
+    const diDir = pdi > mdi + 1 ? "bull" : mdi > pdi + 1 ? "bear" : "neutral";
+    const diStrength = adx >= 25 ? "strong" : adx >= 18 ? "moderate" : "weak";
+    return {adx:r2(adx), plusDI:r2(pdi), minusDI:r2(mdi), diDir, diStrength};
+  }
+
+  function calcIndicators(bars, atrLast) {
+    const n = bars.length;
+    if (!n) return {ema20:null, ema50:null, ema20Slope:null, priceVsEma20:null, adx:null, plusDI:null, minusDI:null, diDir:null, diStrength:null, momentum:null};
+    const e20 = emaSeries(bars, 20), e50 = emaSeries(bars, 50), last = n - 1, c = bars[last][4];
+    const ema20 = Number.isFinite(e20[last]) ? e20[last] : null;
+    const ema50 = Number.isFinite(e50[last]) ? e50[last] : null;
+    let ema20Slope = null, priceVsEma20 = null;
+    if (ema20 != null && last >= 3 && Number.isFinite(e20[last - 3])) {
+      const diff = ema20 - e20[last - 3], thr = Number.isFinite(atrLast) && atrLast > 0 ? 0.05 * atrLast : 0;
+      ema20Slope = diff > thr ? "rising" : diff < -thr ? "falling" : "flat";
+    }
+    if (ema20 != null) {
+      const tol = Number.isFinite(atrLast) && atrLast > 0 ? 0.03 * atrLast : 0;
+      priceVsEma20 = c > ema20 + tol ? "above" : c < ema20 - tol ? "below" : "at";
+    }
+    const dx = adxCalc(bars, 14);
+    let momDir = "neutral", pressure = "balanced", momState = "steady";
+    if (dx.diDir === "bull" && ema20Slope !== "falling") momDir = "bull";
+    else if (dx.diDir === "bear" && ema20Slope !== "rising") momDir = "bear";
+    else if (ema20Slope === "rising" && priceVsEma20 === "above") momDir = "bull";
+    else if (ema20Slope === "falling" && priceVsEma20 === "below") momDir = "bear";
+    pressure = momDir === "bull" ? "buyers" : momDir === "bear" ? "sellers" : "balanced";
+    if (n >= 5) {
+      const recent = (Math.abs(bars[last][4] - bars[last][1]) + Math.abs(bars[last - 1][4] - bars[last - 1][1])) / 2;
+      const prior = (Math.abs(bars[last - 2][4] - bars[last - 2][1]) + Math.abs(bars[last - 3][4] - bars[last - 3][1]) + Math.abs(bars[last - 4][4] - bars[last - 4][1])) / 3;
+      if (prior > 0) momState = recent > prior * 1.25 ? "accelerating" : recent < prior * 0.75 ? "decelerating" : "steady";
+    }
+    return {ema20, ema50, ema20Slope, priceVsEma20, adx:dx.adx, plusDI:dx.plusDI, minusDI:dx.minusDI, diDir:dx.diDir, diStrength:dx.diStrength, momentum:{dir:momDir, state:momState, pressure}};
+  }
 
   /* Strictly causal optional tick-volume diagnostic at closed bar idx using only prior closed bars (no self-dilution). */
   function barVolumeDiag(bars, idx) {
@@ -292,12 +386,13 @@ const KEngine = (() => {
 
   /* ---- one horizon ---- */
   function opportunity(hz, R, ctx) { const {cfg, sym, dg, px, now, spread, frames, asOf, news, evidence} = ctx, H = cfg.horizons[hz], f = v => fmt(v, dg);
-    const C = R[H.ctx], S = R[H.set], T = R[H.trg], D = R.D1, base = {horizon:hz, tfs:{context:H.ctx, setup:H.set, trigger:H.trg}, status:STATUS.NONE, confirmationStatus:"none", id:null, setup:null, plan:null, next:null, blocks:[], steps:[], others:[], score:0};
+    const C = R[H.ctx], S = R[H.set], T = R[H.trg], D = R.D1;
+    const base = {horizon:hz, tfs:{context:H.ctx, setup:H.set, trigger:H.trg}, status:STATUS.NONE, executionState:EXEC_STATUS.NO_TRADE, thesisState:"none", triggerState:"none", decision:"NO TRADE", confirmationStatus:"none", id:null, setup:null, plan:null, next:null, blocks:[], steps:[], others:[], score:0};
     const miss = [H.ctx, H.set, H.trg].filter(tf => !R[tf]); if (miss.length) { base.blocks.push({code:"DATA", text:`not enough ${miss.map(t => TF_SAY[t]).join(" and ")} bars for the ${H.say} read`}); base.confirmationStatus = "blocked"; return base; }
     const live = frames[H.trg], age = now - live[live.length - 1][0] - TF_SEC[H.trg];
     base.dataAgeSec = Math.max(0, Math.round(now - live[live.length - 1][0])); base.trend = {daily:D ? D.trend : null, context:C.trend, setup:S.trend, trigger:T.trend};
     base.steps = [{name:`${TF_SAY[H.ctx]} trend is clear`, done:!!C.trend}, {name:"a place to trade from", done:false}, {name:"price reaches it", done:false}, {name:`${TF_SAY[H.trg]} close confirms the turn`, done:false}, {name:"costs and targets leave room", done:false}, {name:"still close enough to enter", done:false}];
-    if (age > H.staleSec) { base.blocks.push({code:"STALE", text:`the last ${TF_SAY[H.trg]} bar is ${Math.round((now - live[live.length - 1][0]) / 60)} minutes old, so the market is closed or the data is late`}); base.confirmationStatus = "blocked"; return base; }
+    if (age > H.staleSec) { base.blocks.push({code:"STALE", text:`the last ${TF_SAY[H.trg]} bar is ${Math.round((now - live[live.length - 1][0]) / 60)} minutes old, so the market is closed or the data is late`}); base.confirmationStatus = "blocked"; base.executionState = EXEC_STATUS.NO_TRADE; return base; }
     const cs = []; const extra = [];
     if (D && D.n && hz !== "swing" && hz !== "position") { const y = D.bars[D.n - 1], from = y[0] + TF_SEC.D1; extra.push({dir:1, p:y[3], from, name:"yesterday's low", key:"pdl" + y[0]}, {dir:-1, p:y[2], from, name:"yesterday's high", key:"pdh" + y[0]}); }
     for (const dir of [1, -1]) { candSweep(S, T, dir, cfg, cs, extra); candPullback(S, T, dir, cfg, cs); candBreakout(S, T, dir, cfg, cs); candMomentum(S, T, dir, cfg, cs); candRange(S, T, dir, cfg, cs); }
@@ -311,6 +406,8 @@ const KEngine = (() => {
       for (const c of [...liveBuys, ...liveSells]) {
         c.setup.blocks.push({code:"CONTRADICTION", text:"opposing buy and sell triggers are active at the same time on this horizon"});
         c.setup.status = STATUS.NONE;
+        c.setup.executionState = EXEC_STATUS.NO_TRADE;
+        if (c.setup.revalidation) { c.setup.revalidation.ready = false; c.setup.revalidation.executionState = EXEC_STATUS.NO_TRADE; }
       }
     }
     for (const c of cs) c.score = scoreCandidate(c, lastI, cfg, evidence, sym, hz);
@@ -326,23 +423,30 @@ const KEngine = (() => {
       ordered.push(c);
     }
     const pick = ordered[0]; base.score = pick ? pick.score : 0;
-    base.others = ordered.slice(1, 6).map(c => ({type:c.type, side:c.dir > 0 ? "buy" : "sell", state:c.state, where:c.where, status:c.setup ? c.setup.status : null, confirmationStatus:c.setup ? (c.setup.blocks.length ? "blocked" : confirmStageOf(c.setup.status)) : c.state === "tapped" ? "pending_confirmation" : c.state === "armed" ? "potential_setup" : "invalidated", score:c.score, rr1:c.setup ? c.setup.rr1 : null, spreadR:c.setup ? c.setup.spreadR : null}));
-    if (!pick) { base.status = STATUS.SCAN; base.confirmationStatus = "none"; base.next = `a ${TF_SAY[H.set]} zone, range or swept level to work from`; return base; }
+    base.others = ordered.slice(1, 6).map(c => ({type:c.type, side:c.dir > 0 ? "buy" : "sell", state:c.state, where:c.where, status:c.setup ? c.setup.status : null, executionState:c.setup ? c.setup.executionState : c.state === "tapped" ? EXEC_STATUS.AWAITING_CONFIRM : c.state === "armed" ? EXEC_STATUS.POTENTIAL : EXEC_STATUS.INVALID, confirmationStatus:c.setup ? (c.setup.blocks.length ? "blocked" : c.setup.executionState === EXEC_STATUS.REVALIDATE ? "revalidation_required" : c.setup.executionState === EXEC_STATUS.WEAKENED ? "confirmation_weakened" : confirmStageOf(c.setup.status)) : c.state === "tapped" ? "pending_confirmation" : c.state === "armed" ? "potential_setup" : "invalidated", score:c.score, rr1:c.setup ? c.setup.rr1 : null, spreadR:c.setup ? c.setup.spreadR : null}));
+    if (!pick) { base.status = STATUS.SCAN; base.executionState = EXEC_STATUS.NO_TRADE; base.confirmationStatus = "none"; base.next = `a ${TF_SAY[H.set]} zone, range or swept level to work from`; return base; }
     const side = pick.dir > 0 ? "buy" : "sell", tfT = TF_SAY[H.trg];
     base.id = `${sym}|${hz}|${pick.type}|${side}|${pick.state === "triggered" ? T.bars[pick.trig.i][0] : pick.key}`;
     base.steps[1].done = true; base.steps[2].done = pick.tapI >= 0 || pick.state === "triggered"; base.steps[3].done = pick.state === "triggered";
     const flip = pick.dir > 0 ? T.flipUp : T.flipDown, area = pick.lo === pick.hi ? f(pick.lo) : `${f(pick.lo)} to ${f(pick.hi)}`;
-    if (pick.state === "dead") { base.status = STATUS.INVALID; base.confirmationStatus = "invalidated"; base.next = "a new place to trade from"; base.plan = `The ${side} idea at the ${pick.where} (${area}) failed: a ${tfT} candle closed through it.`; return base; }
-    if (pick.state === "armed") { base.status = STATUS.SETUP; base.confirmationStatus = "potential_setup"; base.candidate = {type:pick.type, side, where:pick.where, lo:pick.lo, hi:pick.hi};
+    if (pick.state === "dead") { base.status = STATUS.INVALID; base.executionState = EXEC_STATUS.INVALID; base.thesisState = "invalidated"; base.triggerState = "invalidated"; base.decision = "NO TRADE"; base.confirmationStatus = "invalidated"; base.next = "a new place to trade from"; base.plan = `The ${side} idea at the ${pick.where} (${area}) failed: a ${tfT} candle closed through it.`; return base; }
+    if (pick.state === "armed") { base.status = STATUS.SETUP; base.executionState = EXEC_STATUS.POTENTIAL; base.thesisState = "developing"; base.triggerState = "armed"; base.decision = "WAIT"; base.confirmationStatus = "potential_setup"; base.candidate = {type:pick.type, side, where:pick.where, lo:pick.lo, hi:pick.hi};
       base.next = `price to reach ${area}`; base.plan = `If price comes to the ${pick.where} at ${area} and a ${tfT} candle then closes ${pick.dir > 0 ? "above" : "below"} its last swing, that is a ${H.say} ${side}.`; return base; }
-    if (pick.state === "tapped") { base.status = STATUS.CONFIRM; base.confirmationStatus = "pending_confirmation"; base.candidate = {type:pick.type, side, where:pick.where, lo:pick.lo, hi:pick.hi, trigger:flip};
+    if (pick.state === "tapped") { base.status = STATUS.CONFIRM; base.executionState = EXEC_STATUS.AWAITING_CONFIRM; base.thesisState = "valid"; base.triggerState = "pending"; base.decision = "WAIT"; base.confirmationStatus = "pending_confirmation"; base.candidate = {type:pick.type, side, where:pick.where, lo:pick.lo, hi:pick.hi, trigger:flip};
       base.next = pick.waiting === "reclaim" ? `a ${tfT} close back ${pick.dir > 0 ? "above" : "below"} ${f(pick.lo)}` : flip != null ? `a ${tfT} close ${pick.dir > 0 ? "above" : "below"} ${f(flip)}` : `a new ${tfT} swing, then a close beyond it`;
       base.plan = `Price is at the ${pick.where} (${area}). I need ${base.next} before it is a ${side}.`; return base; }
     const s = pick.setup; base.setup = s; base.status = s.status; base.blocks = s.blocks;
-    base.confirmationStatus = s.blocks.length ? "blocked" : confirmStageOf(s.status);
-    base.steps[4].done = !s.blocks.length; base.steps[5].done = s.status === STATUS.ENTRY || (s.status === STATUS.NONE && s.live);
+    base.executionState = s.executionState; base.thesisState = s.thesisState; base.triggerState = s.triggerState;
+    base.decision = s.executionState === EXEC_STATUS.READY ? (s.side === "buy" ? "BUY" : "SELL") : (s.executionState === EXEC_STATUS.REVALIDATE || s.executionState === EXEC_STATUS.WEAKENED || s.executionState === EXEC_STATUS.CONFIRMED_WAIT ? "WAIT" : "NO TRADE");
+    base.confirmationStatus = s.blocks.length ? "blocked" : s.executionState === EXEC_STATUS.REVALIDATE ? "revalidation_required" : s.executionState === EXEC_STATUS.WEAKENED ? "confirmation_weakened" : confirmStageOf(s.status);
+    base.steps[4].done = !s.blocks.length; base.steps[5].done = s.executionState === EXEC_STATUS.READY || (s.status === STATUS.NONE && s.live);
     const nb = (news || []).find(n => sym.includes(n.cur) && Math.abs(n.t - now) <= 1800); if (nb) s.against.push(`big ${nb.cur} news ${nb.t > now ? "in " + Math.max(1, Math.round((nb.t - now) / 60)) + " minutes" : Math.round((now - nb.t) / 60) + " minutes ago"}: ${nb.name}`);
-    base.next = s.status === STATUS.ENTRY ? `enter no worse than ${f(s.entryMax)}` : s.status === STATUS.MISSED ? "the next setup; this one has gone" : s.status === STATUS.INVALID ? "a new place to trade from" : "nothing: this one is blocked";
+    base.next = s.executionState === EXEC_STATUS.READY ? `enter no worse than ${f(s.entryMax)}`
+      : (s.executionState === EXEC_STATUS.REVALIDATE || s.executionState === EXEC_STATUS.WEAKENED) && s.revalidation && s.revalidation.restoreConditions.length ? s.revalidation.restoreConditions[0]
+      : s.executionState === EXEC_STATUS.EXPIRED ? "a fresh setup; this one expired"
+      : s.status === STATUS.MISSED ? "the next setup; this one has gone"
+      : s.status === STATUS.INVALID ? "a new place to trade from"
+      : "nothing: this one is blocked";
     return base; }
 
   /* entry, stop, targets and status of a triggered candidate. Levels use only bars up to the trigger bar, so they never drift. */
@@ -400,14 +504,124 @@ const KEngine = (() => {
     invalidIf.push(`price ${dir > 0 ? "falls to" : "rises to"} ${f(stop)}`, `not at the first target within ${H.timeStop} ${TF_SAY[H.trg]} candles`);
     const evidenceKey = `${hz}|${c.type}|${withContext ? "with" : "counter"}`;
     const empirical = assessEvidence(resolveEvidence(evidence, sym, hz, c.type, withContext));
-    return {type:c.type, side, dir, horizon:hz, status, live, blocks, id:`${sym}|${hz}|${c.type}|${side}|${tb[0]}`,
+    const setupObj = {type:c.type, side, dir, horizon:hz, status, live, blocks, id:`${sym}|${hz}|${c.type}|${side}|${tb[0]}`,
       contextTf:H.ctx, setupTf:H.set, triggerTf:H.trg, withContext, withSetup, withDaily, trendFollowing:withContext, where:c.where, zone:{lo:c.lo, hi:c.hi},
       confirmedT:cut, triggerBarT:tb[0], ageBars, ageSec:Math.max(0, Math.round(ctx.now - cut)),
       entry, entryMax, stop, stopChart, t1:dir > 0 ? t1.p : t1.p + spread, t1Chart:t1.p, t1Name:t1.name, t2:dir > 0 ? t2.p : t2.p + spread, t2Chart:t2.p, t2Name:t2.name, fallbackTarget:fallback,
       risk:Rm, riskChart, stopSetATR, spread, spreadR:Rm > 0 ? r2(spread / Rm) : null, rr1:r2(rr1), rr2:r2(rr2), moved:r2(moved),
       timeStopBars:H.timeStop, expiresT:cut + H.timeStop * TF_SEC[H.trg], holdMin:H.hold, session:session(cut),
       regime:{setup:Sx.regime, context:Cx.regime}, strongTrigger:!!c.trig.br.disp, triggerKind:c.trig.br.kind, triggerLevel:c.trig.br.level,
-      triggerVolume, evidenceKey, empirical, reasonsFor:forIt, against, invalidIf}; }
+      triggerVolume, evidenceKey, empirical, reasonsFor:forIt, against, invalidIf, historicalConfirmed:true, _hitStop:hitStop, _hitT1:hitT1, _trigI:c.trig.i};
+    const rv = revalidateEntry(setupObj, R, {cfg, px, ask:ctx.ask, spread, now:ctx.now, dataAgeSec:ctx.dataAgeSec, dg});
+    setupObj.revalidation = rv;
+    setupObj.executionState = rv.executionState;
+    setupObj.thesisState = rv.thesisState;
+    setupObj.triggerState = rv.triggerState;
+    setupObj.spreadTrgATR = rv.spreadTrgATR;
+    setupObj.liveRR1 = rv.liveRR1;
+    setupObj.execEntry = rv.execEntry;
+    if (rv.blocks && rv.blocks.length) {
+      for (const b of rv.blocks) if (!setupObj.blocks.some(x => x.code === b.code)) setupObj.blocks.push(b);
+    }
+    if (rv.executionState === EXEC_STATUS.REVALIDATE || rv.executionState === EXEC_STATUS.WEAKENED) {
+      setupObj.status = STATUS.CONFIRM;
+      setupObj.live = false;
+      for (const ct of rv.contradictions) if (!setupObj.against.includes(ct)) setupObj.against.push(ct);
+    } else if (rv.executionState === EXEC_STATUS.EXPIRED) {
+      setupObj.status = STATUS.MISSED;
+      setupObj.live = false;
+    } else if (rv.executionState === EXEC_STATUS.NO_TRADE && setupObj.status === STATUS.ENTRY) {
+      setupObj.status = STATUS.NONE;
+      setupObj.live = false;
+    }
+    return setupObj; }
+
+  /* Centralized dynamic entry revalidation: separates historical confirmation from current execution readiness. */
+  function revalidateEntry(setup, R, ctx) {
+    ctx = ctx || {};
+    const cfg = ctx.cfg || CFG, hz = setup.horizon, H = cfg.horizons[hz] || CFG.horizons.swing;
+    const dg = ctx.dg == null ? 5 : ctx.dg, f = v => fmt(v, dg);
+    const dir = setup.dir > 0 || setup.side === "buy" ? 1 : -1, want = dir > 0 ? "bull" : "bear", opp = dir > 0 ? "bear" : "bull";
+    const px = Number.isFinite(ctx.px) ? ctx.px : setup.entry;
+    const spread = Number.isFinite(ctx.spread) ? Math.max(0, ctx.spread) : (Number.isFinite(setup.spread) ? setup.spread : 0);
+    const ask = Number.isFinite(ctx.ask) ? ctx.ask : px + spread;
+    const now = Number.isFinite(ctx.now) ? ctx.now : setup.confirmedT;
+    const T = R && R[H.trg], S = R && R[H.set], C = R && R[H.ctx];
+    const blocks = [], contradictions = [], restoreConditions = [], invalidateConditions = [];
+    const spreadTrgATR = spread > 0 && T && Number.isFinite(T.atrLast) && T.atrLast > 0 ? r2(spread / T.atrLast) : null;
+    if (spreadTrgATR != null && Number.isFinite(H.maxSpreadTrgATR) && spreadTrgATR > H.maxSpreadTrgATR) {
+      blocks.push({code:"SPREAD_VOL", text:`spread is ${Math.round(spreadTrgATR * 100)}% of ${TF_SAY[H.trg]} ATR (limit ${Math.round(H.maxSpreadTrgATR * 100)}%); execution cost dominates movement`});
+    }
+    // Live executable price & net R:R (avoid double-counting spread: ask for BUY, bid for SELL)
+    const execEntry = dir > 0 ? ask : px;
+    const liveRisk = dir > 0 ? (execEntry - setup.stopChart) : (setup.stop - execEntry);
+    const liveReward = dir > 0 ? (setup.t1Chart - execEntry) : (execEntry - setup.t1);
+    const liveRR1 = liveRisk > 0 ? r2(liveReward / liveRisk) : 0;
+
+    if (Number.isFinite(ctx.dataAgeSec) && ctx.dataAgeSec > H.staleSec) {
+      blocks.push({code:"STALE", text:`price data is ${Math.round(ctx.dataAgeSec / 60)} minutes old (limit ${Math.round(H.staleSec / 60)}m)`});
+      return {ready:false, executionState:EXEC_STATUS.NO_TRADE, thesisState:"unknown", triggerState:"stale", spreadTrgATR, liveRR1, execEntry, blocks, contradictions:["market data is stale"], restoreConditions:["wait for fresh market data"], invalidateConditions:[`price reaches stop at ${f(setup.stop)}`]};
+    }
+    if (setup._hitStop || (dir > 0 ? px <= setup.stopChart : px >= setup.stop)) {
+      return {ready:false, executionState:EXEC_STATUS.INVALID, thesisState:"invalidated", triggerState:"invalidated", spreadTrgATR, liveRR1, execEntry, blocks, contradictions:["stop level reached"], restoreConditions:["wait for a new setup"], invalidateConditions:[`stop at ${f(setup.stop)} breached`]};
+    }
+    if (Number.isFinite(setup.expiresT) && now > setup.expiresT) {
+      return {ready:false, executionState:EXEC_STATUS.EXPIRED, thesisState:"expired", triggerState:"expired", spreadTrgATR, liveRR1, execEntry, blocks, contradictions:["setup time window expired"], restoreConditions:["wait for a fresh setup"], invalidateConditions:[]};
+    }
+    if (setup._hitT1 || (setup.ageBars != null && setup.ageBars > cfg.fresh) || (setup.moved != null && setup.moved > cfg.chase)) {
+      return {ready:false, executionState:EXEC_STATUS.MISSED, thesisState:"valid", triggerState:"missed", spreadTrgATR, liveRR1, execEntry, blocks, contradictions:["entry window passed or price ran away"], restoreConditions:["wait for a fresh pullback or new setup"], invalidateConditions:[`price reaches stop at ${f(setup.stop)}`]};
+    }
+
+    // Check confirmation integrity against original trigger level and strategy-relevant sub-timeframes
+    const trigLvl = Number.isFinite(setup.triggerLevel) ? setup.triggerLevel : setup.entry;
+    const wT = T && Number.isFinite(T.atrLast) && T.atrLast > 0 ? T.atrLast : 0;
+    let closedBackThrough = false;
+    if (T && Array.isArray(T.bars) && Number.isInteger(setup._trigI)) {
+      for (let u = setup._trigI + 1; u < T.bars.length; u++) {
+        const b = T.bars[u];
+        if (dir > 0 ? b[4] < trigLvl : b[4] > trigLvl) { closedBackThrough = true; break; }
+      }
+    }
+    const priceBackThrough = dir * (trigLvl - px) > 0.15 * wT;
+    const adversePullback = Number.isFinite(setup.moved) && setup.moved < -0.20;
+    const tInd = T && T.indicators;
+    const trgContra = !!(T && (T.trend === opp || (tInd && tInd.diDir === opp && tInd.priceVsEma20 === (dir > 0 ? "below" : "above"))));
+    const subMap = {swing:["M15", "M5"], position:["H1", "M15"], intraday:["M1"], scalp:[]};
+    const subTfs = subMap[hz] || [];
+    const oppSubs = [];
+    for (const stf of subTfs) {
+      const X = R && R[stf];
+      if (!X) continue;
+      const xInd = X.indicators;
+      if (X.trend === opp || (xInd && xInd.diDir === opp && Number.isFinite(xInd.adx) && xInd.adx >= 20)) oppSubs.push(stf);
+    }
+
+    invalidateConditions.push(`price reaches stop at ${f(setup.stop)}`);
+    if (closedBackThrough || priceBackThrough || (adversePullback && (trgContra || oppSubs.length >= 2))) {
+      const parts = [];
+      if (C && C.trend === want) parts.push(`${TF_TAG[H.ctx]} remains ${want === "bull" ? "bullish" : "bearish"}`);
+      const againstList = [];
+      if (trgContra) againstList.push(`${TF_TAG[H.trg]} structure/momentum`);
+      if (oppSubs.length) againstList.push(`${oppSubs.join("/")} momentum`);
+      contradictions.push(`${parts.length ? parts.join(", ") + " but " : ""}${againstList.length ? againstList.join(" and ") + " turned against the " + setup.side : "price moved back past the original confirmation level " + f(trigLvl)}`);
+      restoreConditions.push(`fresh ${TF_SAY[H.trg]} close back ${dir > 0 ? "above" : "below"} ${f(trigLvl)} with compatible momentum`);
+      return {ready:false, executionState:EXEC_STATUS.REVALIDATE, thesisState:C && C.trend === want ? "intact_weakened" : "weakened", triggerState:"failed_confirmation", spreadTrgATR, liveRR1, execEntry, blocks, contradictions, restoreConditions, invalidateConditions};
+    }
+    if (trgContra && setup.ageBars >= 1) {
+      contradictions.push(`${TF_TAG[H.trg]} momentum/EMA positioning weakened after the original confirmation`);
+      restoreConditions.push(`renewed ${TF_SAY[H.trg]} ${want === "bull" ? "bullish" : "bearish"} momentum above/below EMA20`);
+      return {ready:false, executionState:EXEC_STATUS.WEAKENED, thesisState:C && C.trend === want ? "intact_weakened" : "weakened", triggerState:"historical_weakened", spreadTrgATR, liveRR1, execEntry, blocks, contradictions, restoreConditions, invalidateConditions};
+    }
+    if (blocks.length || (setup.blocks && setup.blocks.length)) {
+      return {ready:false, executionState:EXEC_STATUS.NO_TRADE, thesisState:"valid", triggerState:"blocked", spreadTrgATR, liveRR1, execEntry, blocks, contradictions, restoreConditions:[], invalidateConditions};
+    }
+    if (liveRR1 < cfg.minRR) {
+      blocks.push({code:"RR", text:`net reward-to-risk at current executable price (${f(execEntry)}) is only ${liveRR1}R`});
+      return {ready:false, executionState:EXEC_STATUS.NO_TRADE, thesisState:"valid", triggerState:"blocked", spreadTrgATR, liveRR1, execEntry, blocks, contradictions:["net R:R at executable price dropped below minimum"], restoreConditions:[`better entry improving net R:R above ${cfg.minRR}R`], invalidateConditions};
+    }
+    const note = setup.moved < -0.02 ? ["normal pullback within valid confirmation"] : [];
+    return {ready:true, executionState:EXEC_STATUS.READY, thesisState:"valid", triggerState:"active", spreadTrgATR, liveRR1, execEntry, blocks:[], contradictions:note, restoreConditions:[], invalidateConditions};
+  }
 
   const session = t => { const h = new Date(t * 1000).getUTCHours(); return h < 7 ? "Asia" : h < 12 ? "London" : h < 16 ? "Overlap" : h < 21 ? "New York" : "Late"; };
 
@@ -417,13 +631,17 @@ const KEngine = (() => {
     const ranked = hzList.map(hz => {
       const o = horizons[hz], s = o.setup, side = s ? s.side : o.candidate ? o.candidate.side : null, type = s ? s.type : o.candidate ? o.candidate.type : null;
       const emp = s && s.empirical ? s.empirical : null;
+      const execSt = o.executionState || EXEC_STATUS.NO_TRADE;
       const q = stageScore(o) + (o.score ? o.score * 0.1 : 0) + (s && s.withDaily ? 10 : 0) - (s && s.spreadR ? s.spreadR * 20 : 0);
-      return {horizon:hz, status:o.status, confirmationStatus:o.confirmationStatus || confirmStageOf(o.status), actionable:o.status === STATUS.ENTRY && !!s && !s.blocks.length,
-        side, type, score:r2(q), rr1:s ? s.rr1 : null, spreadR:s ? s.spreadR : null, withDaily:s ? s.withDaily : null, withContext:s ? s.withContext : null,
+      return {horizon:hz, status:o.status, executionState:execSt, decision:o.decision || "NO TRADE", confirmationStatus:o.confirmationStatus || confirmStageOf(o.status), actionable:execSt === EXEC_STATUS.READY && !!s && !s.blocks.length,
+        side, type, score:r2(q), rr1:s ? s.rr1 : null, liveRR1:s ? s.liveRR1 : null, spreadR:s ? s.spreadR : null, spreadTrgATR:s ? s.spreadTrgATR : null, withDaily:s ? s.withDaily : null, withContext:s ? s.withContext : null,
         strongTrigger:s ? s.strongTrigger : false, empiricalTier:emp ? emp.tier : null, empiricalNote:emp ? emp.note : null,
         blockCodes:(o.blocks || []).map(b => b.code)};
     }).sort((a, b) => b.score - a.score);
     const best = ranked[0], runner = ranked[1];
+    const bestExecutable = ranked.find(x => x.executionState === EXEC_STATUS.READY && x.actionable) || null;
+    const devStates = new Set([EXEC_STATUS.CONFIRMED_WAIT, EXEC_STATUS.AWAITING_CONFIRM, EXEC_STATUS.REVALIDATE, EXEC_STATUS.WEAKENED, EXEC_STATUS.POTENTIAL]);
+    const bestDeveloping = ranked.find(x => devStates.has(x.executionState)) || null;
     const conflicts = [];
     const active = ranked.filter(x => x.side && stageScore(horizons[x.horizon]) >= 220);
     const buys = active.filter(x => x.side === "buy"), sells = active.filter(x => x.side === "sell");
@@ -439,6 +657,9 @@ const KEngine = (() => {
       conflicts.push(`${best.horizon} ${best.side} runs against the daily ${dailyTrend === "bull" ? "up" : "down"} trend`);
     }
     const bestO = horizons[best.horizon], bestS = bestO && bestO.setup;
+    if (bestS && bestS.revalidation && bestS.revalidation.contradictions && bestS.revalidation.contradictions.length && (best.executionState === EXEC_STATUS.REVALIDATE || best.executionState === EXEC_STATUS.WEAKENED)) {
+      conflicts.push(bestS.revalidation.contradictions[0]);
+    }
     if (bestO && bestO.others && bestO.others.length && best.side) {
       const oppAlt = bestO.others.find(x => x.side !== best.side && x.state !== "dead");
       if (oppAlt) conflicts.push(`on ${best.horizon}, ${best.type} ${best.side} competes with ${oppAlt.type} ${oppAlt.side}`);
@@ -448,7 +669,7 @@ const KEngine = (() => {
     const vsRunner = () => {
       if (!runner || !runner.side || stageScore(horizons[runner.horizon]) < 120) return "";
       const reasons = [];
-      if (stageScore(horizons[best.horizon]) > stageScore(horizons[runner.horizon])) reasons.push(`further along (${best.status.toLowerCase()} vs ${runner.status.toLowerCase()})`);
+      if (stageScore(horizons[best.horizon]) > stageScore(horizons[runner.horizon])) reasons.push(`further along (${best.executionState.toLowerCase()} vs ${runner.executionState.toLowerCase()})`);
       if (best.withDaily && !runner.withDaily) reasons.push("aligned with the daily trend");
       if (best.rr1 != null && runner.rr1 != null && best.rr1 > runner.rr1 + 0.15) reasons.push(`higher reward-to-risk (${best.rr1}R vs ${runner.rr1}R)`);
       if (best.spreadR != null && runner.spreadR != null && best.spreadR + 0.03 < runner.spreadR) reasons.push("lower spread drag");
@@ -457,7 +678,11 @@ const KEngine = (() => {
       return reasons.length ? ` over ${runner.horizon} (${reasons.join(", ")})` : ` over ${runner.horizon}`;
     };
     if (actionable) {
-      preferredReason = `${best.horizon} (${best.type || "setup"} ${best.side}) is the top confirmed paper opportunity${vsRunner()}.`;
+      preferredReason = `${best.horizon} (${best.type || "setup"} ${best.side}) is ready to execute on paper${vsRunner()}.`;
+    } else if (best.executionState === EXEC_STATUS.REVALIDATE) {
+      preferredReason = `${best.horizon} (${best.type || "setup"} ${best.side}) was previously confirmed, but requires revalidation — not ready to execute.`;
+    } else if (best.executionState === EXEC_STATUS.WEAKENED) {
+      preferredReason = `${best.horizon} (${best.type || "setup"} ${best.side}) has weakened confirmation — wait for renewed momentum.`;
     } else if (best.status === STATUS.CONFIRM) {
       preferredReason = `${best.horizon} (${best.type || "setup"} ${best.side}) ranks highest${vsRunner()}, but is still awaiting candle confirmation — not an actionable entry.`;
     } else if (best.status === STATUS.SETUP) {
@@ -467,23 +692,33 @@ const KEngine = (() => {
     } else {
       preferredReason = "No confirmed or pending setup qualifies across any horizon right now.";
     }
-    return {preferredHorizon:best.horizon, actionable, preferredReason, conflicts, rankedHorizons:ranked}; }
+    return {preferredHorizon:best.horizon, actionable, bestExecutable, bestDeveloping, preferredReason, conflicts, rankedHorizons:ranked}; }
 
   /* ---- the whole read ---- */
-  function read(sym, frames, opts) { opts = opts || {}; const cfg = opts.config || CFG, cache = opts.cache || null, closedOnly = opts.closedOnly === true, R = {};
+  function read(sym, frames, opts) { opts = opts || {}; const cfg = opts.config || CFG, cache = opts.cache || null, closedOnly = opts.closedOnly === true, R = {}, developing = {};
     const closedTo = (tf, cut) => { const fr = frames[tf]; if (!fr || fr.length < (closedOnly ? 1 : 2)) return null; let j = closedOnly ? fr.length - 1 : fr.length - 2;
       if (cut != null) { const sec = TF_SEC[tf]; while (j >= 0 && fr[j][0] + sec > cut) j--; } if (j + 1 < cfg.minBars) return null;
       const from = Math.max(0, j + 1 - cfg.win[tf]), key = tf + "|" + fr[j][0] + "|" + (j + 1 - from) + "|" + cfg.id; if (cache && cache.has(key)) return cache.get(key);
       const out = scan(fr.slice(from, j + 1), tf, cfg); if (cache) { cache.set(key, out); if (cache.size > 400) cache.delete(cache.keys().next().value); } return out; };
-    for (const tf of TFS) R[tf] = closedTo(tf, null);
+    for (const tf of TFS) {
+      R[tf] = closedTo(tf, null);
+      if (!closedOnly && frames[tf] && frames[tf].length >= 2) {
+        const dev = frames[tf][frames[tf].length - 1];
+        const aLast = R[tf] && Number.isFinite(R[tf].atrLast) && R[tf].atrLast > 0 ? R[tf].atrLast : null;
+        developing[tf] = {provisional:true, t:dev[0], o:dev[1], h:dev[2], l:dev[3], c:dev[4], dir:dev[4] > dev[1] ? "bull" : dev[4] < dev[1] ? "bear" : "doji", bodyATR:aLast ? r2(Math.abs(dev[4] - dev[1]) / aLast) : null};
+      }
+    }
     const low = ["M1", "M5", "M15", "M30", "H1", "H4", "D1"].find(tf => frames[tf] && frames[tf].length), lf = low ? frames[low] : null;
     const px = Number.isFinite(opts.bid) ? opts.bid : lf ? lf[lf.length - 1][4] : NaN, now = Number.isFinite(opts.now) ? opts.now : Math.floor(Date.now() / 1000), dg = opts.digits == null ? 5 : opts.digits;
     const spread = Number.isFinite(opts.spread) ? Math.max(0, opts.spread) : Number.isFinite(opts.ask) && Number.isFinite(opts.bid) ? Math.max(0, opts.ask - opts.bid) : Math.max(0, opts.typicalSpread || 0);
-    const ctx = {cfg, sym, dg, px, now, spread, frames, news:opts.news || [], evidence:opts.evidence || null, asOf:(tf, cut) => closedTo(tf, cut)};
+    const ask = Number.isFinite(opts.ask) ? opts.ask : (Number.isFinite(px) && spread > 0 ? px + spread : null);
+    const spreadKnown = Number.isFinite(opts.spread) || (Number.isFinite(opts.ask) && Number.isFinite(opts.bid));
+    const dataAgeSec = Number.isFinite(opts.dataAgeSec) ? opts.dataAgeSec : undefined;
+    const ctx = {cfg, sym, dg, px, ask, now, spread, dataAgeSec, frames, news:opts.news || [], evidence:opts.evidence || null, asOf:(tf, cut) => closedTo(tf, cut)};
     const horizons = {}; for (const hz in cfg.horizons) horizons[hz] = opportunity(hz, R, ctx);
     const D = R.D1, lastBreak = D && D.breaks.length ? D.breaks[D.breaks.length - 1] : null;
     const comparison = compareHorizons(horizons, D ? D.trend : null), auto = comparison.preferredHorizon;
-    return {version:VERSION, config:cfg.id, symbol:sym, digits:dg, price:px, spread, spreadKnown:Number.isFinite(opts.spread) || (Number.isFinite(opts.ask) && Number.isFinite(opts.bid)), now, tf:R, horizons, auto, comparison,
+    return {version:VERSION, config:cfg.id, symbol:sym, digits:dg, price:px, quote:{bid:px, ask, spread, spreadKnown}, spread, spreadKnown, now, tf:R, developing, horizons, auto, comparison,
       daily:{trend:D ? D.trend : null, level:lastBreak ? lastBreak.level : null, since:lastBreak ? lastBreak.t : null, kind:lastBreak ? lastBreak.kind : null}}; }
 
   /* ---- what to draw on one timeframe tab: only that timeframe's own structure ---- */
@@ -572,6 +807,6 @@ const KEngine = (() => {
     return {changed:changes.length > 0, changes, headline:top ? `Reassessed: ${top.summary}.` : null};
   }
 
-  return {VERSION, CFG, STATUS, TF_SEC, TF_SAY, TF_TAG, TFS, read, scan, events, overlay, say, reassess, atr, pivots, session, fmt, assessEvidence, resolveEvidence};
+  return {VERSION, CFG, STATUS, EXEC_STATUS, TF_SEC, TF_SAY, TF_TAG, TFS, read, scan, events, overlay, say, reassess, revalidateEntry, atr, pivots, session, fmt, assessEvidence, resolveEvidence};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = KEngine;
