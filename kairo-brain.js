@@ -137,7 +137,7 @@ const KBrain = (() => {
     if (!text) return null;
     history.push({role:"user", content:"QUESTION: " + question}, {role:"assistant", content:text}); history = history.slice(-8);
     return safeFallback(question, data, text); }
-  return {ask, on, key, model, MODELS, validateNumbers, setKey:v => set(KEY, v), setModel:v => set(MODEL, v), reset:() => { history = []; }};
+  return {ask, on, key, model, MODELS, context, validateNumbers, setKey:v => set(KEY, v), setModel:v => set(MODEL, v), reset:() => { history = []; }};
 })();
 
 /* Google AI (free tier): a second brain option and natural voices, with the user's own key. Interactions API. */

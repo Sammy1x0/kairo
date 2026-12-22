@@ -1,10 +1,34 @@
 # Kairo Master Intelligence Upgrade — Handoff
 
-Updated: 2026-12-21T20:11:00Z
+Updated: 2026-12-22T13:30:00Z
 
 ## Current Implementation State
-- **Synced with `origin/main`** (resumed cleanly from `5ff2669`).
-- **Verified Tracks 1–5** (preserved intact):
+- **Synced with `origin/main`** (resumed from `76a305e`, Track 11 checkpoint 1 at `8304502`).
+- **Track 11 Completed — Intermarket, Currency Strength, DXY, Adaptive Orthogonal Evidence & Portfolio Exposure (`47/47` tests passing, `ZERO_INNERHTML_OK`)**:
+  1. **Intermarket Module (`kairo-intermarket.js`)**:
+     - Strictly causal `closedBars(bars, tfSec, opts)` excluding forming bars and bars after `asOfSec`.
+     - `currencyStrength`: ATR-normalized short (`H1` 12-bar / `M15` fallback) and medium (`D1` 5-bar / `H4` fallback) returns across `EURUSD`, `GBPUSD`, `AUDUSD`, `NZDUSD`, `USDJPY`, `USDCHF`, `USDCAD`, `XAUUSD`.
+     - `dxyAnalysis` (direct `DXY` when present, otherwise synthetic ICE-weighted index across available USD majors) + `dxyAlignment` & `pairStrengthAlignment`.
+     - `correlationMatrix` (rolling Pearson, default 30 closed `H1` returns, `D1` fallback) + `pairCorrelation`.
+  2. **Orthogonal Evidence Weighting (`kairo-engine.js`)**:
+     - Added `EVIDENCE_WEIGHTS` per `(horizon, type)` and `evaluateEvidence(setup, R, ctx)` across 6 orthogonal buckets: `structure`, `momentumTrend` (collapses context/setup/daily trend + EMA20/50 + ADX/DI into ONE bucket), `execution`, `intermarket` (collapses currency strength + DXY into ONE bucket), `news`, `empirical`.
+     - Intermarket and news are strictly **supporting evidence only (`vetoApplied: false`)** — never automatic vetoes. Bounded `scoreDelta` (`[-25, +25]`) folded into `scoreCandidate()`.
+     - Added `conditionalEntry` and `missingConfirmation` on non-ready opportunities and `compareHorizons()` ranked items.
+     - `KEngine.read()` accepts `opts.intermarket`, `opts.newsRead`, `opts.journalStats`.
+  3. **Portfolio Exposure Awareness & Correlated Sizing (`kairo-risk.js`)**:
+     - Added `portfolioExposure(sym, dir, open, correlations, equityUsd)` aggregating net currency exposure, open risk, same-symbol duplicate detection, and correlation matches (`|r| >= 0.65` or shared currency direction).
+     - Added `allowCorrelatedScaling` (default `false`, preserving Track 1 Test #1), `maxPortfolioRiskPct: 2`, `correlatedScaleFactor: 0.5`. When enabled, scales down risk budget and emits `CORRELATED_SCALED` instead of hard-blocking; hard-blocks on same-symbol duplicates, `MAX_OPEN`, or `PORTFOLIO_RISK` (`2%` ceiling).
+  4. **5-Component Collaboration (`kairo-data.js`, `kairo-brain.js`, `index.html`)**:
+     - `KData.intermarketSnapshot()` feeds `intermarket`, `newsRead`, and `journalStats` into `KData.engine()` -> `KEngine.read()`.
+     - `KBrain.context()` exposes `intermarket`, `evidence_profile`, and `portfolio_exposure`; added `get_intermarket_context` local tool and exported `context()`.
+     - `index.html` loads `kairo-intermarket.js` (and includes it in `#reload`), adds `#r_scale` checkbox in Risk settings, passes `correlations` into `KRisk.evaluate()`, and renders intermarket/evidence/scaling summaries safely via `textContent` (zero `innerHTML` sinks).
+  5. **Causal Validation on Real Broker `/tmp/feed_mt5.json` (9 symbols, honest metrics)**:
+     - Synthetic DXY (5 pairs): `bull` (`slope +2.47%`, `strength 1.781`, `regime: mixed`, `shortTrend: bear`).
+     - Currency strength: `AUD:1.267, NZD:1.043, EUR:0.571, CHF:0.236, JPY:0.115, CAD:0.064, USD:-0.269, GBP:-0.359, XAU:-0.786`.
+     - Correlations (rolling H1): `EURUSD/GBPUSD r=+0.788`, `EURUSD/USDCHF r=-0.791`, `XAUUSD/EURUSD r=+0.354`.
+     - Swing H1 replay (24-bar forward): `n=9, avgR=-0.123R, maxDdR=4.0R, wins=4, losses=5`; hypothetical hard veto dropped `0` trades. Sample is far below `n>=30`: no statistical edge claimed, and no hard intermarket veto added.
+  6. **Safety**: Live order execution remains disabled (`paper only`). No fabricated confidence scores or profitability claims.
+- **Verified Tracks 1–10 + USDCHF.c Case Study** (preserved intact, `42/42` existing + `5/5` Track 11 = `47/47` passing):
   - Risk gate (`kairo-risk.js`), engine safety (`CFG.minStopATR`), paper journal (`kairo-journal.js`), grounded AI tools/number validation (`kairo-brain.js`), causal replay (`backtest/replay.mjs`), `position` horizon, `M30` timeframe, `candMomentum`, empirical walk-forward gating (`resolveEvidence` / `assessEvidence`), `KData.engine()` `opts.evidence` wiring, comparison UI (`#comp`), MT5 CSV/JSON workflow (`backtest/mt5_workflow.mjs`, `backtest/export_mt5_history.py`), and `AGENTS.md`.
 - **Track 6 Completed in This Session**:
   1. **GBPUSD Analytical Consistency & Realistic Short-Duration Stops (`kairo-engine.js`)**:

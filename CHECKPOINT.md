@@ -1,6 +1,6 @@
 # Kairo Progress Checkpoint
 
-Updated: 2026-12-21
+Updated: 2026-12-22
 
 ## Status
 - **Tracks 1–4**: Preserved and verified (`16/16` baseline tests passing).
@@ -38,6 +38,12 @@ Updated: 2026-12-21
   - `kairo-engine.js`: added `ENTRY_CLASS.AWAITING_RECONFIRM` and `KEngine.compareEntryRevision()` (`preliminaryLtfOnly`, `prematureFillRisk`, `WORSE_UNCONFIRMED` verdict).
   - `kairo-risk.js`: fixed USC cent rounding drift by computing `lossAccount` / `lossPct` from unrounded `rawLossUsd`.
   - Added reproducible `USDCHF.c` screenshot-based regression test in `tests/track10.test.mjs`.
+- **Track 11 — Intermarket, Currency Strength, DXY, Orthogonal Evidence & Portfolio Exposure (Verified — `5/5` tests in `tests/track11.test.mjs`, `47/47` total)**:
+  - `kairo-intermarket.js`: strictly causal `currencyStrength`, synthetic/direct `dxyAnalysis`, `correlationMatrix`, `pairStrengthAlignment`, `dxyAlignment`, `analyze`.
+  - `kairo-engine.js`: `EVIDENCE_WEIGHTS`, 6-bucket orthogonal `evaluateEvidence()` (collapses trend/momentum indicators and currency strength/DXY; intermarket/news strictly supporting-only, never vetoes), `conditionalEntry`/`missingConfirmation`, `KEngine.read()` accepts `opts.intermarket`/`opts.newsRead`/`opts.journalStats`.
+  - `kairo-risk.js`: `portfolioExposure()`, `allowCorrelatedScaling` (default `false` preserving Track 1 Test #1), `maxPortfolioRiskPct: 2`, `correlatedScaleFactor: 0.5`, `CORRELATED_SCALED` note, `PORTFOLIO_RISK` hard ceiling.
+  - `kairo-data.js`, `kairo-brain.js`, `index.html`: full 5-component collaboration, `get_intermarket_context` tool, exported `KBrain.context()`, `#r_scale` toggle, XSS-safe (`ZERO_INNERHTML_OK`) intermarket/evidence/scaling UI.
+  - Causal MT5 snapshot validation (9 symbols): `EURUSD/GBPUSD r=0.788`, `EURUSD/USDCHF r=-0.791`, synthetic DXY `bull +2.47%`; swing H1 24-bar replay `n=9, avgR=-0.123R, maxDdR=4R, wins=4, losses=5` (sample too small for statistical edge or hard veto). Paper-only execution preserved.
 
 ## Validation Command
 ```bash
