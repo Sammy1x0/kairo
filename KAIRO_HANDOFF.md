@@ -1,6 +1,53 @@
 # Kairo Master Intelligence Upgrade — Handoff
 
-Updated: 2026-12-22T13:30:00Z
+Updated: 2026-12-23T13:45:00Z
+
+## Read-Only Audit: JustMarkets MT5 VPS Bridge, Instrument Limits & Sunday Swings Feasibility
+
+Strictly read-only inspection (no code, workflow, credential, endpoint, or VPS modifications made).
+
+### 1. Actual Instrument Count (9, Not 6) & Where "6" Originates
+- The live `feed` branch (`mt5.json`, `fast.json`, `live.json`, `src: "vps"`, updated `2026-12-23T13:30–13:43Z`) and app registries carry **9 instruments**: `GBPUSD`, `EURUSD`, `XAUUSD`, `BTCUSD`, `USDJPY`, `AUDUSD`, `NZDUSD`, `USDCAD`, `USDCHF`.
+- Where **"6"** appears:
+  - **6 directly published timeframes** (`D1`, `H4`, `H1`, `M15`, `M5`, `M1`); `M30` is derived causally from `M15` in `KData.deriveM30()`.
+  - **6 hardcoded entries in `KRisk.LOT`** (`XAUUSD`, `BTCUSD`, `EURUSD`, `GBPUSD`, `AUDUSD`, `NZDUSD`), with `USDJPY`/`USDCAD`/`USDCHF` computed dynamically via `/^USD/ -> 1000 / px` (non-USD crosses are currently unpriced without `brokerSpec`).
+
+### 2. Why Kairo Is Fixed to Those 9 Symbols (Dual Origin)
+1. **MT5 VPS Bridge (`KairoFeed` EA on MetaQuotes VPS `6881624`, prepaid to `2027-08-03`, auto-renewal off):**
+   - EA source code is **not** stored in this repository. It publishes the 9 symbols one-way to `Sammy1x0/kairo` `feed` branch:
+     - `mt5.json`: **892,916 bytes (~893 KB)** every 15m (`D1:285, H4:516, H1:690, M15:690` per symbol; `bid` only).
+     - `fast.json`: **245,907 bytes (~246 KB)** every 5m (`M5:300, M1:300` per symbol; `bid` + `ask`).
+     - `live.json`: **10,650 bytes (~10.6 KB)** every 1m (`D1:3, H4:3, H1:3, M15:3, M5:3, M1:8` + `news` + `released`; `bid` + `ask`).
+   - Changing the EA's symbol list requires MT5 desktop/MetaEditor re-migration (unavailable while the owner has no laptop/Windows PC).
+2. **Application Code Hardcoded 9-Symbol Registries:**
+   - `kairo-core.js` (`NAMES`), `index.html` (`SYMS`), `kairo-data.js` (`TYPICAL`), `kairo-risk.js` (`LOT`/`GROUPS`), `kairo-intermarket.js` (`PAIRS`), `kairo-news.js` (`TABLE`), `alerts/spike.mjs` (`NAMES`).
+   - `alerts/check.mjs` already dynamically merges `Object.keys(BK)` from the broker feed when `SYMBOLS` env var is unset.
+3. **GitHub API Single-File Size Ceiling:**
+   - `mt5.json` is already **893 KB** (~99 KB/symbol). Adding just 2+ symbols to the single `mt5.json` file would exceed GitHub Contents API's **1 MB raw payload limit** and break `KData.feedFile("mt5.json", true)`.
+
+### 3. Can the Existing MT5 Connection Fetch More Symbols & `M1..D1` Without Opening Charts?
+- **Technically yes (MQL5 capability):** From a single chart, MQL5's `SymbolSelect(sym, true)`, `CopyRates(sym, PERIOD_*, ...)`, and `SymbolInfoTick()` can read any broker-supported symbol across `M1`, `M5`, `M15`, `M30`, `H1`, `H4`, and `D1` without opening individual charts — `KairoFeed` already does this for the 9 symbols.
+- **Operationally blocked today:** Without MT5 desktop access, `KairoFeed` cannot be edited/re-migrated to the VPS; and any expansion must split extra symbols into a separate `feed` file (e.g., `mt5_extra.json`) to stay under GitHub's 1 MB Contents API limit.
+
+### 4. Independent Sunday Swings Scanner Feasibility
+- **Yes — zero interference.** `KairoFeed` is a one-way publisher to the `feed` branch.
+- An independent Sunday Swings scanner (separate script + Sunday UTC GitHub Actions workflow or read-only app tab) can read `feed/mt5.json` read-only for the 9 JustMarkets symbols and pull clearly labeled external reference data only for additional symbols outside the 9, without touching the VPS, `KairoFeed`, the `feed` branch, `kairo-alerts.yml`, or `spike.yml`.
+
+### 5. External API Capabilities, Restrictions & Costs
+| Provider | Cost | Auth / CORS | Coverage | Limits & Caveats |
+|---|---|---|---|---|
+| **Twelve Data** (`api.twelvedata.com`, wired in `kairo-data.js` & `alerts/check.mjs`) | \$0 free tier (paid Grow ~\$29/mo+) | API key (`TWELVE_KEY`), CORS OK | FX majors & crosses (`1min..1day`) | Free tier: **8 credits/min, 800 credits/day**; spot Gold (`XAU/USD`) requires a paid plan. Sufficient at \$0 for a paced Sunday Swings scan (e.g., 20 symbols × 3 TFs = 60 credits, ~7.5 min). |
+| **Binance Public** (`data-api.binance.vision`, wired in `kairo-data.js` & `alerts/check.mjs`) | \$0 | No key, CORS OK | Crypto (`BTCUSDT`) & `PAXGUSDT` token proxy (`1m..1d`, volume) | High limits; no traditional FX crosses or spot FX spreads. |
+| **Yahoo Finance** (`query2.finance.yahoo.com`, verified in `backtest/public_history.mjs`) | \$0 | No key, **no browser CORS** (server-side only) | FX crosses, `DX-Y.NYB`, metals (`GC=F`, `SI=F`), indices | Unofficial endpoint, no live bid/ask spread, minor FX bar quirks; must always be tagged `external_reference (non-broker)`. |
+
+### 6. Safest Proposed Implementation (Awaiting Approval — Nothing Implemented Yet)
+- **Phase A (zero cost, no VPS/PC access required):**
+  1. Add an independent Sunday Swings scanner (`scanner/sunday_swings.mjs` + `.github/workflows/sunday-swings.yml`, read-only permissions for `feed` branch).
+  2. Use JustMarkets `feed/mt5.json` first for the 9 broker symbols (never replacing broker data with external data).
+  3. For additional crosses outside the 9, use paced Twelve Data free tier (with optional server-side Yahoo fallback) strictly tagged `External reference (non-broker)`.
+  4. Add cross-pair quote conversion support in `KRisk.usdPer()` only for paper sizing (live execution remains disabled).
+- **Phase B (future, when MT5 desktop access is available):**
+  - Split additional broker-supported symbols into a separate `feed` file (e.g., `mt5_crosses.json`) to stay safely under GitHub's 1 MB Contents API limit.
 
 ## Current Implementation State
 - **Synced with `origin/main`** (resumed from `76a305e`, Track 11 checkpoint 1 at `8304502`).
