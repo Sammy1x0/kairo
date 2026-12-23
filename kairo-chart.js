@@ -7,8 +7,32 @@ const KChart = (() => {
   const fin = Number.isFinite;
   const DEFAULT_LAYERS = Object.freeze({
     sr: true, zones: true, swings: true, breaks: true, sweeps: true,
-    fvg: false, ob: false, ema: true, patterns: true, tradePlan: true,
+    fvg: false, ob: false, ema: true, patterns: true, tradePlan: true, trendline: false,
   });
+  const TF_SEC = Object.freeze({ D1: 86400, H4: 14400, H1: 3600, M30: 1800, M15: 900, M5: 300, M1: 60 });
+  function validateTfInterval(bars, expectedTf) {
+    const exp = TF_SEC[expectedTf];
+    if (!exp || !Array.isArray(bars) || bars.length < 3) return { ok: true, expectedTf, detectedTf: expectedTf || null, medianSec: null };
+    const diffs = [];
+    for (let i = 1; i < Math.min(bars.length, 40); i++) {
+      const d = bars[i][0] - bars[i - 1][0];
+      if (d > 0) diffs.push(d);
+    }
+    if (!diffs.length) return { ok: true, expectedTf, detectedTf: expectedTf, medianSec: null };
+    diffs.sort((a, b) => a - b);
+    const med = diffs[diffs.length >> 1];
+    // Allow weekend/session gaps for D1/H4 but catch M5/M15 mislabeled as H4/H1
+    const ok = med >= exp * 0.7 && med <= exp * 2.5;
+    let detectedTf = expectedTf;
+    if (!ok) {
+      let best = Infinity;
+      for (const [k, s] of Object.entries(TF_SEC)) {
+        const diff = Math.abs(s - med);
+        if (diff < best) { best = diff; detectedTf = k; }
+      }
+    }
+    return { ok, expectedTf, detectedTf, medianSec: med };
+  }
 
   const SYM_ALIASES = Object.freeze({
     XAUUSD: ["xauusd", "gold", "xau"],
@@ -222,15 +246,18 @@ const KChart = (() => {
     if (/sweep|liquidit/i.test(lower)) layers.sweeps = true;
     if (/breakout|bos|choch|structure/i.test(lower)) { layers.breaks = true; layers.swings = true; }
     if (/entry|stop|target|\bsl\b|\btp\b|invalidation|plan/i.test(lower)) layers.tradePlan = true;
-    const focus = /resistance/i.test(lower) ? "resistance" : /support/i.test(lower) ? "support" : /rejection/i.test(lower) ? "rejection" : /sweep|liquidit/i.test(lower) ? "liquidity" : /breakout|bos|choch/i.test(lower) ? "breakout" : /invalidat/i.test(lower) ? "invalidation" : null;
+    if (/trend\s*line|diagonal/i.test(lower)) layers.trendline = true;
+    const clearDrawings = /\b(remove|clear|hide|erase)\s+(those\s+|all\s+|the\s+)?(drawings?|lines?|annotations?|markings?|zones?)\b/i.test(lower);
+    const focus = /resistance/i.test(lower) ? "resistance" : /support/i.test(lower) ? "support" : /rejection/i.test(lower) ? "rejection" : /sweep|liquidit/i.test(lower) ? "liquidity" : /breakout|bos|choch/i.test(lower) ? "breakout" : /invalidat/i.test(lower) ? "invalidation" : /trend\s*line/i.test(lower) ? "trendline" : null;
     const zoomBars = /zoom\s*in|close\s*up|recent|rejection/i.test(lower) ? 60 : /zoom\s*out|big picture/i.test(lower) ? 140 : null;
     const wantsChart = !wantsClose && !ambiguous && Boolean(
-      symbol || tfMatches.length || compare || focus ||
-      /show|draw|plot|chart|where|analy[sz]e|explain|mark|highlight|zoom|support|resistance|breakout|head\s*(&|and)\s*shoulder|fvg|order\s*block|sweep|bos|choch|going on|happening/i.test(lower)
+      symbol || tfMatches.length || compare || focus || clearDrawings ||
+      /show|draw|plot|chart|where|analy[sz]e|explain|mark|highlight|zoom|switch|support|resistance|breakout|head\s*(&|and)\s*shoulder|fvg|order\s*block|sweep|bos|choch|going on|happening|what about/i.test(lower)
     );
     return {
       wantsChart,
       wantsClose,
+      clearDrawings,
       ambiguous,
       candidates,
       focus,
@@ -373,6 +400,24 @@ const KChart = (() => {
       c.fillRect(x(i) - bw / 2, y(Math.max(oPx, cPx)), bw, Math.max(1, Math.abs(y(oPx) - y(cPx))));
     }
 
+    // Causal trendline (last two confirmed swing highs or lows)
+    if (layers.trendline && Array.isArray(ov.swings) && ov.swings.length >= 2) {
+      const highs = ov.swings.filter(s => s.kind === "H").slice(-2);
+      const lows = ov.swings.filter(s => s.kind === "L").slice(-2);
+      const drawTL = (pts, col) => {
+        if (pts.length < 2) return;
+        const i0 = ix(pts[0].t), i1 = ix(pts[1].t);
+        if (i0 < 0 || i1 < 0 || i1 <= i0) return;
+        const x0 = x(i0), y0 = y(pts[0].price), x1 = x(i1), y1 = y(pts[1].price);
+        const slope = (y1 - y0) / (x1 - x0);
+        c.strokeStyle = col; c.lineWidth = 1.6; c.setLineDash([5, 3]);
+        c.beginPath(); c.moveTo(x0, y0); c.lineTo(W, y0 + slope * (W - x0)); c.stroke();
+        c.setLineDash([]); c.lineWidth = 1;
+      };
+      drawTL(highs, "rgba(251,100,124,.8)");
+      drawTL(lows, "rgba(52,211,153,.8)");
+    }
+
     // EMA20 & EMA50
     if (layers.ema && k.length >= 20) {
       const drawEma = (vals, col) => {
@@ -492,10 +537,15 @@ const KChart = (() => {
 
     const ctrl = mk("div", "icctrl");
     const tfBtns = [];
-    for (const t of availTfs.slice(0, 5)) {
+    const syncTitleAndBtns = () => {
+      const iv = validateTfInterval(frames[activeTf], activeTf);
+      title.textContent = `${sym} · ${compareTf ? activeTf + " vs " + compareTf : activeTf}${iv.ok ? "" : " (actual " + iv.detectedTf + ")"}`;
+      tfBtns.forEach(x => x.classList.toggle("on", x.textContent === activeTf));
+    };
+    for (const t of availTfs) {
       const b = mk("button", "icbtn" + (t === activeTf ? " on" : ""), t);
       b.type = "button";
-      b.onclick = () => { activeTf = t; compareTf = null; title.textContent = `${sym} · ${activeTf}`; tfBtns.forEach(x => x.classList.toggle("on", x.textContent === t)); redraw(); };
+      b.onclick = () => { activeTf = t; compareTf = null; syncTitleAndBtns(); redraw(); };
       tfBtns.push(b);
       ctrl.append(b);
     }
@@ -505,13 +555,16 @@ const KChart = (() => {
     zIn.onclick = () => { zoomBars = Math.max(30, zoomBars - 30); redraw(); };
     ctrl.append(zOut, zIn);
 
-    const toggleDefs = [["ema", "EMA"], ["sr", "S/R"], ["zones", "Zones"], ["fvg", "FVG"], ["ob", "OB"], ["patterns", "Pat"], ["tradePlan", "Plan"]];
+    const toggleDefs = [["ema", "EMA"], ["sr", "S/R"], ["zones", "Zones"], ["trendline", "TL"], ["fvg", "FVG"], ["ob", "OB"], ["patterns", "Pat"], ["tradePlan", "Plan"]];
+    const layerBtns = {};
     for (const [key, label] of toggleDefs) {
       const b = mk("button", "icbtn" + (layers[key] ? " on" : ""), label);
       b.type = "button";
       b.onclick = () => { layers[key] = !layers[key]; b.classList.toggle("on", layers[key]); redraw(); };
+      layerBtns[key] = b;
       ctrl.append(b);
     }
+    const syncLayerBtns = () => { for (const [k, btn] of Object.entries(layerBtns)) btn.classList.toggle("on", !!layers[k]); };
     card.append(ctrl);
 
     const grid = mk("div", compareTf ? "icgrid two" : "icgrid");
@@ -564,20 +617,22 @@ const KChart = (() => {
       drawOne(cv1, activeTf);
       if (cv2 && compareTf) drawOne(cv2, compareTf);
     };
+    syncTitleAndBtns();
     setTimeout(redraw, 30);
     if (typeof ResizeObserver !== "undefined") new ResizeObserver(redraw).observe(card);
 
     return {
       element: card,
-      updateLayers: (next) => { Object.assign(layers, next || {}); redraw(); },
-      setLayers: (next) => { Object.keys(layers).forEach(k => { layers[k] = Boolean(next && next[k]); }); redraw(); },
-      setTf: (nextTf) => { if (nextTf && frames[nextTf]) { activeTf = nextTf; redraw(); } },
+      updateLayers: (next) => { Object.assign(layers, next || {}); syncLayerBtns(); redraw(); },
+      setLayers: (next) => { Object.keys(layers).forEach(k => { layers[k] = Boolean(next && next[k]); }); syncLayerBtns(); redraw(); },
+      clearDrawings: () => { Object.keys(layers).forEach(k => { layers[k] = false; }); syncLayerBtns(); redraw(); },
+      setTf: (nextTf) => { if (nextTf && frames[nextTf]) { activeTf = nextTf; compareTf = null; syncTitleAndBtns(); redraw(); } },
       setZoom: (n) => { zoomBars = n; redraw(); },
       getState: () => ({ symbol: sym, tf: activeTf, compareTf, zoomBars, layers: { ...layers } }),
       redraw,
     };
   }
 
-  return { DEFAULT_LAYERS, SYM_ALIASES, emaSeries, atrSeries, rsiSeries, adxSeries, adrValue, sliceWindow, detectFVG, detectOrderBlocks, parseIntent, render, createInlineCard };
+  return { DEFAULT_LAYERS, SYM_ALIASES, TF_SEC, validateTfInterval, emaSeries, atrSeries, rsiSeries, adxSeries, adrValue, sliceWindow, detectFVG, detectOrderBlocks, parseIntent, render, createInlineCard };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = KChart;

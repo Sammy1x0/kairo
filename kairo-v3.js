@@ -107,9 +107,14 @@ const KV3 = (() => {
     const o = opts || {};
     const slot = $("v3ActiveChart");
     if (!slot || typeof KData === "undefined" || typeof KChart === "undefined") return null;
-    let readObj = (typeof data !== "undefined" && data && data.symbol === sym) ? data : null;
+    // Prefer autonomous KIntel cache first (instant, zero redundant fetch/LLM)
+    const cached = typeof KIntel !== "undefined" ? KIntel.get(sym) : null;
+    let readObj = (cached && cached.readObj) ? cached.readObj : ((typeof data !== "undefined" && data && data.symbol === sym) ? data : null);
     if (!readObj && typeof KWeekly !== "undefined" && KWeekly.BROKER_SYMBOLS.includes(sym)) {
-      try { readObj = await KData.read(sym); } catch (e) { readObj = null; }
+      try {
+        readObj = await KData.read(sym);
+        if (readObj && typeof KIntel !== "undefined") KIntel.ingestRead(sym, readObj);
+      } catch (e) { readObj = null; }
     }
     if (!readObj) return null;
     const mtf = readObj.mtf;
@@ -123,13 +128,14 @@ const KV3 = (() => {
       symbol: sym,
       tf: tfCode,
       compareTf: o.compareTf || null,
-      layers: o.progressive ? { ema: true, sr: false, zones: false, swings: false, breaks: false, sweeps: false, patterns: false, fvg: false, ob: false, tradePlan: false } : targetLayers,
+      layers: o.progressive ? { ema: true, sr: false, zones: false, swings: false, breaks: false, sweeps: false, patterns: false, fvg: false, ob: false, tradePlan: false, trendline: false } : targetLayers,
       zoomBars: o.zoomBars || 90,
       broker: !!readObj.broker,
       summary: sum,
       onOpen: (s, t) => {
         navigate("markets");
-        if (typeof analyse === "function") analyse(s).then(() => { if (typeof setTf === "function") setTf(t); });
+        if (typeof selectInstrumentCached === "function") selectInstrumentCached(s).then(() => { if (typeof setTf === "function") setTf(t); });
+        else if (typeof analyse === "function") analyse(s).then(() => { if (typeof setTf === "function") setTf(t); });
       },
     });
     slot.textContent = "";
@@ -151,6 +157,10 @@ const KV3 = (() => {
     const c = cmd || {};
     const act = String(c.action || "open").toLowerCase();
     if (act === "close" || act === "clear") { closeActiveChart(); return { closed: true }; }
+    if (act === "clear_drawings" && activeChartCard) {
+      if (typeof activeChartCard.clearDrawings === "function") activeChartCard.clearDrawings();
+      return { cleared: true };
+    }
     if (act === "reset" && activeChartCard) {
       if (typeof activeChartCard.setZoom === "function") activeChartCard.setZoom(90);
       if (typeof activeChartCard.setLayers === "function" && typeof KChart !== "undefined") activeChartCard.setLayers({ ...KChart.DEFAULT_LAYERS });
@@ -169,7 +179,7 @@ const KV3 = (() => {
       return { updated: true };
     }
     const sym = c.symbol || activeChartSym || ((typeof data !== "undefined" && data && data.symbol) ? data.symbol : "XAUUSD");
-    return mountActiveChart(sym, { tf: c.tf, compareTf: c.compareTf, zoomBars: c.zoomBars, layers: c.layers, progressive: act === "open" });
+    return mountActiveChart(sym, { tf: c.tf, compareTf: c.compareTf, zoomBars: c.zoomBars, layers: c.layers, progressive: act === "open" && !c.focus });
   }
 
   function appendMsg(role, text) {
@@ -179,6 +189,10 @@ const KV3 = (() => {
     if (text) bubble.append(mk("p", "", text));
     thread.append(bubble);
     thread.scrollTop = thread.scrollHeight;
+  }
+
+  function showLiveCaption(text) {
+    if (typeof caption === "function") caption(text);
   }
 
   async function sendHomePrompt(rawText) {
@@ -196,8 +210,8 @@ const KV3 = (() => {
       // 1. Clean conversation lifecycle: close chart when finished, keep voice session available
       if (intent.wantsClose) {
         closeActiveChart();
-        const bye = "You're welcome. I've closed the chart and cleared the active workspace — just let me know whenever you want to look at another market.";
-        appendMsg("ai", bye);
+        const bye = "You're welcome. I've closed the chart and cleared the workspace.";
+        appendMsg("ai", bye); showLiveCaption(bye);
         chatLog.push({ role: "ai", text: bye, t: Date.now() });
         saveChat();
         setFaceState("speaking");
@@ -208,7 +222,7 @@ const KV3 = (() => {
       // 2. Ask brief clarification for genuinely ambiguous instrument references
       if (intent.ambiguous) {
         const ask = `Which pair did you mean — ${(intent.candidates || []).join(", ")}?`;
-        appendMsg("ai", ask);
+        appendMsg("ai", ask); showLiveCaption(ask);
         chatLog.push({ role: "ai", text: ask, t: Date.now() });
         saveChat();
         setFaceState("speaking");
@@ -216,28 +230,46 @@ const KV3 = (() => {
         return;
       }
 
+      // 3. Remove/clear drawings command on active chart
+      if (intent.clearDrawings && activeChartCard) {
+        clearDemoTimers();
+        if (typeof activeChartCard.clearDrawings === "function") activeChartCard.clearDrawings();
+        const msg = `Cleared drawings on ${activeChartSym}.`;
+        appendMsg("ai", msg); showLiveCaption(msg);
+        chatLog.push({ role: "ai", text: msg, t: Date.now() });
+        saveChat();
+        setFaceState("speaking");
+        setTimeout(() => setFaceState("sleeping"), 900);
+        return;
+      }
+
       let replyText = "";
-      // 3. In-place follow-up chart update (zoom / layer / focus / TF change) on active symbol
+      // 4. In-place follow-up chart update (zoom / layer / focus / TF change / trendline) on active symbol
       const sameActive = activeChartCard && intent.symbol === activeChartSym && !intent.compare && !/analy[sz]e|going on|happening/i.test(text);
       if (sameActive && (intent.zoomBars || intent.focus || intent.tf)) {
+        clearDemoTimers();
         if (intent.tf && typeof activeChartCard.setTf === "function") activeChartCard.setTf(intent.tf);
         if (intent.zoomBars && typeof activeChartCard.setZoom === "function") activeChartCard.setZoom(intent.zoomBars);
         if (intent.layers) activeChartCard.updateLayers(intent.layers);
-        replyText = `Updated ${activeChartSym}${intent.tf ? " to " + intent.tf : ""}${intent.focus ? " highlighting " + intent.focus : ""}${intent.zoomBars ? " (zoomed to " + intent.zoomBars + " bars)" : ""}.`;
+        const st = activeChartCard.getState ? activeChartCard.getState() : { tf: intent.tf || "H1" };
+        replyText = `Updated ${activeChartSym} to ${st.tf}${intent.focus ? " highlighting " + intent.focus : ""}${intent.zoomBars ? " (zoomed to " + intent.zoomBars + " bars)" : ""}.`;
       } else if (intent.wantsChart && intent.symbol && typeof KData !== "undefined") {
-        // 4. Automatically open single active chart with progressive visual demonstration
+        // 5. Automatically open single active chart (dynamic: direct focus for targeted queries, progressive for overview)
+        const isOverview = /going on|happening|analy[sz]e|overview/i.test(text) && !intent.focus && !intent.compare;
         const mounted = await mountActiveChart(intent.symbol, {
           tf: intent.tf,
           compareTf: intent.compareTf,
           zoomBars: intent.zoomBars,
           layers: intent.layers,
-          progressive: !intent.compare,
+          progressive: isOverview,
         });
         if (mounted && mounted.readObj) {
           const mtf = mounted.readObj.mtf;
-          replyText = (mtf && mtf.comparison && mtf.comparison.preferredReason)
-            ? `${intent.symbol} (${mounted.readObj.broker ? "JustMarkets MT5" : "External reference"}): ${mtf.comparison.preferredReason}`
-            : `Opened ${intent.symbol} ${mounted.tfCode}. Stepping through structure, key zones, sweeps, and trade-plan levels.`;
+          const d = mtf && mtf.daily ? mtf.daily.trend : null;
+          replyText = `${intent.symbol} ${mounted.tfCode} (${mounted.readObj.broker ? "JustMarkets MT5" : "External reference"}): ` +
+            ((mtf && mtf.comparison && mtf.comparison.preferredReason)
+              ? mtf.comparison.preferredReason
+              : `Daily structure is ${d || "mixed"}. Showing live levels and confirmation context.`);
           if (mtf && mtf.comparison && mtf.comparison.conflicts && mtf.comparison.conflicts.length) {
             replyText += ` Conflict: ${mtf.comparison.conflicts[0]}.`;
           }
@@ -268,6 +300,7 @@ const KV3 = (() => {
           : "Ask me about any market — e.g. \"What's going on with gold?\", \"Show GBPUSD on 4-hour\", or \"Okay, thank you\" to close the chart. Paper only.";
       }
       appendMsg("ai", replyText);
+      showLiveCaption(replyText);
       chatLog.push({ role: "ai", text: replyText, t: Date.now() });
       saveChat();
       setFaceState("speaking");

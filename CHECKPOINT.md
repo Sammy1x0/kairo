@@ -102,3 +102,10 @@ See `KAIRO_HANDOFF.md` and `AGENTS.md`.
 - Updated `kairo-data.js` `board()` to retain closed/stale broker markets with `marketClosed`/`stale`/`ageMin` instead of silently hiding them.
 - Wired `kairo-intel.js` into `index.html`: `#boardFilterBar` (search + `All`/`★`/`Majors`/`Metals`/`Crypto`/`FX Crosses`), all 20 instruments rendered in `#board`, instant cached selection via `selectInstrumentCached()` (zero AI, zero voice), and automatic `KIntel.start(60000)` on boot.
 - Next: Stage 2 (chart TF/interval validation, heading sync, causal trendline/clear drawings, unified NLU).
+
+## Track 17 — Stage 2 Checkpoint (TF/Interval Validation, Heading Sync, Trendline & Dynamic Chart Control)
+- Added `KChart.TF_SEC`, `KChart.validateTfInterval(bars, expectedTf)` (catches M5/M15 mislabeled as H4/H1), causal `trendline` layer, `clearDrawings()`, and full `availTfs` display (removed `.slice(0,5)`) in `kairo-chart.js`.
+- Fixed `createInlineCard()` `setTf()` to keep chart heading, active TF button, and actual candle data strictly synchronized.
+- Upgraded `KChart.parseIntent()` with `clearDrawings` and `trendline` detection and `switch`/`what about` routing.
+- Wired `KIntel` cache-first lookup, `clear_drawings`, dynamic focus vs overview progressive actions, and live caption sync in `kairo-v3.js`.
+- Next: Stage 3 (audio cracking fix, single-owner audio controller, genuine barge-in, news interruption queue, and clean Home workspace hiding `#v3ChatThread`).
