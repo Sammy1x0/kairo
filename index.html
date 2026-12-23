@@ -466,7 +466,7 @@
     <button type="button" data-v3prompt="Show FVG and order blocks on GBPUSD">GBPUSD FVG/OB</button>
     <button type="button" data-v3prompt="Analyze my portfolio">My Portfolio</button>
   </div>
-  <div class="v3chat" id="v3ChatThread"></div>
+  <div class="v3chat" id="v3ChatThread" hidden aria-hidden="true"></div>
   <form class="v3homeform" id="v3HomeForm">
     <input id="v3HomeInput" type="text" placeholder="Ask Kairo to analyze any market…" autocomplete="off">
     <button class="go" type="submit">Send</button>
@@ -874,6 +874,7 @@ function log(who, text) { const p = document.createElement("p"), b = document.cr
 let saying = null, paused = null;
 async function sayAll(lines, pick) { const id = ++runId; paused = null; const show = i => { if (id !== runId) return; saying = {lines, pick, i}; const t = lines[i]; if (pick) pick(t); log("Kairo", t); caption(t); };
   if (isMarketsSilent()) { for (let i = 0; i < lines.length; i++) log("Kairo", lines[i]); saying = null; return; }
+  if (typeof KLiveVoice !== "undefined" && KLiveVoice.isActive()) { lines.forEach(l => KLiveVoice.queueNews && KLiveVoice.queueNews(l)); saying = null; return; }
   if (voiceOn && KVoice.on()) {   // Google voice: two clips per answer (first sentence, then the rest), both requested at once, so there are no gaps between sentences
     const groups = lines.length > 1 ? [[0, 1], [1, lines.length]] : [[0, 1]], clips = groups.map(([a, b]) => KVoice.fetch(lines.slice(a, b).join(" "))); let done = 0;
     for (let g = 0; g < groups.length; g++) { const [a, b] = groups[g]; if (id !== runId) return; saying = {lines, pick, i:a}; setState("thinking"); if (g === 0) caption("…");

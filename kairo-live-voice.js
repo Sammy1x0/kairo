@@ -11,15 +11,16 @@
 const KLiveVoice = (() => {
   const WS_BASE = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
   const MODELS = Object.freeze(["models/gemini-live-1", "models/gemini-4-live"]);
-  const STATES = Object.freeze(["idle", "listening", "thinking", "analyzing", "speaking", "reconnecting", "muted", "error"]);
+  const STATES = Object.freeze(["idle", "listening", "thinking", "analyzing", "speaking", "interrupted", "reconnecting", "muted", "error"]);
   const INPUT_RATE = 16000;
   const OUTPUT_RATE = 24000;
   const VAD_BARGE_RMS = 0.045;
 
-  let ws = null, micStream = null, inCtx = null, outCtx = null, srcNode = null, procNode = null;
+  let ws = null, micStream = null, inCtx = null, outCtx = null, srcNode = null, procNode = null, silentGain = null;
   let recFallback = null, active = false, muted = false, mode = "idle", state = "idle";
   let modelIdx = 0, reconnectTries = 0, reconnectTimer = null;
   let playCursor = 0, activeSources = [], rmsLevel = 0, turnEndTs = 0, lastLatencyMs = null;
+  let audioGen = 0, newsQueue = [], voicePrefs = { bargeIn: true, noiseSuppression: true, echoCancellation: true, speechRate: 1.0, newsMode: "queue", liveModel: null };
   let callbacks = {};
 
   function setState(next, detail) {
@@ -112,7 +113,8 @@ const KLiveVoice = (() => {
     const src = outCtx.createBufferSource();
     src.buffer = buf;
     src.connect(outCtx.destination);
-    const startAt = Math.max(outCtx.currentTime + 0.01, playCursor);
+    const now = outCtx.currentTime;
+    const startAt = playCursor < now + 0.015 ? now + 0.045 : playCursor;
     playCursor = startAt + buf.duration;
     activeSources.push(src);
     if (turnEndTs > 0) {
@@ -196,21 +198,27 @@ const KLiveVoice = (() => {
       throw new Error("Microphone API unavailable in this browser");
     }
     micStream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+      audio: {
+        echoCancellation: voicePrefs.echoCancellation !== false,
+        noiseSuppression: voicePrefs.noiseSuppression !== false,
+        autoGainControl: true,
+        channelCount: 1,
+      },
     });
     const AC = window.AudioContext || window.webkitAudioContext;
     inCtx = new AC();
     srcNode = inCtx.createMediaStreamSource(micStream);
     procNode = inCtx.createScriptProcessor(4096, 1, 1);
+    silentGain = inCtx.createGain();
+    silentGain.gain.value = 0;
     procNode.onaudioprocess = ev => {
       if (!active || muted) { rmsLevel = 0; return; }
       const ch = ev.inputBuffer.getChannelData(0);
       const rms = calcRms(ch);
       rmsLevel = Math.min(1, rms * 5);
       // Local barge-in: user speaks while Kairo is speaking
-      if (activeSources.length && rms > VAD_BARGE_RMS) {
-        stopPlayback();
-        setState("listening");
+      if (voicePrefs.bargeIn !== false && activeSources.length && rms > VAD_BARGE_RMS) {
+        bargeIn();
       }
       if (ws && ws.readyState === 1) {
         const b64 = encodePcm16Base64(ch, inCtx.sampleRate);
@@ -219,7 +227,8 @@ const KLiveVoice = (() => {
       }
     };
     srcNode.connect(procNode);
-    procNode.connect(inCtx.destination);
+    procNode.connect(silentGain);
+    silentGain.connect(inCtx.destination);
   }
 
   function startFallbackSpeech() {
@@ -317,9 +326,93 @@ const KLiveVoice = (() => {
     };
   }
 
+  function bargeIn() {
+    audioGen++;
+    stopPlayback();
+    if (typeof window !== "undefined") {
+      try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
+      window.dispatchEvent(new CustomEvent("kairo:barge-in"));
+    }
+    setState("interrupted", "Listening to your new request");
+    if (active && !muted) setTimeout(() => { if (active && !muted && state === "interrupted") setState("listening"); }, 120);
+    return audioGen;
+  }
+
+  function queueNews(item) {
+    if (!item || voicePrefs.newsMode === "off") return false;
+    newsQueue.push({ text: String(item), t: Date.now() });
+    if (newsQueue.length > 20) newsQueue = newsQueue.slice(-20);
+    return true;
+  }
+
+  function drainNews() {
+    const out = newsQueue.slice();
+    newsQueue = [];
+    return out;
+  }
+
+  function speakFallback(text) {
+    return new Promise(res => {
+      if (!text || typeof window === "undefined" || !window.speechSynthesis) return res(false);
+      const myGen = ++audioGen;
+      stopPlayback();
+      try { window.speechSynthesis.cancel(); } catch (e) {}
+      const u = new SpeechSynthesisUtterance(String(text));
+      u.rate = Math.max(0.7, Math.min(1.5, Number(voicePrefs.speechRate) || 1.0));
+      u.onstart = () => { if (myGen === audioGen) setState("speaking", "Fallback speech output"); };
+      u.onend = u.onerror = () => {
+        if (myGen === audioGen && active && !muted) setState("listening");
+        res(myGen === audioGen);
+      };
+      window.speechSynthesis.speak(u);
+    });
+  }
+
+  function configure(prefs) {
+    if (!prefs || typeof prefs !== "object") return { ...voicePrefs };
+    voicePrefs = { ...voicePrefs, ...prefs };
+    if (voicePrefs.liveModel && MODELS.includes(voicePrefs.liveModel)) {
+      modelIdx = MODELS.indexOf(voicePrefs.liveModel);
+    }
+    return { ...voicePrefs };
+  }
+
+  async function testMic() {
+    if (typeof navigator === "undefined" || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      return { ok: false, error: "Microphone API unavailable in this browser." };
+    }
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+      s.getTracks().forEach(t => t.stop());
+      return { ok: true, message: "Microphone access verified." };
+    } catch (e) {
+      return { ok: false, error: e.message || "Microphone permission denied." };
+    }
+  }
+
+  async function testSpeaker() {
+    if (typeof window === "undefined") return { ok: false, error: "Audio unavailable." };
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return { ok: false, error: "Web Audio API unavailable." };
+      const ctx = new AC();
+      const osc = ctx.createOscillator(), g = ctx.createGain();
+      osc.frequency.value = 523.25; g.gain.value = 0.08;
+      osc.connect(g); g.connect(ctx.destination);
+      osc.start(); osc.stop(ctx.currentTime + 0.16);
+      setTimeout(() => { try { ctx.close(); } catch (e) {} }, 250);
+      return { ok: true, message: "Test chime played." };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  }
+
   function cleanupStreams() {
     if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+    audioGen++;
     stopPlayback();
+    if (typeof window !== "undefined") { try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {} }
+    if (silentGain) { try { silentGain.disconnect(); } catch (e) {} silentGain = null; }
     if (procNode) { try { procNode.disconnect(); } catch (e) {} procNode = null; }
     if (srcNode) { try { srcNode.disconnect(); } catch (e) {} srcNode = null; }
     if (micStream) { micStream.getTracks().forEach(t => { try { t.stop(); } catch (e) {} }); micStream = null; }
@@ -331,8 +424,10 @@ const KLiveVoice = (() => {
 
   async function startSession(opts) {
     callbacks = opts || {};
-    if (active) return;
-    active = true; muted = false; modelIdx = 0; reconnectTries = 0;
+    if (active) return { active: true, mode };
+    cleanupStreams();
+    active = true; muted = false; reconnectTries = 0;
+    modelIdx = voicePrefs.liveModel && MODELS.includes(voicePrefs.liveModel) ? MODELS.indexOf(voicePrefs.liveModel) : 0;
     const gKey = (typeof KGoogle !== "undefined" && KGoogle.key) ? KGoogle.key() : "";
     if (!gKey) {
       startFallbackSpeech();
@@ -374,11 +469,14 @@ const KLiveVoice = (() => {
   return {
     MODELS, STATES, INPUT_RATE, OUTPUT_RATE,
     floatToPcm16, downsampleFloat, encodePcm16Base64, decodePcm16ToFloat, calcRms,
-    startSession, toggleMute, endSession, stopPlayback,
+    startSession, toggleMute, endSession, stopPlayback, bargeIn, speakFallback,
+    queueNews, drainNews, getQueuedNews: () => newsQueue.slice(),
+    configure, getPrefs: () => ({ ...voicePrefs }), testMic, testSpeaker,
     getState: () => state,
     getMode: () => mode,
     getLevel: () => rmsLevel,
     getLatencyMs: () => lastLatencyMs,
+    getAudioGen: () => audioGen,
     isActive: () => active,
     isMuted: () => muted,
   };

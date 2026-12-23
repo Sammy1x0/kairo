@@ -393,6 +393,9 @@ const KV3 = (() => {
     window.addEventListener("kairo:chart-action", ev => {
       chartAction(ev.detail || {});
     });
+    window.addEventListener("kairo:barge-in", () => {
+      clearDemoTimers();
+    });
   }
 
   /* ---- Markets: searchable 20-instrument picker + full-screen chart ---- */

@@ -109,3 +109,11 @@ See `KAIRO_HANDOFF.md` and `AGENTS.md`.
 - Upgraded `KChart.parseIntent()` with `clearDrawings` and `trendline` detection and `switch`/`what about` routing.
 - Wired `KIntel` cache-first lookup, `clear_drawings`, dynamic focus vs overview progressive actions, and live caption sync in `kairo-v3.js`.
 - Next: Stage 3 (audio cracking fix, single-owner audio controller, genuine barge-in, news interruption queue, and clean Home workspace hiding `#v3ChatThread`).
+
+## Track 17 — Stage 3 Checkpoint (Audio Cracking Fix, Single-Owner Barge-In, News Queue & Clean Home)
+- Fixed mic feedback/cracking in `kairo-live-voice.js` with a zero-gain `GainNode` (`silentGain.gain.value = 0`) between `procNode` and `inCtx.destination`.
+- Added 45ms jitter-buffer lead-in in `schedulePcm24k()` to eliminate PCM underrun cracking.
+- Added single-owner `audioGen` lock, `interrupted` state, `bargeIn()`, `speakFallback()`, `queueNews()`/`drainNews()`/`getQueuedNews()`, `configure()`, `testMic()`, `testSpeaker()`, and duplicate-WS cleanup in `kairo-live-voice.js`.
+- Guarded `sayAll()` in `index.html` to queue background speech silently during active `KLiveVoice` sessions.
+- Hid `#v3ChatThread` on `#page-home` so old transcripts never accumulate beneath Kairo's face/chart; wired `kairo:barge-in` to cancel pending demo timers in `kairo-v3.js`.
+- Next: Stage 4 (complete functional controls across all 11 iOS Settings subpages + persistent `kairo_prefs` + `tests/track17.test.mjs`).
