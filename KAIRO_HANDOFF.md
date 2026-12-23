@@ -271,3 +271,4 @@ Review settled paper-journal trades in `KJournal` or supply live JustMarkets `br
   - Added read-only `control_chart` Gemini Live tool dispatching `kairo:chart-action`.
 - **Tests:** `node --test tests/*.test.mjs` → **66/66 passing, 0 failed**, **`TRACK16_ALL_PASS_ZERO_XSS`**.
 - **Honest Limitations:** Physical microphone capture and live Gemini Live API WebSocket audio round-trip with the user's private Google AI key cannot be tested in this headless sandbox and require verification on the user's device. Automated live order execution remains **disabled (`paper only`)**.
+- **Live 390×844 Verification Fix:** Overrode legacy mobile `#stage { order: 2; }` and `#corebox { order: 1; }` with `order: 0 !important` (`main > aside { order: 1 !important; }`) and tightened `#board` `X/6` badges + `#tabs` button padding so both Markets and Home follow the exact vertical hierarchy with zero clipping.

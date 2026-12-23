@@ -95,3 +95,4 @@ See `KAIRO_HANDOFF.md` and `AGENTS.md`.
 - Added single active `#v3ActiveChart` stage, `runProgressiveDemo` (4-step reveal), `chartAction()`, `closeActiveChart()`, ambiguous clarification, and `getRoute()` in `kairo-v3.js`.
 - Added `tests/track16.test.mjs` (3/3 passing; full suite **66/66 passing**).
 - Next: verify GitHub Pages build & run one final live `390×844` iPhone verification pass.
+- **Mobile CSS order fix:** Overrode legacy `@media (max-width:1040px)` `#stage { order: 2; }` and `#corebox { order: 1; }` with `order: 0 !important` (and `main > aside { order: 1 !important; }`) plus tightened 2-column `#board` `X/6` badges and `#tabs` button padding for clean `390×844` iPhone fit.

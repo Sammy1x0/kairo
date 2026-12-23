@@ -317,8 +317,9 @@
   #v3SymSearch .srcpill { font:600 9.5px var(--num); padding:2px 6px; border-radius:99px; border:1px solid rgba(52,211,153,.45); color:var(--up); }
   #v3SymSearch .srcpill.ext { border-color:rgba(245,199,107,.5); color:var(--gold); }
   main { display:flex; flex-direction:column; gap:14px; max-width:1160px; margin:0 auto; padding:12px 16px 120px; height:auto; }
-  main > #stage { width:100%; box-sizing:border-box; }
-  main > aside { width:100%; display:flex; flex-direction:column; gap:12px; }
+  main > #stage { width:100%; box-sizing:border-box; order:0 !important; }
+  main > aside { width:100%; display:flex; flex-direction:column; gap:12px; order:1 !important; }
+  #page-home #corebox { order:0 !important; }
   main #board { display:grid; grid-template-columns:repeat(auto-fill, minmax(156px, 1fr)); gap:8px; margin:0; }
   main #board[hidden] { display:none; }
   main #board button { display:flex; flex-direction:column; gap:4px; text-align:left; padding:10px 12px; border-radius:14px; border:1px solid var(--edge); background:rgba(17,24,39,.72); color:var(--dim); cursor:pointer; }
@@ -341,9 +342,16 @@
   .v3stagepill { font:600 10.5px var(--num); color:var(--a); padding:2px 8px; border-radius:99px; border:1px solid rgba(96,223,255,.35); background:rgba(96,223,255,.08); }
   @media (max-width:1040px) {
     main { padding:8px 10px 124px; }
-    main #board { grid-template-columns:1fr 1fr; }
+    main #board { grid-template-columns:1fr 1fr; gap:6px; }
+    main #board button { padding:8px 9px; overflow:hidden; }
+    main #board .t1 { gap:4px; flex-wrap:nowrap; }
+    main #board .t1 b { font-size:12px; }
+    main #board .seg { gap:2px; flex-shrink:0; }
+    main #board .seg s { width:5px; height:5px; }
+    main #board .seg small { margin-left:2px; font-size:10px; }
     #tabs { display:flex; overflow-x:auto; max-width:100%; padding-right:12px; -webkit-overflow-scrolling:touch; scrollbar-width:none; }
     #tabs::-webkit-scrollbar { display:none; }
+    #tabs button { padding:5px 8px; flex:0 0 auto; }
     #v3SymSearch { max-width:calc(100vw - 140px); }
     #chartZoomBar { right:10px; bottom:30px; }
   }
