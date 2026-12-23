@@ -67,4 +67,5 @@ test("Track 15 (3): KV3 exposes all 11 iOS Settings subpages, Wallet privacy tog
   assert.ok(v3Js.includes("kairo_hide_bal"));
   assert.ok(v3Js.includes("kairo_disp_cur"));
   assert.ok(v3Js.includes("NGN"));
+  assert.equal(v3Js.includes("openFeed("), false, "kairo-v3.js Settings must be inline and modal-free");
 });

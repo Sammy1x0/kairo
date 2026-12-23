@@ -248,3 +248,11 @@ Ran `node backtest/public_history.mjs --provider yahoo --symbols GBPUSD,EURUSD,X
 
 ## Continuation Reference
 Review settled paper-journal trades in `KJournal` or supply live JustMarkets `brokerSpec` (`contractSize`, `tickSize`, `tickValue`, `tickValueCurrency`) to `KRisk.evaluate()`. Never alter production strategy parameters based on small samples.
+
+## Track 15 Final Polish — Modal-Free Inline iOS Settings & Live Pages Verification (2026-12-23)
+- Replaced the legacy `openLegacy` / `openFeed()` modal popup inside `kairo-v3.js` `renderSettingsSub()` for `ai`, `apis`, `voice`, `data`, and `risk` with direct inline controls built via `mk()` / `textContent` (zero `.innerHTML =` sinks).
+- Preserved all existing `localStorage` keys (`KGoogle.setKey`, `KBrain.setKey`, `KBrain.setModel`, `KData.setKey`, `KRisk.settings()`/`KRisk.save()`, `kairo_voice`) and kept `<dialog id="feedbox">` DOM IDs intact in `index.html` for backward compatibility.
+- Added assertion in `tests/track15.test.mjs` ensuring `kairo-v3.js` does not invoke `openFeed(`.
+- Test suite: `node --test tests/*.test.mjs` → **63/63 passing**, `ZERO_INNERHTML_FINAL_OK`.
+- Known honest limitation: physical microphone capture and live Gemini Live API WebSocket audio round-trip with the user's private Google AI key cannot be tested in this headless sandbox and require verification on the user's device.
+- Live execution remains **disabled (`paper only`)**.

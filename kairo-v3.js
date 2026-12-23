@@ -567,21 +567,164 @@ const KV3 = (() => {
     back.onclick = renderSettingsHome;
     box.append(back, mk("h3", "v3stitle", title));
 
-    const openLegacy = () => { const fb = $("feedbox"); if (fb && typeof openFeed === "function") openFeed(); };
-    if (["ai", "apis", "voice", "data", "risk"].includes(id)) {
+    if (id === "ai") {
       const card = mk("div", "v3icard");
-      const desc = {
-        ai: "Your existing Claude and Google AI API keys and model choices are preserved locally in this browser.",
-        apis: "Twelve Data and public reference keys remain intact in localStorage with zero reconnection required.",
-        voice: "Continuous bidirectional voice uses Gemini Live API (gemini-live-1 / gemini-4-live) with your existing Google AI key, or automatic continuous Web Speech fallback.",
-        data: "JustMarkets MT5 feed branch (read-only) is prioritized for all 9 broker symbols. External crosses are tagged separately.",
-        risk: "Standard USD or JustMarkets Cent (USC) sizing, 1% per-trade / 2% portfolio cap, correlated scaling toggle, and kill switch.",
-      }[id];
-      card.append(mk("p", "", desc));
-      const btn = mk("button", "go", "Manage Saved Controls");
-      btn.type = "button"; btn.onclick = openLegacy;
-      card.append(btn);
+      card.append(mk("p", "", "Your existing Google AI and Anthropic Claude keys and model choices are preserved locally in this browser."));
+      const statusRow = mk("div", "v3chips");
+      const gOk = typeof KGoogle !== "undefined" && !!KGoogle.key();
+      const cOk = typeof KBrain !== "undefined" && !!KBrain.key();
+      statusRow.append(
+        mk("span", "wbadge " + (gOk ? "broker" : "ext"), `Google AI: ${gOk ? "Connected" : "Not set"}`),
+        mk("span", "wbadge " + (cOk ? "broker" : "ext"), `Claude: ${cOk ? "Connected" : "Not set"}`)
+      );
+      card.append(statusRow);
+      if (typeof KBrain !== "undefined" && KBrain.MODELS) {
+        const mLabel = mk("small", "", "Claude model");
+        const mSel = mk("select", "");
+        for (const m in KBrain.MODELS) { const o = mk("option", "", KBrain.MODELS[m]); o.value = m; mSel.append(o); }
+        mSel.value = KBrain.model();
+        mSel.onchange = () => { KBrain.setModel(mSel.value); KBrain.reset(); msg.textContent = `Model saved: ${KBrain.MODELS[mSel.value] || mSel.value}`; };
+        card.append(mLabel, mSel);
+      }
+      const pSel = mk("select", "");
+      [["google", "Google AI (Kairo brain & Gemini Live)"], ["claude", "Anthropic Claude (optional brain)"]].forEach(([v, l]) => { const o = mk("option", "", l); o.value = v; pSel.append(o); });
+      const kIn = mk("input", ""); kIn.type = "password"; kIn.placeholder = "Paste API key to save/update"; kIn.autocomplete = "off";
+      const msg = mk("small", "", "");
+      const row = mk("div", "v3chips");
+      const saveB = mk("button", "go", "Save Key"); saveB.type = "button";
+      saveB.onclick = () => {
+        const v = kIn.value.trim();
+        if (!v) { msg.textContent = "Paste a key first."; return; }
+        if (pSel.value === "google" && typeof KGoogle !== "undefined") KGoogle.setKey(v);
+        else if (typeof KBrain !== "undefined") KBrain.setKey(v);
+        if (typeof KBrain !== "undefined") KBrain.reset();
+        kIn.value = "";
+        renderSettingsSub(id, title);
+      };
+      const clrB = mk("button", "ghost", "Clear Selected"); clrB.type = "button";
+      clrB.onclick = () => {
+        if (pSel.value === "google" && typeof KGoogle !== "undefined") KGoogle.setKey("");
+        else if (typeof KBrain !== "undefined") KBrain.setKey("");
+        if (typeof KBrain !== "undefined") KBrain.reset();
+        renderSettingsSub(id, title);
+      };
+      row.append(saveB, clrB);
+      card.append(pSel, kIn, row, msg);
       box.append(card);
+    } else if (id === "apis") {
+      const card = mk("div", "v3icard");
+      card.append(mk("p", "", "Keys stay strictly in browser localStorage with zero reconnection required."));
+      const gOk = typeof KGoogle !== "undefined" && !!KGoogle.key();
+      const cOk = typeof KBrain !== "undefined" && !!KBrain.key();
+      const tOk = typeof KData !== "undefined" && !!KData.key();
+      const statusRow = mk("div", "v3chips");
+      statusRow.append(
+        mk("span", "wbadge " + (gOk ? "broker" : "ext"), `Google AI: ${gOk ? "Connected" : "Not set"}`),
+        mk("span", "wbadge " + (cOk ? "broker" : "ext"), `Claude: ${cOk ? "Connected" : "Not set"}`),
+        mk("span", "wbadge " + (tOk ? "broker" : "ext"), `Twelve Data: ${tOk ? "Connected" : "Optional"}`)
+      );
+      card.append(statusRow);
+      const sSel = mk("select", "");
+      [["twelve", "Twelve Data (external FX fallback)"], ["google", "Google AI"], ["claude", "Anthropic Claude"]].forEach(([v, l]) => { const o = mk("option", "", l); o.value = v; sSel.append(o); });
+      const kIn = mk("input", ""); kIn.type = "password"; kIn.placeholder = "Paste API key to save/update"; kIn.autocomplete = "off";
+      const msg = mk("small", "", "");
+      const row = mk("div", "v3chips");
+      const saveB = mk("button", "go", "Save Key"); saveB.type = "button";
+      saveB.onclick = () => {
+        const v = kIn.value.trim();
+        if (!v) { msg.textContent = "Paste a key first."; return; }
+        if (sSel.value === "twelve" && typeof KData !== "undefined") KData.setKey(v);
+        else if (sSel.value === "google" && typeof KGoogle !== "undefined") KGoogle.setKey(v);
+        else if (typeof KBrain !== "undefined") KBrain.setKey(v);
+        if (typeof KBrain !== "undefined") KBrain.reset();
+        renderSettingsSub(id, title);
+      };
+      const clrB = mk("button", "ghost", "Clear Selected"); clrB.type = "button";
+      clrB.onclick = () => {
+        if (sSel.value === "twelve" && typeof KData !== "undefined") KData.setKey("");
+        else if (sSel.value === "google" && typeof KGoogle !== "undefined") KGoogle.setKey("");
+        else if (typeof KBrain !== "undefined") KBrain.setKey("");
+        if (typeof KBrain !== "undefined") KBrain.reset();
+        renderSettingsSub(id, title);
+      };
+      row.append(saveB, clrB);
+      card.append(sSel, kIn, row, msg);
+      box.append(card);
+    } else if (id === "voice") {
+      const card = mk("div", "v3icard");
+      card.append(mk("p", "", "Continuous bidirectional voice uses Gemini Live API (gemini-live-1 / gemini-4-live) with your existing Google AI key, or automatic continuous Web Speech fallback."));
+      const st = typeof KLiveVoice !== "undefined" ? `${KLiveVoice.getState()} (${KLiveVoice.getMode()})` : "unavailable";
+      card.append(mk("small", "", `Status: ${st}`));
+      const muteEl = $("mute");
+      const mBtn = mk("button", "ghost", muteEl ? muteEl.textContent : "Toggle Voice"); mBtn.type = "button";
+      mBtn.onclick = () => { if (muteEl) { muteEl.click(); mBtn.textContent = muteEl.textContent; } };
+      const vOrig = $("voicesel");
+      if (vOrig && vOrig.options.length) {
+        const vSel = mk("select", "");
+        for (const opt of vOrig.options) { const o = mk("option", "", opt.textContent); o.value = opt.value; vSel.append(o); }
+        vSel.value = vOrig.value;
+        vSel.onchange = () => {
+          vOrig.value = vSel.value;
+          try { localStorage.setItem("kairo_voice", vSel.value); } catch (e) {}
+          if (typeof pickVoice === "function") pickVoice();
+        };
+        card.append(mk("small", "", "Voice style"), vSel);
+      }
+      const goBtn = mk("button", "go", "Start Live Voice on Home"); goBtn.type = "button";
+      goBtn.onclick = () => { navigate("home"); const vb = $("v3VoiceBtn"); if (vb) vb.click(); };
+      const row = mk("div", "v3chips"); row.append(mBtn, goBtn);
+      card.append(row);
+      box.append(card);
+    } else if (id === "data") {
+      const card = mk("div", "v3icard");
+      const bCount = (typeof KWeekly !== "undefined" && KWeekly.BROKER_SYMBOLS) ? KWeekly.BROKER_SYMBOLS.length : 0;
+      const eCount = (typeof KWeekly !== "undefined" && KWeekly.EXTERNAL_SYMBOLS) ? KWeekly.EXTERNAL_SYMBOLS.length : 0;
+      card.append(mk("p", "", `JustMarkets MT5 feed branch (read-only) is prioritized for ${bCount} broker symbols. ${eCount} external crosses are tagged separately.`));
+      const allSyms = [...((typeof KWeekly !== "undefined" && KWeekly.BROKER_SYMBOLS) || []), ...((typeof KWeekly !== "undefined" && KWeekly.EXTERNAL_SYMBOLS) || [])];
+      if (allSyms.length) {
+        const symSel = mk("select", "");
+        allSyms.forEach(s => { const o = mk("option", "", s); o.value = s; symSel.append(o); });
+        const openB = mk("button", "go", "Open Chart in Markets"); openB.type = "button";
+        openB.onclick = () => { navigate("markets"); if (typeof analyse === "function") analyse(symSel.value); };
+        card.append(symSel, openB);
+      }
+      box.append(card);
+    } else if (id === "risk") {
+      const card = mk("div", "v3icard");
+      if (typeof KRisk === "undefined") {
+        card.append(mk("p", "", "Risk engine did not load. Reload the app to try again."));
+        box.append(card);
+      } else {
+        const rs = KRisk.settings();
+        const acctSel = mk("select", "");
+        [["standard", "Standard (USD)"], ["cent", "JustMarkets Cent (USC)"]].forEach(([v, l]) => { const o = mk("option", "", l); o.value = v; acctSel.append(o); });
+        acctSel.value = rs.accountType === "cent" ? "cent" : "standard";
+        const balIn = mk("input", ""); balIn.type = "number"; balIn.step = "any"; balIn.placeholder = "Account balance (USD)"; balIn.value = rs.balanceUsd == null ? "" : rs.balanceUsd;
+        const pctIn = mk("input", ""); pctIn.type = "number"; pctIn.step = "any"; pctIn.placeholder = "Risk per trade % (max 1)"; pctIn.value = rs.riskPct;
+        const dayIn = mk("input", ""); dayIn.type = "number"; dayIn.step = "any"; dayIn.placeholder = "Daily loss limit % (max 3)"; dayIn.value = rs.dailyLossPct;
+        const scaleWrap = mk("label", "v3check");
+        const scaleIn = mk("input", ""); scaleIn.type = "checkbox"; scaleIn.checked = rs.allowCorrelatedScaling === true;
+        scaleWrap.append(scaleIn, mk("small", "", " Scale down correlated trades instead of blocking"));
+        const msg = mk("small", "", "Paper-only risk gate. Blocks or reduces size; never rounds up.");
+        const saveB = mk("button", "go", "Save Risk Settings"); saveB.type = "button";
+        saveB.onclick = () => {
+          const num = v => { const n = parseFloat(v); return Number.isFinite(n) && n > 0 ? n : null; };
+          const acct = acctSel.value === "cent" ? "cent" : "standard";
+          KRisk.save({ accountType: acct, accountCurrency: acct === "cent" ? "USC" : "USD", balanceUsd: num(balIn.value), riskPct: num(pctIn.value), dailyLossPct: num(dayIn.value), allowCorrelatedScaling: scaleIn.checked === true });
+          if (typeof regate === "function") regate();
+          msg.textContent = `Saved (${acct === "cent" ? "JustMarkets USC" : "Standard USD"}).`;
+        };
+        const killB = mk("button", "ghost", rs.kill ? "Kill Switch: ON · Tap to disable" : "Kill Switch: Off"); killB.type = "button";
+        killB.onclick = () => {
+          const next = !KRisk.settings().kill;
+          KRisk.save({ kill: next });
+          if (typeof regate === "function") regate();
+          killB.textContent = next ? "Kill Switch: ON · Tap to disable" : "Kill Switch: Off";
+        };
+        const row = mk("div", "v3chips"); row.append(saveB, killB);
+        card.append(mk("small", "", "Account type"), acctSel, mk("small", "", "Balance (USD)"), balIn, mk("small", "", "Risk per trade % (max 1)"), pctIn, mk("small", "", "Daily loss limit % (max 3)"), dayIn, scaleWrap, row, msg);
+        box.append(card);
+      }
     } else if (id === "portfolio") {
       const c = mk("div", "v3icard");
       c.append(mk("p", "", "Configure Paper Journal, Local Manual JustMarkets Snapshot, Private HTTPS Endpoint, or optional MetaApi Read-Only Investor mode."));

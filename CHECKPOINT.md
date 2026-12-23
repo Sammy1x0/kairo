@@ -57,13 +57,14 @@ Updated: 2026-12-22
 - **Track 15 — Kairo Premium Product Transformation (Verified — `3/3` tests in `tests/track15.test.mjs`, `63/63` total)**:
   - `kairo-live-voice.js` (`KLiveVoice`: Gemini Live API `v1beta` `BidiGenerateContent` WebSocket, `gemini-live-1` / `gemini-4-live`, 16kHz PCM16 mic + 24kHz playback, VAD barge-in, tool calls, latency measurement, reconnect, cleanup + continuous Web Speech fallback).
   - Exact design tokens (`#080B14`, `#111827`, `#60DFFF`, `#9278FF`, `#F5F7FC`, `#9CAAC0`, `#34D399`, `#FB647C`, `#F5C76B`), strict `#corebox` isolation to `#page-home`, floating translucent `#bottomNav`, Apple Wallet Portfolio hero (`Hide`/`Show`, `USD`/`USC`/`NGN`), 11 native iOS Settings subpages, zero `innerHTML` sinks.
+  - Replaced legacy `openFeed()` modal calls inside `kairo-v3.js` Settings subpages (`ai`, `apis`, `voice`, `data`, `risk`) with direct inline controls bound to existing `KGoogle`, `KBrain`, `KData`, `KRisk`, and `KVoice` storage keys (zero key loss, zero `innerHTML` sinks, `<dialog id="feedbox">` preserved untouched for legacy DOM compatibility).
   - Visually verified at `390×844` iPhone viewport (0 horizontal overflow) and fixed `var(--cyan)`, `#v3SymSearch` visibility, dark `button.go`/`select` styling, scroll reset, placeholder clip, and bottom padding. Hardware mic / live Gemini Live audio round-trip require user's device + key.
 
 ## Validation Command
 ```bash
 node --test tests/*.test.mjs
 ```
-(`42/42` passing)
+(`63/63` passing, `ZERO_INNERHTML_FINAL_OK`)
 
 ## Details & Next Steps
 See `KAIRO_HANDOFF.md` and `AGENTS.md`.
