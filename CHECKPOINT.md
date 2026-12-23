@@ -96,3 +96,9 @@ See `KAIRO_HANDOFF.md` and `AGENTS.md`.
 - Added `tests/track16.test.mjs` (3/3 passing; full suite **66/66 passing**).
 - Next: verify GitHub Pages build & run one final live `390×844` iPhone verification pass.
 - **Mobile CSS order fix:** Overrode legacy `@media (max-width:1040px)` `#stage { order: 2; }` and `#corebox { order: 1; }` with `order: 0 !important` (and `main > aside { order: 1 !important; }`) plus tightened 2-column `#board` `X/6` badges and `#tabs` button padding for clean `390×844` iPhone fit.
+
+## Track 17 — Stage 1 Checkpoint (Canonical 20-Instrument Registry & Autonomous `KIntel` Engine)
+- Created `kairo-intel.js` (`KIntel`): canonical 20-instrument registry (9 JustMarkets MT5 + 11 external FX crosses), incremental cached market intelligence store, category/query/favorite filtering, honest 24/7 VPS vs browser-suspension disclosure, zero AI/TTS calls.
+- Updated `kairo-data.js` `board()` to retain closed/stale broker markets with `marketClosed`/`stale`/`ageMin` instead of silently hiding them.
+- Wired `kairo-intel.js` into `index.html`: `#boardFilterBar` (search + `All`/`★`/`Majors`/`Metals`/`Crypto`/`FX Crosses`), all 20 instruments rendered in `#board`, instant cached selection via `selectInstrumentCached()` (zero AI, zero voice), and automatic `KIntel.start(60000)` on boot.
+- Next: Stage 2 (chart TF/interval validation, heading sync, causal trendline/clear drawings, unified NLU).

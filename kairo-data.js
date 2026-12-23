@@ -130,10 +130,10 @@ const KData = (() => {
   async function board() { const out = [];
     for (const sym of Object.keys(Kairo.NAMES)) { try { let raw;
         if (LOCAL) { const h = lc[sym]; if (h && Date.now() - h.t < 60000) raw = h.raw; else { raw = await local(sym); lc[sym] = {t:Date.now(), raw}; } } else raw = await broker(sym);
-        if (!raw) continue; const m = raw.frames.M15; if (Date.now() / 1000 - m[m.length - 1][0] > 2700) continue;   // market closed
+        if (!raw) continue; const m = raw.frames.M15; const ageSec = Date.now() / 1000 - m[m.length - 1][0]; const marketClosed = ageSec > 2700; const ageMin = Math.max(0, Math.round(ageSec / 60));
         const dg = digits(sym), mtf = engine(sym, raw).mtf, px = Number.isFinite(raw.bid) ? raw.bid : m[m.length - 1][4], o = mtf ? mtf.horizons[mtf.auto] : null, side = o ? (o.setup ? o.setup.side : o.candidate ? o.candidate.side : null) : null;
         const mo = moveOf(raw);
-        out.push({spike:mo.x, move:mo.move, bar:mo.bar, symbol:sym, name:Kairo.NAMES[sym], digits:dg, price:px, horizon:mtf ? mtf.auto : null, status:o ? o.status : null, id:o ? o.id : null, side, mtf, frames:raw.frames, feedT:raw.feedT || sec()}); } catch (e) {} }
+        out.push({spike:mo.x, move:mo.move, bar:mo.bar, symbol:sym, name:Kairo.NAMES[sym], digits:dg, price:px, horizon:mtf ? mtf.auto : null, status:o ? o.status : null, id:o ? o.id : null, side, mtf, frames:raw.frames, feedT:raw.feedT || sec(), marketClosed, stale:marketClosed, ageMin}); } catch (e) {} }
     return out; }
   /* high-importance releases of the last nine hours with actual and forecast, from the broker feed (KNews reads them) */
   const released = () => (lv && Array.isArray(lv.released) ? lv.released : []).filter(n => Array.isArray(n) && n.length >= 6).map(n => ({t:n[0], cur:String(n[1]), id:String(n[2]), actual:n[3], forecast:n[4], name:String(n[5])}));

@@ -408,7 +408,11 @@
   </section>
   <aside>
     <div id="mktBoardWrap" class="glass" style="border-radius:18px;padding:12px 14px;display:flex;flex-direction:column;gap:8px">
-      <div class="mktsec-h"><span>Market Watch · Confirmation Progress</span><button class="ghost" id="watch" type="button" hidden>Monitor</button></div>
+      <div class="mktsec-h"><span>Market Watch · All 20 Instruments</span><button class="ghost" id="watch" type="button" hidden>Monitor</button></div>
+      <div id="boardFilterBar" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+        <input id="boardSearch" type="search" placeholder="Filter pairs…" style="flex:1;min-width:120px;padding:6px 10px;border-radius:10px;border:1px solid var(--edge);background:#080B14;color:var(--ink);font-size:12px">
+        <div id="boardCats" class="v3chips"></div>
+      </div>
       <div id="board"></div>
     </div>
     <section id="mktChecksSection" class="glass" hidden>
@@ -556,11 +560,11 @@
   <h4>By kind of setup</h4><div id="histstats"></div>
   <h4>Entries</h4><div id="histlist"></div>
   <div class="row" style="margin-top:14px"><button class="ghost" id="histclear">Clear history</button><button class="go" id="histexport">Export</button></div></dialog>
-<script src="kairo-core.js"></script><script src="kairo-intermarket.js"></script><script src="kairo-engine.js"></script><script src="kairo-risk.js"></script><script src="kairo-weekly.js"></script><script src="kairo-chart.js"></script><script src="kairo-journal.js"></script><script src="kairo-portfolio.js"></script><script src="kairo-news.js"></script><script src="kairo-knowledge.js"></script><script src="kairo-data.js"></script><script src="kairo-brain.js"></script><script src="kairo-live-voice.js"></script><script src="kairo-v3.js"></script>
+<script src="kairo-core.js"></script><script src="kairo-intermarket.js"></script><script src="kairo-engine.js"></script><script src="kairo-risk.js"></script><script src="kairo-weekly.js"></script><script src="kairo-intel.js"></script><script src="kairo-chart.js"></script><script src="kairo-journal.js"></script><script src="kairo-portfolio.js"></script><script src="kairo-news.js"></script><script src="kairo-knowledge.js"></script><script src="kairo-data.js"></script><script src="kairo-brain.js"></script><script src="kairo-live-voice.js"></script><script src="kairo-v3.js"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-const SYMS = {XAUUSD:"gold", BTCUSD:"bitcoin", EURUSD:"euro dollar", GBPUSD:"pound dollar", USDJPY:"dollar yen", AUDUSD:"aussie dollar", NZDUSD:"kiwi dollar", USDCAD:"dollar cad", USDCHF:"dollar swiss"};
+const SYMS = typeof KIntel !== "undefined" ? Object.fromEntries(KIntel.REGISTRY.map(m => [m.symbol, m.name])) : {XAUUSD:"gold", BTCUSD:"bitcoin", EURUSD:"euro dollar", GBPUSD:"pound dollar", USDJPY:"dollar yen", AUDUSD:"aussie dollar", NZDUSD:"kiwi dollar", USDCAD:"dollar cad", USDCHF:"dollar swiss"};
 const WORDS = {XAUUSD:["gold","xau"], BTCUSD:["bitcoin","btc"], EURUSD:["euro","eurusd"], GBPUSD:["pound","cable","gbp"], USDJPY:["yen","jpy"], AUDUSD:["aussie","aud"], NZDUSD:["kiwi","nzd"], USDCAD:["cad","canadian","loonie"], USDCHF:["swiss","franc","chf"]};
 const TFS = {D1:"Daily", H4:"4 hour", H1:"1 hour", M30:"30 minute", M15:"15 minute", M5:"5 minute", M1:"1 minute"};
 let data = null, tf = "H1", state = "sleeping", voiceOn = true, runId = 0, listening = false, rec = null, energy = 0, tick = {}, mode = "auto";
@@ -1071,7 +1075,7 @@ async function analyse(sym) { hush(); const id = runId; $("sym").value = sym;
   if ($("comp")) { $("comp").hidden = true; $("comp").textContent = ""; }
   if ($("verdict")) { $("verdict").className = ""; $("verdict").firstElementChild.textContent = "Loading " + sym + "…"; $("verdict").lastElementChild.textContent = "fetching latest candles"; }
   setState("thinking"); log("You", "analyse " + SYMS[sym]); caption("Looking at " + SYMS[sym] + "…");
-  try { const r = await KData.read(sym); if (id !== runId) return; process(r); data = r; try { localStorage.setItem("kairo_last", sym); } catch (e) {} render(); tape(); const hz = hzNow(); await setTf("D1", "Daily bias"); kick();
+  try { const r = await KData.read(sym); if (id !== runId) return; process(r); if (typeof KIntel !== "undefined") KIntel.ingestRead(sym, r); data = r; try { localStorage.setItem("kairo_last", sym); } catch (e) {} render(); tape(); const hz = hzNow(); await setTf("D1", "Daily bias"); kick();
     if (!isMarketsSilent()) await sayAll(KB.read(r, hz), pickTab(hz));
   } catch (e) { if (id !== runId) return; setState("sleeping"); const m = KData.LOCAL ? "I could not read the market. Check that MetaTrader 5 is open." : "I could not read " + SYMS[sym] + ": " + e.message + "."; log("Kairo", m + " (" + e.message + ")"); if ($("verdict")) { $("verdict").firstElementChild.textContent = "Could not load " + sym; $("verdict").lastElementChild.textContent = e.message; } if (!isMarketsSilent()) await sayAll([m]); } }
 const MODEW = [["scalp", /\bscalp/], ["intraday", /\bintra ?day|day ?trad/], ["swing", /\bswing/], ["position", /\bposition/], ["auto", /\bauto/]];
@@ -1162,21 +1166,110 @@ let boardT = 0, spikeSaid = {}, newsSaid = {};
 const moveSay = r => { const m = r.mtf, reads = m ? HZS.map(hz => hz + " " + String(m.horizons[hz].status).toLowerCase()).join(", ") : "";
   return `Sudden move on ${r.name}: ${r.move < 0 ? "down" : "up"} ${moveSize(r)} in this fifteen minute candle, ${Math.abs(r.spike).toFixed(1)} times a normal candle.` + (reads ? ` After it: ${reads}.` : "") + " The move itself is not an entry; I call one only if a read confirms. The spread is usually wide right now."; };
 const moveSize = r => r.symbol === "XAUUSD" || r.symbol === "BTCUSD" ? Math.abs(r.move).toFixed(r.symbol === "BTCUSD" ? 0 : 2) + " dollars" : Math.round(Math.abs(r.move) / (/JPY/.test(r.symbol) ? .01 : .0001)) + " pips";
-async function boardTick(speak) { if (Date.now() - boardT < 25000) return; boardT = Date.now(); let rows; try { rows = await KData.board(); } catch (e) { return; }
-  const bd = $("board"); bd.hidden = rows.length < 2; bd.textContent = ""; const calls = []; let openSyms = []; try { openSyms = J ? J.list().filter(e => !e.outcome).map(e => e.symbol) : []; } catch (e) {}
-  for (const r of rows) { const bt = document.createElement("button"), a = document.createElement("b"), c2 = document.createElement("span"), other = !data || r.symbol !== data.symbol;
-    const oh = r.mtf && r.mtf.horizons ? r.mtf.horizons[r.mtf.auto] : null, sn = oh && Array.isArray(oh.steps) && oh.steps.length ? oh.steps.filter(q => q.done).length + "/" + oh.steps.length : "";
-    a.textContent = r.symbol; c2.textContent = r.status ? (SHORT[r.status] || "") + (r.side ? " " + r.side : "") + (r.horizon && r.status !== ST.NONE && r.status !== ST.SCAN ? " · " + r.horizon : "") : "no read";
+let boardCat = "All", boardQuery = "";
+function paintIntelBoard() {
+  const bd = $("board"); if (!bd || typeof KIntel === "undefined") return;
+  const catsEl = $("boardCats");
+  if (catsEl && !catsEl.childNodes.length) {
+    for (const cat of ["All", "★", "Majors", "Metals", "Crypto", "FX Crosses"]) {
+      const b = document.createElement("button"); b.type = "button"; b.textContent = cat;
+      b.classList.toggle("on", boardCat === cat);
+      b.onclick = () => { boardCat = cat; [...catsEl.children].forEach(x => x.classList.toggle("on", x.textContent === cat)); paintIntelBoard(); };
+      catsEl.append(b);
+    }
+    const si = $("boardSearch");
+    if (si) si.oninput = () => { boardQuery = si.value; paintIntelBoard(); };
+  }
+  const favs = (typeof KV3 !== "undefined" && KV3.getWatchlist) ? KV3.getWatchlist() : [];
+  const items = KIntel.list({ category: boardCat === "★" ? "All" : boardCat, query: boardQuery, onlyFavorites: boardCat === "★", favorites: favs });
+  bd.hidden = false; bd.textContent = "";
+  if (!items.length) { const p = document.createElement("small"); p.style.cssText = "grid-column:1/-1;color:var(--faint)"; p.textContent = "No instruments match this filter."; bd.append(p); return; }
+  for (const it of items) {
+    const bt = document.createElement("button"), a = document.createElement("b"), c2 = document.createElement("span"), meta = document.createElement("small");
+    const other = !data || it.symbol !== data.symbol;
+    a.textContent = it.symbol;
+    const sn = it.broker && it.mtf ? `${it.stepsDone}/${it.stepsTotal}` : (it.weeklyItem ? "REF" : "—");
     const top = document.createElement("span"), seg = document.createElement("i"); top.className = "t1"; seg.className = "seg";
-    if (sn) { const [dn, tot] = sn.split("/").map(Number); for (let q = 0; q < tot; q++) { const u = document.createElement("s"); if (q < dn) u.className = "on"; seg.append(u); } seg.title = sn + " steps"; seg.setAttribute("aria-label", dn + " of " + tot + " steps done"); const nn = document.createElement("small"); nn.textContent = sn; seg.append(nn); }
-    top.append(a, seg); if (r.side) c2.className = r.side;
-    bt.className = (r.side || "") + (!other ? " cur" : "") + (r.status === ST.ENTRY ? " go" : ""); bt.append(top, c2); bt.onclick = () => analyse(r.symbol); bd.append(bt);
-    if (other && J && r.mtf && openSyms.includes(r.symbol)) { let ch = []; try { ch = J.update(r.symbol, r.mtf, r.frames) || []; } catch (e) {} calls.push(...exitCalls(ch, r.name, r.digits)); }   // paper trades on the other markets are settled here too
+    if (it.broker && it.mtf) {
+      for (let q = 0; q < it.stepsTotal; q++) { const u = document.createElement("s"); if (q < it.stepsDone) u.className = "on"; seg.append(u); }
+      const nn = document.createElement("small"); nn.textContent = sn; seg.append(nn);
+      seg.title = `${sn} confirmation steps (not win probability)`;
+    } else {
+      const nn = document.createElement("small"); nn.textContent = it.broker ? "…" : "EXT"; nn.style.color = it.broker ? "var(--faint)" : "var(--gold)"; seg.append(nn);
+    }
+    top.append(a, seg);
+    const stTxt = it.status ? (SHORT[it.status] || String(it.status).toLowerCase()) : (it.broker ? "loading" : "ref only");
+    c2.textContent = stTxt + (it.side ? " " + it.side : "") + (it.horizon && it.status !== ST.NONE && it.status !== ST.SCAN ? " · " + it.horizon : "");
+    if (it.side) c2.className = it.side;
+    const freshDot = it.freshness === "fresh" ? "● " : it.freshness === "closed" ? "○ closed · " : it.freshness === "stale" ? "◌ stale · " : it.freshness === "delayed" ? "◐ " : "";
+    meta.style.cssText = "font:10px var(--num);color:var(--faint)";
+    meta.textContent = freshDot + (it.broker ? "MT5" : "External") + (it.ageMin != null ? ` ${it.ageMin}m` : "");
+    bt.className = (it.side || "") + (!other ? " cur" : "") + (it.status === ST.ENTRY ? " go" : "");
+    bt.append(top, c2, meta);
+    bt.onclick = () => selectInstrumentCached(it.symbol);
+    bd.append(bt);
+  }
+  const nw = KData.news(); if (nw.length) { const n = nw[0], d = document.createElement("small"); d.style.cssText = "grid-column:1/-1;color:var(--dim);font-size:11px;padding:2px 2px 0"; d.textContent = "Next big news: " + n.cur + " at " + new Date(n.t * 1000).toTimeString().slice(0, 5) + " · " + n.name; bd.append(d); }
+}
+async function selectInstrumentCached(sym) {
+  const meta = typeof KIntel !== "undefined" ? KIntel.getMeta(sym) : null;
+  const cached = typeof KIntel !== "undefined" ? KIntel.get(sym) : null;
+  // External reference crosses without live MT5 M15/M5 candles: show cached weekly/reference card honestly
+  if (meta && !meta.broker) {
+    $("sym").value = sym;
+    if ($("v3SymCode")) $("v3SymCode").textContent = sym;
+    if ($("v3SymName")) $("v3SymName").textContent = meta.name;
+    if ($("v3SymSrc")) { $("v3SymSrc").textContent = "EXT"; $("v3SymSrc").className = "srcpill ext"; }
+    if ($("mktChecksSection")) $("mktChecksSection").hidden = false;
+    if ($("mktAnalysisSection")) $("mktAnalysisSection").hidden = false;
+    if ($("steps")) $("steps").textContent = "";
+    if ($("daily")) $("daily").textContent = `${meta.name} · External reference cross (${meta.tradableHint}). Lower timeframes (M15/M5/M1) require broker feed.`;
+    if ($("cards")) $("cards").textContent = "";
+    if ($("comp")) { $("comp").hidden = true; $("comp").textContent = ""; }
+    if ($("verdict")) {
+      const wi = cached && cached.weeklyItem;
+      $("verdict").className = "";
+      $("verdict").firstElementChild.textContent = wi ? `${sym} · ${wi.stage || "WEEKLY REF"}` : `${sym} · External reference`;
+      $("verdict").lastElementChild.textContent = wi ? `${(wi.side || "").toUpperCase()} ${wi.strategy || "swing"} · score ${wi.score ?? "n/a"} · Verify on JustMarkets MT5 before execution.` : "No live MT5 feed for this cross. Check Discover / Weekly Scanner for external swing data.";
+    }
+    paintIntelBoard();
+    return;
+  }
+  // Broker MT5 symbol: display cached intelligence immediately (0ms, zero AI, zero voice), then refresh silently
+  if (cached && cached.readObj) {
+    data = cached.readObj;
+    try { localStorage.setItem("kairo_last", sym); } catch (e) {}
+    $("sym").value = sym;
+    render();
+    setTf(tabOf(hzNow()) || "H1");
+    paintIntelBoard();
+    // Refresh in background if older than 60s
+    if (!cached.updatedAtMs || Date.now() - cached.updatedAtMs > 60000) analyse(sym);
+    return;
+  }
+  return analyse(sym);
+}
+async function boardTick(speak) {
+  if (Date.now() - boardT < 25000 && typeof KIntel !== "undefined" && KIntel.getStatus().analyzedCount > 0) { paintIntelBoard(); return; }
+  boardT = Date.now();
+  let rows = [];
+  try { rows = await KData.board(); } catch (e) { paintIntelBoard(); return; }
+  if (typeof KIntel !== "undefined") KIntel.ingestBoardRows(rows);
+  paintIntelBoard();
+  const calls = []; let openSyms = []; try { openSyms = J ? J.list().filter(e => !e.outcome).map(e => e.symbol) : []; } catch (e) {}
+  for (const r of rows) {
+    const other = !data || r.symbol !== data.symbol;
+    if (other && J && r.mtf && openSyms.includes(r.symbol)) { let ch = []; try { ch = J.update(r.symbol, r.mtf, r.frames) || []; } catch (e) {} calls.push(...exitCalls(ch, r.name, r.digits)); }
     if (other && r.status === ST.ENTRY && r.id && mark(r.id + "|entry")) calls.push("Heads up: " + r.name + " has a confirmed " + r.horizon + " " + r.side + " entry. Tap it on the list to see the plan. Paper only.");
-    if (Math.abs(r.spike) >= 1.5 && spikeSaid[r.symbol] !== r.bar) { spikeSaid[r.symbol] = r.bar; calls.unshift(moveSay(r)); } }
-  const nw = KData.news(); if (nw.length) { const n = nw[0], d = document.createElement("small"); d.style.cssText = "grid-column:1/-1;color:var(--dim);font-size:11px;padding:2px 2px 0"; d.textContent = "Next big news: " + n.cur + " at " + new Date(n.t * 1000).toTimeString().slice(0, 5) + " · " + n.name; bd.append(d); bd.hidden = false; }
+    if (Math.abs(r.spike) >= 1.5 && spikeSaid[r.symbol] !== r.bar) { spikeSaid[r.symbol] = r.bar; calls.unshift(moveSay(r)); }
+  }
+  const nw = KData.news();
   for (const n of nw) { const left = n.t * 1000 - Date.now(), k = n.cur + n.t; if (left > 0 && left <= 15 * 60000 && !newsSaid[k]) { newsSaid[k] = 1; calls.unshift("Big " + n.cur + " news in about " + Math.max(1, Math.round(left / 60000)) + " minutes: " + n.name + ". Expect a sudden move and a wide spread."); } }
-  if (speak && calls.length && state !== "speaking" && state !== "thinking") sayAll(calls.slice(0, 3)); }
+  if (speak && calls.length) {
+    if (typeof KLiveVoice !== "undefined" && KLiveVoice.isActive()) { calls.forEach(c => KLiveVoice.queueNews && KLiveVoice.queueNews(c)); }
+    else if (state !== "speaking" && state !== "thinking" && !isMarketsSilent()) sayAll(calls.slice(0, 3));
+  }
+}
 async function watchTick() { if (!data || state === "speaking" || state === "thinking") return; const prev = data, sym = data.symbol; boardTick(true);
   try { const r = await KData.read(sym); if (!data || data !== prev || state === "speaking") return; const calls = process(r);
     if (prev.viewOnly) for (const t in prev.viewOnly) if (!r.candles[t]) { r.candles[t] = prev.candles[t]; (r.viewOnly || (r.viewOnly = {}))[t] = true; }   // keep a view-only chart on screen; it is refreshed below
@@ -1355,6 +1448,12 @@ setState("sleeping"); setTf("H1");
   wScanBtn.onclick = runManualScan;
 })();
 if (typeof KV3 !== "undefined") KV3.init();
+if (typeof KIntel !== "undefined") {
+  KIntel.subscribe(() => { if (typeof paintIntelBoard === "function") paintIntelBoard(); });
+  paintIntelBoard();
+  const scanSec = (() => { try { const p = JSON.parse(localStorage.getItem("kairo_prefs") || "{}"); return Number(p.scanIntervalSec) || 60; } catch (e) { return 60; } })();
+  KIntel.start(scanSec * 1000);
+}
 </script>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <script type="module">
