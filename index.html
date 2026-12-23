@@ -8,7 +8,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Kairo">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https://cdn.jsdelivr.net; connect-src 'self' blob: data: https://api.github.com https://raw.githubusercontent.com https://api.twelvedata.com https://data-api.binance.vision https://api.anthropic.com https://generativelanguage.googleapis.com https://cdn.jsdelivr.net; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; worker-src 'self' blob:;">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https://cdn.jsdelivr.net; connect-src 'self' blob: data: https://api.github.com https://raw.githubusercontent.com https://api.twelvedata.com https://data-api.binance.vision https://api.anthropic.com https://generativelanguage.googleapis.com https://cdn.jsdelivr.net https://*.agiliumtrade.ai; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; worker-src 'self' blob:;">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-180.png">
@@ -436,7 +436,7 @@
   <h4>By kind of setup</h4><div id="histstats"></div>
   <h4>Entries</h4><div id="histlist"></div>
   <div class="row" style="margin-top:14px"><button class="ghost" id="histclear">Clear history</button><button class="go" id="histexport">Export</button></div></dialog>
-<script src="kairo-core.js"></script><script src="kairo-intermarket.js"></script><script src="kairo-engine.js"></script><script src="kairo-risk.js"></script><script src="kairo-weekly.js"></script><script src="kairo-chart.js"></script><script src="kairo-journal.js"></script><script src="kairo-news.js"></script><script src="kairo-knowledge.js"></script><script src="kairo-data.js"></script><script src="kairo-brain.js"></script><script src="kairo-v3.js"></script>
+<script src="kairo-core.js"></script><script src="kairo-intermarket.js"></script><script src="kairo-engine.js"></script><script src="kairo-risk.js"></script><script src="kairo-weekly.js"></script><script src="kairo-chart.js"></script><script src="kairo-journal.js"></script><script src="kairo-portfolio.js"></script><script src="kairo-news.js"></script><script src="kairo-knowledge.js"></script><script src="kairo-data.js"></script><script src="kairo-brain.js"></script><script src="kairo-v3.js"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -510,6 +510,7 @@ function oppFor(t) { const m = data && data.mtf, hz = hzNow(); if (!m || !hz || 
     out.lines.push({price:s.entry, label:entryLab, col:s.status === ST.ENTRY || o.shown === ST.MANAGE ? A : Y}); if (s.status === ST.ENTRY) out.lines.push({price:s.entryMax, label:"NO WORSE", col:Y});
     out.lines.push({price:s.stop, label:"STOP", col:R}, {price:s.t1, label:"TP1", col:G}, {price:s.t2, label:"TP2", col:G}); }
   else if (o.candidate) { const k2 = o.candidate; out.area = {lo:k2.lo, hi:k2.hi, label:"WAIT FOR"}; if (k2.trigger != null) out.lines.push({price:k2.trigger, label:k2.side === "buy" ? "CONFIRM ABOVE" : "CONFIRM BELOW", col:Y}); }
+  if (typeof KPortfolio !== "undefined") { try { for (const lp of KPortfolio.forSymbol(data.symbol)) { if (lp.entry != null) out.lines.push({price:lp.entry, label:"POS ENTRY", col:"#b684ff"}); if (lp.sl != null) out.lines.push({price:lp.sl, label:"POS SL", col:R}); if (lp.tp != null) out.lines.push({price:lp.tp, label:"POS TP", col:G}); } } catch (e) {} }
   return out.area || out.lines.length ? out : null; }
 function draw() {
   const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1; if (cv.width !== Math.round(r.width * dpr) || cv.height !== Math.round(r.height * dpr)) { cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); }
@@ -878,7 +879,7 @@ $("histexport").onclick = async () => { if (!J) return; const text = J.exportTex
 let histArm = 0; $("histclear").onclick = () => { const bt = $("histclear"); if (!J) return; if (!histArm) { bt.textContent = "Tap again to clear"; bt.style.color = "var(--dn)"; histArm = setTimeout(() => { histArm = 0; bt.textContent = "Clear history"; bt.style.color = ""; }, 4000); return; }
   clearTimeout(histArm); histArm = 0; bt.textContent = "Clear history"; bt.style.color = ""; J.clear(); $("histbox").close(); regate(); caption("Paper history cleared on this device."); };
 $("feedx").onclick = () => $("feedbox").close();
-$("reload").onclick = async () => { $("reload").textContent = "Reloading…"; try { await Promise.all(["./", "kairo-core.js", "kairo-intermarket.js", "kairo-engine.js", "kairo-risk.js", "kairo-weekly.js", "kairo-chart.js", "kairo-journal.js", "kairo-news.js", "kairo-knowledge.js", "kairo-data.js", "kairo-brain.js", "kairo-v3.js"].map(u => fetch(u, {cache:"reload"}))); } catch (e) {} location.reload(); };
+$("reload").onclick = async () => { $("reload").textContent = "Reloading…"; try { await Promise.all(["./", "kairo-core.js", "kairo-intermarket.js", "kairo-engine.js", "kairo-risk.js", "kairo-weekly.js", "kairo-chart.js", "kairo-journal.js", "kairo-portfolio.js", "kairo-news.js", "kairo-knowledge.js", "kairo-data.js", "kairo-brain.js", "kairo-v3.js"].map(u => fetch(u, {cache:"reload"}))); } catch (e) {} location.reload(); };
 $("feed").onclick = openFeed;
 $("feedsave").onclick = () => { KBrain.setModel($("brainmodel").value); try { localStorage.setItem("kairo_voice", $("voicesel").value); } catch (e) {} pickVoice(); KBrain.reset();
   if (RISK) { const num = id => { const v = parseFloat($(id).value); return Number.isFinite(v) && v > 0 ? v : null; }, acct = $("r_acct").value === "cent" ? "cent" : "standard"; KRisk.save({accountType:acct, accountCurrency:acct === "cent" ? "USC" : "USD", balanceUsd:num("r_bal"), riskPct:num("r_pct"), dailyLossPct:num("r_day"), allowCorrelatedScaling:$("r_scale").checked === true}); regate(); }

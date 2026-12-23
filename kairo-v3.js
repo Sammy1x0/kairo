@@ -338,31 +338,42 @@ const KV3 = (() => {
     box.append(nCard);
   }
 
-  /* ---- Portfolio (honest read-only + paper journal) ---- */
+  /* ---- Portfolio (secure read-only MT5 adapter + local manual snapshot + paper journal) ---- */
   function renderPortfolio() {
     const box = $("v3PortfolioBody");
     if (!box) return;
     box.textContent = "";
+    const snap = typeof KPortfolio !== "undefined" ? KPortfolio.getLatest() : null;
+    if (!snap) { box.append(mk("p", "v3empty", "Portfolio module unavailable.")); return; }
+    const cfg = KPortfolio.getConfig();
+    const srcLabel = { paper_journal: "Paper Journal ($0/mo, on-device)", manual_snapshot: "Manual JustMarkets Snapshot (local only)", private_endpoint: "Private Authenticated Endpoint (read-only)", metaapi_readonly: "MetaApi Read-Only Investor" }[snap.source] || snap.source;
+
     const note = mk("div", "v3warnbox");
-    note.append(mk("b", "", "Live MT5 Account Status: Private / Not Published"));
-    note.append(mk("p", "", "Your KairoFeed EA keeps private account balances and live trades off the public GitHub feed branch for security. No broker account values are fabricated here. Below is your on-device paper portfolio from KRisk and KJournal."));
+    note.append(mk("b", "", `Source: ${srcLabel} · Read-Only (Live Execution Disabled)`));
+    note.append(mk("p", "", "Private account balances and credentials stay strictly in this browser's localStorage and are never sent to GitHub or the public feed branch."));
     box.append(note);
 
-    const rs = typeof KRisk !== "undefined" ? KRisk.settings() : null;
-    const j = typeof KJournal !== "undefined" ? KJournal.create() : null;
-    const st = j ? j.state(Math.floor(Date.now() / 1000), rs ? rs.balanceUsd : null) : null;
-    const grid = mk("div", "v3pgrid");
-    const balLabel = rs && rs.balanceUsd != null
-      ? (rs.accountType === "cent" ? `${(rs.balanceUsd * 100).toFixed(0)} USC ($${fmt(rs.balanceUsd)})` : `$${fmt(rs.balanceUsd)}`)
-      : "Not set";
+    // Risk warnings / alerts
+    if (snap.warnings && snap.warnings.length) {
+      const wc = mk("div", "v3warnbox");
+      wc.append(mk("b", "", `Risk Warnings (${snap.warnings.length})`));
+      for (const w of snap.warnings) wc.append(mk("div", "v3nrow", `• ${w.text}`));
+      box.append(wc);
+    }
+
+    const a = snap.account;
+    const balTxt = a.isCent ? `${a.balance.toFixed(2)} USC ($${fmt(a.balanceUsd)})` : `$${fmt(a.balance)}`;
+    const eqTxt = a.isCent ? `${a.equity.toFixed(2)} USC ($${fmt(a.equityUsd)})` : `$${fmt(a.equity)}`;
+    const pnlTxt = a.isCent ? `${a.floatingPnl.toFixed(2)} USC ($${fmt(a.floatingPnlUsd)})` : `$${fmt(a.floatingPnl)}`;
     const stats = [
-      ["Account Type", rs ? (rs.accountType === "cent" ? "JustMarkets Cent (USC)" : "Standard (USD)") : "n/a"],
-      ["Balance", balLabel],
-      ["Paper P&L", st ? `$${fmt(st.paperPnlUsd)}` : "$0.00"],
-      ["Open Paper Positions", st ? String(st.open.length) : "0"],
-      ["Risk / Trade Limit", rs ? `${rs.riskPct}% (max 1%)` : "1%"],
-      ["Portfolio Risk Cap", rs ? `${rs.maxPortfolioRiskPct}% (max 2%)` : "2%"],
+      ["Account Currency", a.isCent ? "USC (JustMarkets Cent)" : a.currency],
+      ["Balance", balTxt],
+      ["Equity", eqTxt],
+      ["Floating P&L", pnlTxt],
+      ["Margin / Free Margin", `${fmt(a.margin)} / ${fmt(a.freeMargin)} ${a.currency}`],
+      ["Open Positions / Risk", `${snap.exposure.openCount} · ${snap.exposure.totalRiskPct != null ? snap.exposure.totalRiskPct + "%" : "n/a"} ($${fmt(snap.exposure.totalRiskUsd)})`],
     ];
+    const grid = mk("div", "v3pgrid");
     for (const [k, v] of stats) {
       const c = mk("div", "v3scard");
       c.append(mk("small", "", k), mk("b", "", v));
@@ -370,17 +381,60 @@ const KV3 = (() => {
     }
     box.append(grid);
 
+    // Net currency exposure pills
+    const curEntries = Object.entries(snap.exposure.netCurrencies || {});
+    if (curEntries.length) {
+      const ec = mk("div", "v3icard");
+      ec.append(mk("h3", "", "Aggregate Currency Exposure"));
+      const row = mk("div", "v3chips");
+      for (const [cur, net] of curEntries) row.append(mk("span", "wbadge " + (Math.abs(net) >= 2 ? "ext" : "broker"), `${cur}: ${net > 0 ? "+" : ""}${net}`));
+      ec.append(row); box.append(ec);
+    }
+
     const askBtn = mk("button", "go", "Ask Kairo to analyze my portfolio");
     askBtn.type = "button";
-    askBtn.onclick = () => { navigate("home"); sendHomePrompt("Analyze my portfolio, exposure, and risk settings."); };
+    askBtn.onclick = () => { navigate("home"); sendHomePrompt("Analyze my portfolio, exposure, and risk warnings."); };
     box.append(askBtn);
 
-    if (st && st.open.length) {
+    if (snap.positions && snap.positions.length) {
       const oc = mk("div", "v3icard");
-      oc.append(mk("h3", "", "Open Paper Positions"));
-      for (const p of st.open) oc.append(mk("div", "v3nrow", `${p.symbol} · ${p.side.toUpperCase()} · Risk $${fmt(p.lossUsd)}`));
+      oc.append(mk("h3", "", "Open Positions (Read-Only)"));
+      for (const p of snap.positions) {
+        const line = mk("div", "v3row");
+        const info = `${p.brokerSymbol || p.symbol} · ${p.side.toUpperCase()} ${p.volume} · Entry ${p.entry ?? "n/a"} · SL ${p.sl ?? "NONE"} · TP ${p.tp ?? "n/a"} · P&L ${p.profit} ${a.currency}`;
+        line.append(mk("small", "", info));
+        const ob = mk("button", "ghost", "Chart"); ob.type = "button";
+        ob.onclick = () => { navigate("markets"); if (typeof analyse === "function" && KWeekly.BROKER_SYMBOLS.includes(p.symbol)) analyse(p.symbol); };
+        line.append(ob); oc.append(line);
+      }
       box.append(oc);
     }
+
+    // Read-only connection / manual snapshot controls
+    const cc = mk("details", "v3icard");
+    cc.append(mk("summary", "", "Read-Only Account Connection & Manual Snapshot"));
+    const modeSel = mk("select", "");
+    [["paper_journal", "Paper Journal ($0/mo)"], ["manual_snapshot", "Manual JustMarkets Snapshot ($0/mo, local)"], ["private_endpoint", "Private HTTPS Endpoint (read-only)"], ["metaapi_readonly", "MetaApi Read-Only Investor (paid after trial)"]].forEach(([val, lab]) => {
+      const op = mk("option", "", lab); op.value = val; modeSel.append(op);
+    });
+    modeSel.value = cfg.mode;
+    const statusP = mk("small", "", "Credentials and snapshots are stored only in this browser.");
+    const saveMode = mk("button", "ghost", "Save Source"); saveMode.type = "button";
+    saveMode.onclick = () => { KPortfolio.saveConfig({ mode: modeSel.value }); renderPortfolio(); };
+    cc.append(modeSel, saveMode, statusP);
+
+    if (cfg.mode === "manual_snapshot") {
+      const balIn = mk("input", ""); balIn.placeholder = `Balance (${a.currency})`; balIn.type = "number"; balIn.step = "any"; balIn.value = a.balance || "";
+      const curIn = mk("select", ""); [["USC", "USC (Cent)"], ["USD", "USD (Standard)"]].forEach(([v, l]) => { const o = mk("option", "", l); o.value = v; curIn.append(o); }); curIn.value = a.currency;
+      const saveM = mk("button", "go", "Save Local Snapshot"); saveM.type = "button";
+      saveM.onclick = () => {
+        const b = parseFloat(balIn.value) || 0;
+        KPortfolio.saveManualSnapshot({ account: { currency: curIn.value, balance: b, equity: b }, positions: snap.positions || [] });
+        renderPortfolio();
+      };
+      cc.append(balIn, curIn, saveM);
+    }
+    box.append(cc);
   }
 
   /* ---- iPhone-style Settings Hub ---- */

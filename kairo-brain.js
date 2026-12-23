@@ -46,8 +46,16 @@ const KBrain = (() => {
     const tfs = {}, tfInd = {}; for (const tf in m.tf) if (m.tf[tf]) { tfs[tf] = w(m.tf[tf].trend); if (m.tf[tf].indicators) tfInd[tf] = m.tf[tf].indicators; }
     const im = m.intermarket || d.intermarket || null;
     const imCtx = im ? {dxy:im.dxy || null, strongest:im.strongest || null, weakest:im.weakest || null, pair_buy:im.pairBuy || null, dxy_buy:im.dxyBuy || null, pairs_used:im.pairsUsed || []} : null;
+    let portCtx = null;
+    try {
+      if (typeof KPortfolio !== "undefined") {
+        const ps = KPortfolio.getLatest();
+        const herePos = KPortfolio.forSymbol(d.symbol);
+        portCtx = {source:ps.source, read_only:true, account:ps.account, open_count:ps.exposure.openCount, open_on_symbol:herePos, net_currencies:ps.exposure.netCurrencies, total_risk_pct:ps.exposure.totalRiskPct, warnings:(ps.warnings || []).map(w => w.text)};
+      }
+    } catch (e) { portCtx = null; }
     return JSON.stringify({market:d.symbol, name:d.name, price:m.price, quote:m.quote || null, spread:m.spread, spread_source:d.spreadNote, broker_feed:!!d.broker, data_age_minutes:Number.isFinite(d.data_age_min) ? d.data_age_min : null, read_time_utc:d.as_of_utc, price_source:d.source, engine:m.version, config:m.config, paper_only:true,
-      intermarket:imCtx,
+      intermarket:imCtx, portfolio:portCtx,
       news_read:d.newsRead ? {lean:d.newsRead.side, lean_starts_utc_epoch:d.newsRead.from, lean_ends_utc_epoch:d.newsRead.until, rule_tested_on_this_market:d.newsRead.tested, tested_record:d.newsRead.record, releases:d.newsRead.events.map(e => ({currency:e.cur, name:e.name, actual:e.actual, forecast:e.forecast, versus_forecast:e.s === null ? "no forecast" : e.s > 0 ? "above" : e.s < 0 ? "below" : "in line", past_releases_learned_from:e.n, used_in_lean:e.counts}))} : null,
       sudden_move:d.move && Math.abs(d.move.x) >= 1.5 ? {direction:d.move.move < 0 ? "down" : "up", times_a_normal_15_minute_candle:Math.round(Math.abs(d.move.x) * 10) / 10, from:d.move.from, to:d.move.to} : null,
       daily_bias:{trend:w(m.daily.trend), since_break_at:m.daily.level, break_kind:m.daily.kind}, timeframe_trends:tfs, timeframe_indicators:tfInd, developing_candles:m.developing || null, selected_horizon:d.hz || m.auto, best_horizon_now:m.auto, comparison:m.comparison || null, horizons:hzs,
@@ -109,10 +117,14 @@ const KBrain = (() => {
         }
       } else if (name === "analyze_portfolio") {
         try {
-          const rs = typeof KRisk !== "undefined" ? KRisk.settings() : null;
-          const j = typeof KJournal !== "undefined" ? KJournal.create() : null;
-          const st = j ? j.state(Math.floor(Date.now() / 1000), rs ? rs.balanceUsd : null) : null;
-          res = {paper_only:true, live_account_connected:false, settings:rs ? {account_type:rs.accountType, account_currency:rs.accountCurrency, balance_usd:rs.balanceUsd, risk_pct:rs.riskPct, max_portfolio_risk_pct:rs.maxPortfolioRiskPct} : null, state:st};
+          if (typeof KPortfolio !== "undefined") {
+            res = KPortfolio.getLatest();
+          } else {
+            const rs = typeof KRisk !== "undefined" ? KRisk.settings() : null;
+            const j = typeof KJournal !== "undefined" ? KJournal.create() : null;
+            const st = j ? j.state(Math.floor(Date.now() / 1000), rs ? rs.balanceUsd : null) : null;
+            res = {paper_only:true, live_account_connected:false, settings:rs ? {account_type:rs.accountType, account_currency:rs.accountCurrency, balance_usd:rs.balanceUsd, risk_pct:rs.riskPct, max_portfolio_risk_pct:rs.maxPortfolioRiskPct} : null, state:st};
+          }
         } catch (e) { res = {error:e.message}; }
       } else {
         res = {error:"unknown tool"};

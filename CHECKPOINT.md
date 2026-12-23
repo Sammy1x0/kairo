@@ -51,6 +51,9 @@ Updated: 2026-12-22
 - **Track 13 — Kairo V3 Complete UI & Interactive AI Workspace (Verified — `4/4` tests in `tests/track13.test.mjs`, `56/56` total)**:
   - `kairo-chart.js` (`KChart`: causal `emaSeries`, `detectFVG`, `detectOrderBlocks`, `parseIntent`, multi-instance `render`, interactive inline chat cards + dual-TF compare), `kairo-brain.js` (`render_chart` + `analyze_portfolio` tools), `kairo-v3.js` (`KV3`), and `index.html` (6 routed workspaces, persistent mobile `#bottomNav`, searchable 20-pair drawer, fullscreen chart, 5-tab Discover hub, Intelligence/News, honest read-only Paper Portfolio, iPhone-style Settings).
   - Figma required login in remote browser; V3 built with Kairo dark glassmorphism palette and ready for screenshot-based fine-tuning. Zero `innerHTML` sinks across `index.html`, `kairo-chart.js`, `kairo-v3.js`. Paper-only execution preserved.
+- **Track 14 — Secure Read-Only MT5 Portfolio Monitoring & Integration (Verified — `4/4` tests in `tests/track14.test.mjs`, `60/60` total)**:
+  - VPS `KairoFeed` extension without desktop access confirmed blocked (no SSH/RDP/web compiler); MetaApi supports JustMarkets `USC` read-only Investor password but is paid after trial for 24/7 use.
+  - Built `kairo-portfolio.js` (`private_endpoint`, `metaapi_readonly`, `manual_snapshot`, `paper_journal`), strictly read-only (`readOnly: true`, never calls `/trade`, zero credentials/account data in GitHub). Integrated into `KBrain.context()`, chart `POS ENTRY`/`POS SL`/`POS TP` overlays, and V3 Portfolio workspace. Zero `innerHTML` sinks.
 
 ## Validation Command
 ```bash

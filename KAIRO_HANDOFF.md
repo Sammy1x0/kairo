@@ -1,6 +1,22 @@
 # Kairo Master Intelligence Upgrade — Handoff
 
-Updated: 2026-12-23T15:03:00Z
+Updated: 2026-12-23T15:05:00Z
+
+## Track 14 — Secure, Read-Only MT5 Portfolio Monitoring & Integration (`60/60` tests passing, `ZERO_INNERHTML_TRACK14_OK`)
+- **Investigation Findings**:
+  1. **Extending `KairoFeed` on MetaQuotes VPS `6881624` without desktop access**: **Blocked** — MetaQuotes Virtual Hosting provides no SSH/RDP/web compiler; editing & migrating `.mq5` requires MT5 desktop/MetaEditor. Account/position data must **never** be published to the public `feed` branch.
+  2. **MetaApi (`metaapi.cloud`) read-only Investor password**: Technically compatible with JustMarkets Cent (`USC`) accounts and Investor passwords, **but NOT free for continuous 24/7 monitoring** (usage/account billing ~\$10–\$15/mo after limited trial credits).
+  3. **Zero-Cost Continuous Architecture Built Now**: Private local-only adapter (`kairo-portfolio.js`) supporting 4 strictly read-only modes (`readOnly: true`, `liveExecutionDisabled: true`, zero credentials or private balances ever pushed to GitHub):
+     - `private_endpoint` (ready for future desktop `KairoFeed` -> private HTTPS Worker / private GitHub repo at \$0/mo)
+     - `metaapi_readonly` (optional user-supplied Investor token + accountId in browser `localStorage`, read-only REST GET `/account-information` + `/positions` only — never calls `/trade`)
+     - `manual_snapshot` (local JustMarkets `USC`/`USD` snapshot & open positions saved strictly in `localStorage` at \$0/mo)
+     - `paper_journal` (automatic fallback to `KJournal` + `KRisk` at \$0/mo)
+- **Implementation**:
+  - **`kairo-portfolio.js` (`KPortfolio`)**: `normalize()` (USC cent ÷ 100 without double conversion, net currency exposure, total open risk %, risk warnings `NO_STOP_LOSS`, `PORTFOLIO_RISK_HIGH`, `CONCENTRATED_EXPOSURE`, `LOW_MARGIN_LEVEL`, `STALE_PORTFOLIO`), `syncPrivateEndpoint()`, `syncMetaApi()`, `saveManualSnapshot()`, `getLatest()`, `forSymbol()` (matches `.c` suffix), `checkAlerts()`.
+  - **`kairo-brain.js`**: exposes `portfolio` summary in `KBrain.context()` and returns `KPortfolio.getLatest()` from `analyze_portfolio`.
+  - **`index.html`**: CSP allows `https://*.agiliumtrade.ai`, loads `kairo-portfolio.js` (and refreshes it in `#reload`), draws read-only `POS ENTRY` / `POS SL` / `POS TP` overlay lines on charts via `oppFor()`.
+  - **`kairo-v3.js`**: upgraded `renderPortfolio()` with full balance/equity/floating P&L/margin, net currency exposure chips, risk warning banner, open positions with **Chart** link, and local read-only connection / manual snapshot controls.
+- **Tests (`tests/track14.test.mjs`)**: `4/4` new tests passing; full suite **`60/60` passing, 0 failed**. Zero `innerHTML` sinks.
 
 ## Track 13 — Kairo V3: Complete UI & Interactive AI Workspace (`56/56` tests passing, `ZERO_INNERHTML_V3_OK`)
 - **Figma Note**: `https://www.figma.com/design/vAArx4Omxybh2u66gQQhmw/Untitled?node-id=0-1` required authentication (login wall in remote browser mode — cannot be read without sign-in). Implemented the complete 6-workspace V3 architecture from the specification using Kairo's dark glassmorphism financial AI design system; ready to fine-tune styling if V3 screenshots or a public export are shared later.
