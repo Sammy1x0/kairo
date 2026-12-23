@@ -217,23 +217,93 @@
   #weeklyPage .wcard .wwarn { font-size:11.5px; color:var(--gold); }
   #weeklyPage details.wdet summary { cursor:pointer; font-size:13px; color:var(--dim); }
   #weeklyPage .wlist { font-size:12.5px; color:var(--dim); display:flex; flex-direction:column; gap:6px; margin-top:8px; }
+  /* Kairo V3 workspaces, inline chart cards, persistent mobile bottom nav & iOS-style settings */
+  .v3page { max-width:1120px; margin:16px auto 116px; padding:20px; border-radius:20px; display:flex; flex-direction:column; gap:14px; }
+  .v3page[hidden], main[hidden] { display:none !important; }
+  .v3chat { display:flex; flex-direction:column; gap:10px; max-height:60vh; overflow-y:auto; padding:6px 2px; }
+  .v3msg { padding:12px 14px; border-radius:16px; font-size:13.5px; line-height:1.45; border:1px solid var(--edge); }
+  .v3msg p { margin:0; }
+  .v3msg.user { align-self:flex-end; max-width:82%; background:rgba(94,231,255,.14); border-color:rgba(94,231,255,.35); }
+  .v3msg.ai { align-self:flex-start; width:100%; max-width:96%; background:rgba(255,255,255,.04); }
+  .v3homeform { display:flex; gap:8px; }
+  .v3homeform input { flex:1; padding:12px 14px; border-radius:14px; border:1px solid var(--edge); background:rgba(5,7,11,.75); color:var(--ink); font:14px var(--sans); }
+  .v3chips { display:flex; flex-wrap:wrap; gap:6px; }
+  .v3chips button { all:unset; cursor:pointer; padding:6px 11px; border-radius:99px; border:1px solid var(--edge); background:rgba(255,255,255,.04); font-size:12px; color:var(--dim); }
+  .v3chips button:hover { color:var(--ink); border-color:rgba(94,231,255,.45); }
+  .iccard { margin-top:10px; border:1px solid var(--edge); border-radius:14px; padding:10px; background:rgba(5,7,11,.65); display:flex; flex-direction:column; gap:8px; }
+  .ichead, .icfoot { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12px; color:var(--dim); flex-wrap:wrap; }
+  .icbadge { font:10.5px var(--num); padding:2px 8px; border-radius:99px; border:1px solid var(--edge); }
+  .icbadge.broker { color:var(--up); border-color:rgba(61,220,151,.45); }
+  .icbadge.ext { color:var(--gold); border-color:rgba(255,207,107,.5); }
+  .icctrl { display:flex; flex-wrap:wrap; gap:4px; }
+  .icbtn { all:unset; cursor:pointer; padding:3px 8px; border-radius:8px; border:1px solid var(--edge); font:11px var(--num); color:var(--dim); }
+  .icbtn.on { color:#05070b; background:var(--cyan); border-color:var(--cyan); font-weight:600; }
+  .icopen { all:unset; cursor:pointer; padding:4px 10px; border-radius:99px; border:1px solid rgba(94,231,255,.45); color:var(--cyan); font-size:11.5px; }
+  .icgrid { display:grid; grid-template-columns:1fr; gap:8px; }
+  .icgrid.two { grid-template-columns:1fr 1fr; }
+  .iccv { width:100%; height:220px; display:block; }
+  @media (max-width:720px) { .icgrid.two { grid-template-columns:1fr; } }
+  #v3SymDrawer { position:absolute; top:56px; left:12px; z-index:40; width:280px; max-height:360px; overflow-y:auto; padding:10px; border-radius:14px; border:1px solid var(--edge); background:#0b1017; display:flex; flex-direction:column; gap:6px; box-shadow:0 16px 40px rgba(0,0,0,.6); }
+  #v3SymDrawer[hidden] { display:none; }
+  #v3SymDrawer input { width:100%; box-sizing:border-box; padding:8px 10px; border-radius:10px; border:1px solid var(--edge); background:#05070b; color:var(--ink); font-size:13px; }
+  .v3cat { font:11px var(--num); color:var(--faint); margin-top:6px; text-transform:uppercase; }
+  .v3symrow { all:unset; cursor:pointer; display:flex; justify-content:space-between; align-items:center; padding:7px 8px; border-radius:8px; font-size:13px; }
+  .v3symrow:hover { background:rgba(255,255,255,.06); }
+  #stage.v3fs { position:fixed; inset:0; z-index:60; border-radius:0; height:100vh; width:100vw; }
+  #stage.v3fs #cwrap { height:calc(100vh - 96px); }
+  .v3dtabs { display:flex; flex-wrap:wrap; gap:6px; }
+  .v3dtabs button { all:unset; cursor:pointer; padding:6px 12px; border-radius:99px; border:1px solid var(--edge); font-size:12px; color:var(--dim); }
+  .v3dtabs button.on { color:#05070b; background:var(--cyan); border-color:var(--cyan); font-weight:600; }
+  .v3rowcard, .v3icard, .v3scard, .v3warnbox { border:1px solid var(--edge); border-radius:14px; padding:12px 14px; background:rgba(255,255,255,.03); display:flex; flex-direction:column; gap:6px; font-size:13px; }
+  .v3warnbox { border-color:rgba(255,207,107,.45); background:rgba(255,207,107,.06); }
+  .v3rh { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .v3acts { display:flex; gap:6px; margin-top:4px; }
+  .v3row { display:flex; justify-content:space-between; align-items:center; padding:8px 10px; border-bottom:1px solid var(--edge); }
+  .v3empty { color:var(--dim); font-size:13px; }
+  .v3pgrid { display:grid; grid-template-columns:repeat(auto-fit, minmax(160px, 1fr)); gap:10px; }
+  .v3scard small { color:var(--faint); font-size:11.5px; } .v3scard b { font:600 15px var(--num); }
+  .v3barline { display:grid; grid-template-columns:42px 1fr 48px; align-items:center; gap:8px; font:12px var(--num); }
+  .v3bartrack { height:8px; border-radius:99px; background:rgba(255,255,255,.08); overflow:hidden; }
+  .v3barfill { height:100%; border-radius:99px; } .v3barfill.up { background:var(--up); } .v3barfill.dn { background:var(--dn); }
+  .v3nrow { font-size:12.5px; color:var(--dim); padding:4px 0; border-bottom:1px solid rgba(255,255,255,.05); }
+  .v3slist { display:flex; flex-direction:column; border:1px solid var(--edge); border-radius:16px; overflow:hidden; }
+  .v3srow { all:unset; cursor:pointer; display:flex; justify-content:space-between; align-items:center; padding:14px 16px; border-bottom:1px solid var(--edge); background:rgba(255,255,255,.03); }
+  .v3srow:last-child { border-bottom:none; }
+  .v3srow small { display:block; color:var(--faint); font-size:12px; margin-top:2px; }
+  .v3chev { color:var(--faint); font-size:20px; }
+  #bottomNav { display:none; }
+  @media (max-width:1040px) {
+    .navtabs { display:none; }
+    #bottomNav { position:fixed; bottom:0; left:0; right:0; z-index:45; display:grid; grid-template-columns:repeat(5, 1fr); padding:6px 4px calc(6px + env(safe-area-inset-bottom)); background:rgba(8,12,18,.92); -webkit-backdrop-filter:blur(16px); backdrop-filter:blur(16px); border-top:1px solid var(--edge); }
+    #bottomNav button { all:unset; cursor:pointer; text-align:center; padding:8px 2px; font-size:11px; color:var(--faint); border-radius:10px; }
+    #bottomNav button.on { color:var(--cyan); font-weight:600; background:rgba(94,231,255,.10); }
+    footer { bottom:58px !important; }
+  }
   @media (prefers-reduced-motion:reduce) { * { animation-duration:.01s !important; } }
 </style>
 </head>
 <body>
 <header>
   <div class="brand"><i></i>KAIRO</div>
-  <div class="navtabs"><button id="navChart" class="on" type="button">Chart</button><button id="navWeekly" type="button">Weekly Scanner</button></div>
+  <div class="navtabs">
+    <button data-route="home" type="button">Kairo AI</button>
+    <button id="navChart" data-route="markets" class="on" type="button">Markets</button>
+    <button id="navWeekly" data-route="discover" type="button">Discover</button>
+    <button data-route="intelligence" type="button">Intel</button>
+    <button data-route="portfolio" type="button">Portfolio</button>
+    <button data-route="settings" type="button">Settings</button>
+  </div>
   <div id="live"><b></b><span>connecting</span></div>
   <div id="tape"><div></div></div>
 </header>
 <main>
   <section id="stage" class="glass">
     <div id="head">
-      <div><div id="sname">Market</div><div><span id="sprice">—</span><span id="schg"></span></div></div>
+      <div style="display:flex;align-items:center;gap:8px"><button class="ghost" id="v3SymSearch" type="button" title="Search instruments">⌕ Pairs</button><div><div id="sname">Market</div><div><span id="sprice">—</span><span id="schg"></span></div></div></div>
       <div id="chip"></div>
-      <div id="tabs"><button data-tf="D1">Daily</button><button data-tf="H4">4H</button><button data-tf="H1">1H</button><button data-tf="M30" id="tabM30" hidden>30m</button><button data-tf="M15">15m</button><button data-tf="M5">5m</button><button data-tf="M1">1m</button></div>
+      <div id="tabs"><button data-tf="D1">Daily</button><button data-tf="H4">4H</button><button data-tf="H1">1H</button><button data-tf="M30" id="tabM30" hidden>30m</button><button data-tf="M15">15m</button><button data-tf="M5">5m</button><button data-tf="M1">1m</button><button class="ghost" id="fsBtn" type="button">Fullscreen</button></div>
     </div>
+    <div id="v3SymDrawer" hidden><input id="v3SymFilter" type="search" placeholder="Search 20 instruments…"><div id="v3SymList"></div></div>
     <div id="cwrap"><canvas id="chart"></canvas><div id="tip"></div>
       <div id="hero"><h1>Ask me about a market.</h1><p>I read up to seven timeframes, from the daily down to the one minute, across scalp, intraday, swing and position horizons. I draw what each chart shows, explain conflicts and tell you plainly whether there is anything to do. Paper only.</p>
         <div class="chips"><button data-say="analyse gold">Analyse gold</button><button data-say="analyse euro">Euro dollar</button><button data-say="analyse bitcoin">Bitcoin</button><button data-say="analyse pound">Pound dollar</button></div></div>
@@ -257,20 +327,74 @@
     </div>
   </aside>
 </main>
+<section id="page-home" class="v3page glass" hidden>
+  <div class="whead">
+    <div>
+      <h2>Kairo AI Workspace</h2>
+      <div class="wmeta">Multimodal assistant with live interactive charts inside conversations · Paper only.</div>
+    </div>
+    <button class="ghost" data-route="markets" type="button">Full Chart</button>
+  </div>
+  <div class="v3chips">
+    <button type="button" data-v3prompt="Analyze XAUUSD">Analyze XAUUSD</button>
+    <button type="button" data-v3prompt="Show support and resistance on EURUSD">EURUSD S/R</button>
+    <button type="button" data-v3prompt="Compare H4 and M15 structures on USDCHF">USDCHF H4 vs M15</button>
+    <button type="button" data-v3prompt="Show FVG and order blocks on GBPUSD">GBPUSD FVG/OB</button>
+    <button type="button" data-v3prompt="Analyze my portfolio">My Portfolio</button>
+  </div>
+  <div class="v3chat" id="v3ChatThread"></div>
+  <form class="v3homeform" id="v3HomeForm">
+    <input id="v3HomeInput" type="text" placeholder="Ask Kairo: Analyze XAUUSD, draw S/R, compare H4 vs M15…" autocomplete="off">
+    <button class="go" type="submit">Send</button>
+  </form>
+</section>
 <section id="weeklyPage" class="glass" hidden>
   <div class="whead">
     <div>
-      <h2>Weekly Swing Scanner</h2>
+      <h2>Discover · Weekly Swing Scanner</h2>
       <div class="wmeta" id="wMeta">Paper only · Prioritizes JustMarkets MT5 broker data; external crosses require broker verification.</div>
       <div class="wmeta" id="wSched">Auto schedule: Sundays 20:00 Africa/Lagos (WAT) · Manual Scan Now works anytime.</div>
     </div>
     <button class="go" id="wScanBtn" type="button">Scan Now</button>
   </div>
+  <div class="v3dtabs">
+    <button type="button" data-dtab="sunday" class="on">Sunday Briefing</button>
+    <button type="button" data-dtab="radar">Market Radar</button>
+    <button type="button" data-dtab="weekly">Weekly Opps</button>
+    <button type="button" data-dtab="developing">Developing</button>
+    <button type="button" data-dtab="watchlist">Watchlist</button>
+  </div>
+  <div id="v3DiscoverBody"></div>
   <div class="wbanner" id="wBanner">Tap Scan Now or open the latest saved weekly scan.</div>
   <div class="wgrid" id="wCards"></div>
   <details class="wdet" id="wWatchDet"><summary>Developing watchlist</summary><div class="wlist" id="wWatch"></div></details>
   <details class="wdet" id="wRejDet"><summary>Data integrity &amp; rejected symbols</summary><div class="wlist" id="wRej"></div></details>
 </section>
+<section id="page-intelligence" class="v3page glass" hidden>
+  <div class="whead">
+    <div><h2>Intelligence &amp; News</h2><div class="wmeta">Sessions, currency strength, synthetic DXY, and economic calendar (context only).</div></div>
+    <button class="ghost" type="button" onclick="KV3.renderIntelligence()">Refresh</button>
+  </div>
+  <div id="v3IntelBody" style="display:flex;flex-direction:column;gap:12px"></div>
+</section>
+<section id="page-portfolio" class="v3page glass" hidden>
+  <div class="whead">
+    <div><h2>Portfolio</h2><div class="wmeta">Honest read-only paper portfolio · Live MT5 account remains private.</div></div>
+    <button class="ghost" type="button" onclick="KV3.renderPortfolio()">Refresh</button>
+  </div>
+  <div id="v3PortfolioBody" style="display:flex;flex-direction:column;gap:12px"></div>
+</section>
+<section id="page-settings" class="v3page glass" hidden>
+  <div class="whead"><div><h2>Settings</h2><div class="wmeta">All existing API keys, broker connections, and preferences are preserved locally.</div></div></div>
+  <div id="v3SettingsBody"></div>
+</section>
+<nav id="bottomNav" aria-label="Primary navigation">
+  <button data-route="home" type="button">Kairo</button>
+  <button data-route="markets" class="on" type="button">Markets</button>
+  <button data-route="discover" type="button">Discover</button>
+  <button data-route="intelligence" type="button">Intel</button>
+  <button data-route="portfolio" type="button">Portfolio</button>
+</nav>
 <footer>
   <div id="dock" class="glass">
     <button id="mic" title="Talk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
@@ -312,7 +436,7 @@
   <h4>By kind of setup</h4><div id="histstats"></div>
   <h4>Entries</h4><div id="histlist"></div>
   <div class="row" style="margin-top:14px"><button class="ghost" id="histclear">Clear history</button><button class="go" id="histexport">Export</button></div></dialog>
-<script src="kairo-core.js"></script><script src="kairo-intermarket.js"></script><script src="kairo-engine.js"></script><script src="kairo-risk.js"></script><script src="kairo-weekly.js"></script><script src="kairo-journal.js"></script><script src="kairo-news.js"></script><script src="kairo-knowledge.js"></script><script src="kairo-data.js"></script><script src="kairo-brain.js"></script>
+<script src="kairo-core.js"></script><script src="kairo-intermarket.js"></script><script src="kairo-engine.js"></script><script src="kairo-risk.js"></script><script src="kairo-weekly.js"></script><script src="kairo-chart.js"></script><script src="kairo-journal.js"></script><script src="kairo-news.js"></script><script src="kairo-knowledge.js"></script><script src="kairo-data.js"></script><script src="kairo-brain.js"></script><script src="kairo-v3.js"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -754,7 +878,7 @@ $("histexport").onclick = async () => { if (!J) return; const text = J.exportTex
 let histArm = 0; $("histclear").onclick = () => { const bt = $("histclear"); if (!J) return; if (!histArm) { bt.textContent = "Tap again to clear"; bt.style.color = "var(--dn)"; histArm = setTimeout(() => { histArm = 0; bt.textContent = "Clear history"; bt.style.color = ""; }, 4000); return; }
   clearTimeout(histArm); histArm = 0; bt.textContent = "Clear history"; bt.style.color = ""; J.clear(); $("histbox").close(); regate(); caption("Paper history cleared on this device."); };
 $("feedx").onclick = () => $("feedbox").close();
-$("reload").onclick = async () => { $("reload").textContent = "Reloading…"; try { await Promise.all(["./", "kairo-core.js", "kairo-intermarket.js", "kairo-engine.js", "kairo-risk.js", "kairo-weekly.js", "kairo-journal.js", "kairo-news.js", "kairo-knowledge.js", "kairo-data.js", "kairo-brain.js"].map(u => fetch(u, {cache:"reload"}))); } catch (e) {} location.reload(); };
+$("reload").onclick = async () => { $("reload").textContent = "Reloading…"; try { await Promise.all(["./", "kairo-core.js", "kairo-intermarket.js", "kairo-engine.js", "kairo-risk.js", "kairo-weekly.js", "kairo-chart.js", "kairo-journal.js", "kairo-news.js", "kairo-knowledge.js", "kairo-data.js", "kairo-brain.js", "kairo-v3.js"].map(u => fetch(u, {cache:"reload"}))); } catch (e) {} location.reload(); };
 $("feed").onclick = openFeed;
 $("feedsave").onclick = () => { KBrain.setModel($("brainmodel").value); try { localStorage.setItem("kairo_voice", $("voicesel").value); } catch (e) {} pickVoice(); KBrain.reset();
   if (RISK) { const num = id => { const v = parseFloat($(id).value); return Number.isFinite(v) && v > 0 ? v : null; }, acct = $("r_acct").value === "cent" ? "cent" : "standard"; KRisk.save({accountType:acct, accountCurrency:acct === "cent" ? "USC" : "USD", balanceUsd:num("r_bal"), riskPct:num("r_pct"), dailyLossPct:num("r_day"), allowCorrelatedScaling:$("r_scale").checked === true}); regate(); }
@@ -964,6 +1088,7 @@ setState("sleeping"); setTf("H1");
   navC.onclick = showChart;
   wScanBtn.onclick = runManualScan;
 })();
+if (typeof KV3 !== "undefined") KV3.init();
 </script>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <script type="module">
