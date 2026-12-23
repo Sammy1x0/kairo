@@ -88,7 +88,9 @@ const KBrain = (() => {
       {name:"get_journal_stats", description:"Get paper journal summary stats (settled count, win rate, average R by setup type).", parameters:{type:"OBJECT", properties:{}}},
       {name:"get_horizon_detail", description:"Get full computed details for a specific horizon (scalp, intraday, swing, or position).", parameters:{type:"OBJECT", properties:{horizon:{type:"STRING", enum:["scalp", "intraday", "swing", "position"]}}, required:["horizon"]}},
       {name:"get_news_read", description:"Get the current news-surprise read and upcoming/recent releases.", parameters:{type:"OBJECT", properties:{}}},
-      {name:"get_intermarket_context", description:"Get current currency strength, synthetic/direct DXY regime, and intermarket alignment.", parameters:{type:"OBJECT", properties:{}}}
+      {name:"get_intermarket_context", description:"Get current currency strength, synthetic/direct DXY regime, and intermarket alignment.", parameters:{type:"OBJECT", properties:{}}},
+      {name:"render_chart", description:"Request an inline interactive candlestick chart in the conversation with specific timeframe and annotation layers.", parameters:{type:"OBJECT", properties:{symbol:{type:"STRING"}, tf:{type:"STRING", enum:["D1","H4","H1","M30","M15","M5","M1"]}, compareTf:{type:"STRING"}, layers:{type:"OBJECT"}}, required:["symbol"]}},
+      {name:"analyze_portfolio", description:"Get read-only paper portfolio summary (balance, open positions, realized P&L, exposure, risk settings).", parameters:{type:"OBJECT", properties:{}}}
     ];
     const exec = (name, args) => {
       let res;
@@ -100,6 +102,18 @@ const KBrain = (() => {
         try { const c = JSON.parse(context(data)); res = c.news_read || {note:"no active news read"}; } catch (e) { res = {error:e.message}; }
       } else if (name === "get_intermarket_context") {
         try { const c = JSON.parse(context(data)); res = c.intermarket || {note:"intermarket context unavailable"}; } catch (e) { res = {error:e.message}; }
+      } else if (name === "render_chart") {
+        res = {rendered:true, symbol:(args && args.symbol) || (data && data.symbol) || "EURUSD", tf:(args && args.tf) || "H1", compareTf:(args && args.compareTf) || null, layers:(args && args.layers) || null};
+        if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+          try { window.dispatchEvent(new CustomEvent("kairo:render-chart", {detail:res})); } catch (e) {}
+        }
+      } else if (name === "analyze_portfolio") {
+        try {
+          const rs = typeof KRisk !== "undefined" ? KRisk.settings() : null;
+          const j = typeof KJournal !== "undefined" ? KJournal.create() : null;
+          const st = j ? j.state(Math.floor(Date.now() / 1000), rs ? rs.balanceUsd : null) : null;
+          res = {paper_only:true, live_account_connected:false, settings:rs ? {account_type:rs.accountType, account_currency:rs.accountCurrency, balance_usd:rs.balanceUsd, risk_pct:rs.riskPct, max_portfolio_risk_pct:rs.maxPortfolioRiskPct} : null, state:st};
+        } catch (e) { res = {error:e.message}; }
       } else {
         res = {error:"unknown tool"};
       }
