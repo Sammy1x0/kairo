@@ -1,0 +1,670 @@
+{
+  "version": "weekly-1.0",
+  "paperOnly": true,
+  "generatedAtUtc": "2026-12-23 14:01:30 UTC",
+  "generatedAtLagos": "Wed, 23 Dec 2026, 15:01 WAT",
+  "generatedAtMs": 1798034490388,
+  "nextSundayLagos": "Sun, 27 Dec 2026, 20:00 WAT",
+  "recommendation": "TOP 3 QUALIFIED WEEKLY SWINGS (PAPER ONLY)",
+  "topPicks": [
+    {
+      "symbol": "XAUUSD",
+      "digits": 2,
+      "rejected": false,
+      "qualified": true,
+      "score": 81,
+      "brokerSpecific": true,
+      "provider": "justmarkets_mt5",
+      "requiresBrokerVerification": false,
+      "verificationNote": "JustMarkets MT5 broker data (paper only — confirm live spread before placing any order).",
+      "dataAgeHours": 0.03,
+      "spreadKnown": true,
+      "spread": 0.2600000000002183,
+      "price": 3576.45,
+      "side": "sell",
+      "strategy": "breakout",
+      "stage": "READY TO EXECUTE",
+      "entryZone": {
+        "lo": 3561.637925,
+        "hi": 3577.94
+      },
+      "stop": 3624.5173571428572,
+      "t1": 3479.7100000000005,
+      "t2": 3426.8900000000003,
+      "rr1": 2.01,
+      "holdingPeriod": "2 to 7 days (weekly swing)",
+      "confirmationRequired": "H1 trigger confirmed — verify live spread before entry",
+      "invalidation": "price rises to 3,624.52",
+      "indicators": {
+        "D1": {
+          "trend": "bear",
+          "adx": 24.47,
+          "atr": 98.5
+        },
+        "H4": {
+          "trend": "bear",
+          "adx": 21.47,
+          "atr": 25.17
+        },
+        "H1": {
+          "trend": "bear",
+          "adx": 13.25,
+          "atr": 13.37
+        }
+      },
+      "patterns": [],
+      "events": [
+        {
+          "cur": "USD",
+          "name": "New Home Sales",
+          "t": 1798038000,
+          "inHours": 0.98
+        },
+        {
+          "cur": "USD",
+          "name": "EIA Crude Oil Stocks Change",
+          "t": 1798039800,
+          "inHours": 1.48
+        },
+        {
+          "cur": "USD",
+          "name": "Initial Jobless Claims",
+          "t": 1798119000,
+          "inHours": 23.48
+        }
+      ],
+      "reasons": [
+        "active H1 swing trigger confirmed",
+        "D1/H4 trend, EMA & ADX/DI aligned",
+        "acceptable net R:R (2.01R)",
+        "JustMarkets MT5 broker feed",
+        "intermarket/DXY context supportive"
+      ],
+      "risks": [
+        "3 upcoming high-impact event(s) for USD"
+      ],
+      "riskEstimate": null,
+      "paperOnly": true
+    },
+    {
+      "symbol": "USDCHF",
+      "digits": 5,
+      "rejected": false,
+      "qualified": true,
+      "score": 57,
+      "brokerSpecific": true,
+      "provider": "justmarkets_mt5",
+      "requiresBrokerVerification": false,
+      "verificationNote": "JustMarkets MT5 broker data (paper only — confirm live spread before placing any order).",
+      "dataAgeHours": 0.03,
+      "spreadKnown": true,
+      "spread": 0.000140000000000029,
+      "price": 0.86658,
+      "side": "buy",
+      "strategy": "inverse_head_and_shoulders",
+      "stage": "AWAITING CONFIRMATION",
+      "entryZone": {
+        "lo": 0.8375231,
+        "hi": 0.8380669000000001
+      },
+      "stop": 0.83172075,
+      "t1": 0.8629100000000002,
+      "t2": 0.8784310700000002,
+      "rr1": 4.02,
+      "holdingPeriod": "2 to 7 days (weekly swing)",
+      "confirmationRequired": "H4/H1 retest & rejection at neckline 0.83780",
+      "invalidation": "H4 close back past 0.83172",
+      "indicators": {
+        "D1": {
+          "trend": "bull",
+          "adx": 42.26,
+          "atr": 0.00669
+        },
+        "H4": {
+          "trend": "bear",
+          "adx": 11.33,
+          "atr": 0.00181
+        },
+        "H1": {
+          "trend": "bull",
+          "adx": 13.92,
+          "atr": 0.00084
+        }
+      },
+      "patterns": [
+        {
+          "label": "Inverse Head & Shoulders",
+          "side": "buy",
+          "tf": "D1",
+          "state": "neckline_broken"
+        }
+      ],
+      "events": [
+        {
+          "cur": "USD",
+          "name": "New Home Sales",
+          "t": 1798038000,
+          "inHours": 0.98
+        },
+        {
+          "cur": "USD",
+          "name": "EIA Crude Oil Stocks Change",
+          "t": 1798039800,
+          "inHours": 1.48
+        },
+        {
+          "cur": "USD",
+          "name": "Initial Jobless Claims",
+          "t": 1798119000,
+          "inHours": 23.48
+        }
+      ],
+      "reasons": [
+        "price at key area awaiting confirmation",
+        "pattern: Inverse Head & Shoulders (D1)",
+        "favorable net R:R (4.02R)",
+        "JustMarkets MT5 broker feed"
+      ],
+      "risks": [
+        "3 upcoming high-impact event(s) for USD"
+      ],
+      "riskEstimate": null,
+      "paperOnly": true
+    },
+    {
+      "symbol": "CADJPY",
+      "digits": 3,
+      "rejected": false,
+      "qualified": true,
+      "score": 41,
+      "brokerSpecific": false,
+      "provider": "external_yahoo_finance",
+      "requiresBrokerVerification": true,
+      "verificationNote": "External reference data — verify symbol availability, live bid/ask price, spread, and JustMarkets contract specs before execution.",
+      "dataAgeHours": 1.02,
+      "spreadKnown": false,
+      "spread": 0.022,
+      "price": 112.52100372314453,
+      "side": "buy",
+      "strategy": "inverse_head_and_shoulders",
+      "stage": "POTENTIAL SETUP",
+      "entryZone": {
+        "lo": 113.45434,
+        "hi": 113.53366
+      },
+      "stop": 112.23365001678467,
+      "t1": 116.41799926757812,
+      "t2": 118.22503113555908,
+      "rr1": 2.26,
+      "holdingPeriod": "2 to 7 days (weekly swing)",
+      "confirmationRequired": "H4 candle close above neckline 113.494",
+      "invalidation": "H4 close back past 112.234",
+      "indicators": {
+        "D1": {
+          "trend": "bull",
+          "adx": 14.37,
+          "atr": 0.61
+        },
+        "H4": {
+          "trend": "bull",
+          "adx": 19.5,
+          "atr": 0.264
+        },
+        "H1": {
+          "trend": "bull",
+          "adx": 27.1,
+          "atr": 0.113
+        }
+      },
+      "patterns": [
+        {
+          "label": "Inverse Head & Shoulders",
+          "side": "buy",
+          "tf": "D1",
+          "state": "forming_neckline"
+        }
+      ],
+      "events": [],
+      "reasons": [
+        "D1/H4 trend, EMA & ADX/DI aligned",
+        "pattern: Inverse Head & Shoulders (D1)",
+        "favorable net R:R (2.26R)"
+      ],
+      "risks": [
+        "external reference feed (non-broker) — verify on JustMarkets"
+      ],
+      "riskEstimate": null,
+      "paperOnly": true
+    }
+  ],
+  "watchlist": [
+    {
+      "symbol": "USDJPY",
+      "digits": 3,
+      "rejected": false,
+      "qualified": false,
+      "score": 27,
+      "brokerSpecific": true,
+      "provider": "justmarkets_mt5",
+      "requiresBrokerVerification": false,
+      "verificationNote": "JustMarkets MT5 broker data (paper only — confirm live spread before placing any order).",
+      "dataAgeHours": 0.03,
+      "spreadKnown": true,
+      "spread": 0.01500000000001478,
+      "price": 161.857,
+      "side": "sell",
+      "strategy": "sweep",
+      "stage": "AWAITING CONFIRMATION",
+      "entryZone": {
+        "lo": 161.795,
+        "hi": 161.795
+      },
+      "stop": null,
+      "t1": null,
+      "t2": null,
+      "rr1": null,
+      "holdingPeriod": "2 to 7 days (weekly swing)",
+      "confirmationRequired": "a one hour close below 161.502",
+      "invalidation": "break beyond swing structural level",
+      "indicators": {
+        "D1": {
+          "trend": "bull",
+          "adx": 24.33,
+          "atr": 0.775
+        },
+        "H4": {
+          "trend": "bull",
+          "adx": 25.66,
+          "atr": 0.209
+        },
+        "H1": {
+          "trend": "bull",
+          "adx": 16.84,
+          "atr": 0.089
+        }
+      },
+      "patterns": [],
+      "events": [
+        {
+          "cur": "USD",
+          "name": "New Home Sales",
+          "t": 1798038000,
+          "inHours": 0.98
+        },
+        {
+          "cur": "USD",
+          "name": "EIA Crude Oil Stocks Change",
+          "t": 1798039800,
+          "inHours": 1.48
+        },
+        {
+          "cur": "USD",
+          "name": "Initial Jobless Claims",
+          "t": 1798119000,
+          "inHours": 23.48
+        }
+      ],
+      "reasons": [
+        "price at key area awaiting confirmation",
+        "JustMarkets MT5 broker feed"
+      ],
+      "risks": [
+        "3 upcoming high-impact event(s) for USD"
+      ],
+      "riskEstimate": null,
+      "paperOnly": true
+    },
+    {
+      "symbol": "BTCUSD",
+      "digits": 2,
+      "rejected": false,
+      "qualified": false,
+      "score": 27,
+      "brokerSpecific": true,
+      "provider": "justmarkets_mt5",
+      "requiresBrokerVerification": false,
+      "verificationNote": "JustMarkets MT5 broker data (paper only — confirm live spread before placing any order).",
+      "dataAgeHours": 0.03,
+      "spreadKnown": true,
+      "spread": 6.399999999994179,
+      "price": 46831.3,
+      "side": "sell",
+      "strategy": "range",
+      "stage": "AWAITING CONFIRMATION",
+      "entryZone": {
+        "lo": 47422.810000000005,
+        "hi": 48172.55
+      },
+      "stop": null,
+      "t1": null,
+      "t2": null,
+      "rr1": null,
+      "holdingPeriod": "2 to 7 days (weekly swing)",
+      "confirmationRequired": "a one hour close below 46,634.05",
+      "invalidation": "break beyond swing structural level",
+      "indicators": {
+        "D1": {
+          "trend": "bear",
+          "adx": 46.66,
+          "atr": 2452.84
+        },
+        "H4": {
+          "trend": "bull",
+          "adx": 21.3,
+          "atr": 1013.08
+        },
+        "H1": {
+          "trend": "bull",
+          "adx": 29.03,
+          "atr": 415.33
+        }
+      },
+      "patterns": [],
+      "events": [
+        {
+          "cur": "USD",
+          "name": "New Home Sales",
+          "t": 1798038000,
+          "inHours": 0.98
+        },
+        {
+          "cur": "USD",
+          "name": "EIA Crude Oil Stocks Change",
+          "t": 1798039800,
+          "inHours": 1.48
+        },
+        {
+          "cur": "USD",
+          "name": "Initial Jobless Claims",
+          "t": 1798119000,
+          "inHours": 23.48
+        }
+      ],
+      "reasons": [
+        "price at key area awaiting confirmation",
+        "JustMarkets MT5 broker feed"
+      ],
+      "risks": [
+        "3 upcoming high-impact event(s) for USD"
+      ],
+      "riskEstimate": null,
+      "paperOnly": true
+    },
+    {
+      "symbol": "AUDUSD",
+      "digits": 5,
+      "rejected": false,
+      "qualified": false,
+      "score": 25,
+      "brokerSpecific": true,
+      "provider": "justmarkets_mt5",
+      "requiresBrokerVerification": false,
+      "verificationNote": "JustMarkets MT5 broker data (paper only — confirm live spread before placing any order).",
+      "dataAgeHours": 0.03,
+      "spreadKnown": true,
+      "spread": 0.00008999999999992347,
+      "price": 0.64819,
+      "side": "buy",
+      "strategy": "pullback",
+      "stage": "POTENTIAL SETUP",
+      "entryZone": {
+        "lo": 0.64525,
+        "hi": 0.64756
+      },
+      "stop": null,
+      "t1": null,
+      "t2": null,
+      "rr1": null,
+      "holdingPeriod": "2 to 7 days (weekly swing)",
+      "confirmationRequired": "price to reach 0.64525 to 0.64756",
+      "invalidation": "break beyond swing structural level",
+      "indicators": {
+        "D1": {
+          "trend": "bear",
+          "adx": 59.08,
+          "atr": 0.00548
+        },
+        "H4": {
+          "trend": "bull",
+          "adx": 17.47,
+          "atr": 0.00127
+        },
+        "H1": {
+          "trend": "bear",
+          "adx": 22.74,
+          "atr": 0.00074
+        }
+      },
+      "patterns": [
+        {
+          "label": "Bearish Engulfing",
+          "side": "sell",
+          "tf": "H4",
+          "state": "closed_candle"
+        },
+        {
+          "label": "Bearish Engulfing",
+          "side": "sell",
+          "tf": "H1",
+          "state": "closed_candle"
+        }
+      ],
+      "events": [
+        {
+          "cur": "USD",
+          "name": "New Home Sales",
+          "t": 1798038000,
+          "inHours": 0.98
+        },
+        {
+          "cur": "USD",
+          "name": "EIA Crude Oil Stocks Change",
+          "t": 1798039800,
+          "inHours": 1.48
+        },
+        {
+          "cur": "USD",
+          "name": "Initial Jobless Claims",
+          "t": 1798119000,
+          "inHours": 23.48
+        }
+      ],
+      "reasons": [
+        "JustMarkets MT5 broker feed"
+      ],
+      "risks": [
+        "3 upcoming high-impact event(s) for USD"
+      ],
+      "riskEstimate": null,
+      "paperOnly": true
+    },
+    {
+      "symbol": "NZDUSD",
+      "digits": 5,
+      "rejected": false,
+      "qualified": false,
+      "score": 25,
+      "brokerSpecific": true,
+      "provider": "justmarkets_mt5",
+      "requiresBrokerVerification": false,
+      "verificationNote": "JustMarkets MT5 broker data (paper only — confirm live spread before placing any order).",
+      "dataAgeHours": 0.03,
+      "spreadKnown": true,
+      "spread": 0.00035999999999991594,
+      "price": 0.53661,
+      "side": "buy",
+      "strategy": "pullback",
+      "stage": "AWAITING CONFIRMATION",
+      "entryZone": {
+        "lo": 0.53375,
+        "hi": 0.53601
+      },
+      "stop": null,
+      "t1": null,
+      "t2": null,
+      "rr1": null,
+      "holdingPeriod": "2 to 7 days (weekly swing)",
+      "confirmationRequired": "a one hour close above 0.53734",
+      "invalidation": "break beyond swing structural level",
+      "indicators": {
+        "D1": {
+          "trend": "bear",
+          "adx": 43.11,
+          "atr": 0.00457
+        },
+        "H4": {
+          "trend": "bull",
+          "adx": 20.1,
+          "atr": 0.00136
+        },
+        "H1": {
+          "trend": "bear",
+          "adx": 17.39,
+          "atr": 0.00075
+        }
+      },
+      "patterns": [
+        {
+          "label": "Bearish Engulfing",
+          "side": "sell",
+          "tf": "H1",
+          "state": "closed_candle"
+        }
+      ],
+      "events": [
+        {
+          "cur": "USD",
+          "name": "New Home Sales",
+          "t": 1798038000,
+          "inHours": 0.98
+        },
+        {
+          "cur": "USD",
+          "name": "EIA Crude Oil Stocks Change",
+          "t": 1798039800,
+          "inHours": 1.48
+        },
+        {
+          "cur": "USD",
+          "name": "Initial Jobless Claims",
+          "t": 1798119000,
+          "inHours": 23.48
+        }
+      ],
+      "reasons": [
+        "price at key area awaiting confirmation",
+        "JustMarkets MT5 broker feed"
+      ],
+      "risks": [
+        "3 upcoming high-impact event(s) for USD"
+      ],
+      "riskEstimate": null,
+      "paperOnly": true
+    },
+    {
+      "symbol": "USDCAD",
+      "digits": 5,
+      "rejected": false,
+      "qualified": false,
+      "score": 19,
+      "brokerSpecific": true,
+      "provider": "justmarkets_mt5",
+      "requiresBrokerVerification": false,
+      "verificationNote": "JustMarkets MT5 broker data (paper only — confirm live spread before placing any order).",
+      "dataAgeHours": 0.03,
+      "spreadKnown": true,
+      "spread": 0.00014999999999987246,
+      "price": 1.43893,
+      "side": "sell",
+      "strategy": "pullback",
+      "stage": "POTENTIAL SETUP",
+      "entryZone": {
+        "lo": 1.44066,
+        "hi": 1.44264
+      },
+      "stop": null,
+      "t1": null,
+      "t2": null,
+      "rr1": null,
+      "holdingPeriod": "2 to 7 days (weekly swing)",
+      "confirmationRequired": "price to reach 1.44066 to 1.44264",
+      "invalidation": "break beyond swing structural level",
+      "indicators": {
+        "D1": {
+          "trend": "bull",
+          "adx": 26.91,
+          "atr": 0.0074
+        },
+        "H4": {
+          "trend": "bear",
+          "adx": 20.09,
+          "atr": 0.00219
+        },
+        "H1": {
+          "trend": "bull",
+          "adx": 25.97,
+          "atr": 0.00091
+        }
+      },
+      "patterns": [],
+      "events": [
+        {
+          "cur": "USD",
+          "name": "New Home Sales",
+          "t": 1798038000,
+          "inHours": 0.98
+        },
+        {
+          "cur": "USD",
+          "name": "EIA Crude Oil Stocks Change",
+          "t": 1798039800,
+          "inHours": 1.48
+        },
+        {
+          "cur": "USD",
+          "name": "Initial Jobless Claims",
+          "t": 1798119000,
+          "inHours": 23.48
+        }
+      ],
+      "reasons": [
+        "JustMarkets MT5 broker feed"
+      ],
+      "risks": [
+        "3 upcoming high-impact event(s) for USD"
+      ],
+      "riskEstimate": null,
+      "paperOnly": true
+    }
+  ],
+  "rejected": [],
+  "summary": {
+    "scanned": 20,
+    "brokerCount": 9,
+    "externalCount": 11,
+    "qualifiedCount": 4,
+    "rejectedCount": 0
+  },
+  "intermarket": {
+    "dxy": {
+      "synthetic": true,
+      "pairsUsed": [
+        "EURUSD",
+        "USDJPY",
+        "GBPUSD",
+        "USDCAD",
+        "USDCHF"
+      ],
+      "trend": "bull",
+      "shortTrend": "bull",
+      "slope": 2.205,
+      "strength": 1.782,
+      "regime": "mixed",
+      "summary": "Synthetic DXY (5 pairs) is bull (mixed, slope +2.205%)"
+    },
+    "strongest": "USD",
+    "weakest": "GBP"
+  },
+  "externalErrors": [],
+  "brokerFeedTimeUtc": "2026-12-23 14:01:18 UTC"
+}

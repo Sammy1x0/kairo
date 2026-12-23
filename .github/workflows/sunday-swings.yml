@@ -1,0 +1,39 @@
+name: Kairo Weekly Swing Scanner
+on:
+  schedule:
+    - cron: "0 19 * * 0"   # Sunday 19:00 UTC = 20:00 Africa/Lagos (WAT)
+  workflow_dispatch:       # Manual scan anytime
+permissions:
+  contents: write          # Commits only data/weekly-scan.json on main; never touches feed branch
+concurrency:
+  group: sunday-swings
+  cancel-in-progress: false
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node scanner/sunday_swings.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TWELVE_KEY: ${{ secrets.TWELVE_KEY }}
+          SEND_TELEGRAM: ${{ vars.WEEKLY_TELEGRAM || '0' }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      - name: Commit weekly-scan.json if changed
+        run: |
+          if [ -n "$(git status --porcelain data/weekly-scan.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/weekly-scan.json
+            git commit -m "chore(weekly-scan): automated Sunday swing scan"
+            git push origin main
+          else
+            echo "No change in data/weekly-scan.json"
+          fi

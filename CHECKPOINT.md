@@ -44,6 +44,10 @@ Updated: 2026-12-22
   - `kairo-risk.js`: `portfolioExposure()`, `allowCorrelatedScaling` (default `false` preserving Track 1 Test #1), `maxPortfolioRiskPct: 2`, `correlatedScaleFactor: 0.5`, `CORRELATED_SCALED` note, `PORTFOLIO_RISK` hard ceiling.
   - `kairo-data.js`, `kairo-brain.js`, `index.html`: full 5-component collaboration, `get_intermarket_context` tool, exported `KBrain.context()`, `#r_scale` toggle, XSS-safe (`ZERO_INNERHTML_OK`) intermarket/evidence/scaling UI.
   - Causal MT5 snapshot validation (9 symbols): `EURUSD/GBPUSD r=0.788`, `EURUSD/USDCHF r=-0.791`, synthetic DXY `bull +2.47%`; swing H1 24-bar replay `n=9, avgR=-0.123R, maxDdR=4R, wins=4, losses=5` (sample too small for statistical edge or hard veto). Paper-only execution preserved.
+- **Track 12 — Phase A Independent Weekly Swing Scanner (Verified — `5/5` tests in `tests/track12.test.mjs`, `52/52` total)**:
+  - `kairo-weekly.js`, `scanner/sunday_swings.mjs`, `.github/workflows/sunday-swings.yml`, `data/weekly-scan.json`, `kairo-risk.js` (`quoteToUsd`), `index.html` (`#navWeekly`, `#weeklyPage`, `#wScanBtn`, zero `innerHTML`).
+  - Strictly read-only on `feed` branch; JustMarkets MT5 priority for 9 symbols + 11 external FX crosses tagged `requiresBrokerVerification: true`.
+  - Manual scan today (`Wed, 23 Dec 2026, 15:01 WAT`): 20 scanned (9 broker, 11 external), 0 rejected, top 3 paper picks (`XAUUSD SELL`, `USDCHF BUY`, `CADJPY BUY [ext]`). Sunday 20:00 `Africa/Lagos` auto-schedule active; live execution disabled.
 
 ## Validation Command
 ```bash

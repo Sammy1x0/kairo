@@ -23,8 +23,9 @@ const KRisk = (() => {
   const fin = Number.isFinite, r2 = v => Math.round(v * 100) / 100;
   const norm = s => String(s || "").toUpperCase().replace(/[^A-Z].*$/, "");                // USDCHF.c, EURUSD.m -> USDCHF, EURUSD
   const isCentSuffix = s => /\.c$/i.test(String(s || "").trim());
-  /* USDJPY, USDCAD, USDCHF pay in the other currency, converted at the current price */
-  const usdPer = (sym, px) => { const s = norm(sym); return LOT[s] || (/^USD/.test(s) && px > 0 ? 1000 / px : null); };
+  /* USDJPY, USDCAD, USDCHF pay in the other currency, converted at the current price;
+     non-USD crosses (e.g. EURJPY, EURGBP) accept an optional quoteToUsd rate (USD per 1 unit of quote currency). */
+  const usdPer = (sym, px, quoteToUsd) => { const s = norm(sym); return LOT[s] || (/^USD/.test(s) && px > 0 ? 1000 / px : (fin(quoteToUsd) && quoteToUsd > 0 ? 1000 * quoteToUsd : null)); };
   const groupOf = sym => { const s = norm(sym); return GROUPS.find(g => g.includes(s)) || null; };
   /* Net currency exposure for a 6-letter pair AAABBB: base is +dir, quote is -dir */
   function currencies(sym, dir) { const s = norm(sym), d = dir > 0 ? 1 : dir < 0 ? -1 : 0; if (!d || s.length < 6) return [];
@@ -135,7 +136,7 @@ const KRisk = (() => {
         const usdValPerUnitLot = applyCentDiv ? valPerUnitLot / 100 : valPerUnitLot;
         k = usdValPerUnitLot * step;
       } else {
-        const baseK = usdPer(sym, setup.entry);
+        const baseK = usdPer(sym, setup.entry, state.quoteToUsd);
         if (baseK != null) {
           if (spec && fin(spec.contractSize) && spec.contractSize > 0) {
             const stdContract = sym === "XAUUSD" ? 100 : sym === "BTCUSD" ? 1 : 100000;

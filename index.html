@@ -195,12 +195,35 @@
   #keyform { border:1px solid rgba(94,231,255,.35); border-radius:14px; padding:14px; margin-bottom:8px; background:rgba(94,231,255,.04); }
   #keyform p { font-size:12.5px; margin:0 0 10px; }
   #keyval { width:100%; box-sizing:border-box; padding:12px 14px; border-radius:12px; border:1px solid var(--edge); background:#05070b; color:var(--ink); font:14px var(--sans); margin-bottom:12px; }
+  /* Weekly Scanner page */
+  .navtabs { display:flex; gap:6px; margin-left:8px; }
+  .navtabs button { all:unset; cursor:pointer; padding:6px 12px; border-radius:99px; border:1px solid var(--edge); font:12px var(--sans); color:var(--dim); }
+  .navtabs button.on { color:#05070b; background:var(--cyan); border-color:var(--cyan); font-weight:600; }
+  #weeklyPage { max-width:1120px; margin:16px auto 110px; padding:20px; border-radius:20px; display:flex; flex-direction:column; gap:14px; }
+  #weeklyPage[hidden] { display:none; }
+  #weeklyPage .whead { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; }
+  #weeklyPage .whead h2 { margin:0; font-size:20px; font-weight:600; }
+  #weeklyPage .wmeta { font-size:12px; color:var(--dim); margin-top:4px; }
+  #weeklyPage .wbanner { padding:12px 14px; border-radius:14px; border:1px solid var(--edge); background:rgba(255,255,255,.04); font-size:13.5px; }
+  #weeklyPage .wbanner.go { border-color:rgba(61,220,151,.45); background:rgba(61,220,151,.08); }
+  #weeklyPage .wgrid { display:grid; grid-template-columns:repeat(auto-fit, minmax(290px, 1fr)); gap:12px; }
+  #weeklyPage .wcard { border:1px solid var(--edge); border-radius:16px; padding:14px; background:rgba(255,255,255,.03); display:flex; flex-direction:column; gap:6px; font-size:13px; }
+  #weeklyPage .wcard .wh { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  #weeklyPage .wcard .wbadge { font:11px var(--num); padding:2px 8px; border-radius:99px; border:1px solid var(--edge); }
+  #weeklyPage .wcard .wbadge.broker { color:var(--up); border-color:rgba(61,220,151,.45); }
+  #weeklyPage .wcard .wbadge.ext { color:var(--gold); border-color:rgba(255,207,107,.5); }
+  #weeklyPage .wcard .wkv { display:grid; grid-template-columns:1fr 1fr; gap:4px 10px; font-size:12px; color:var(--dim); }
+  #weeklyPage .wcard .wkv b { color:var(--ink); font-family:var(--num); font-weight:500; }
+  #weeklyPage .wcard .wwarn { font-size:11.5px; color:var(--gold); }
+  #weeklyPage details.wdet summary { cursor:pointer; font-size:13px; color:var(--dim); }
+  #weeklyPage .wlist { font-size:12.5px; color:var(--dim); display:flex; flex-direction:column; gap:6px; margin-top:8px; }
   @media (prefers-reduced-motion:reduce) { * { animation-duration:.01s !important; } }
 </style>
 </head>
 <body>
 <header>
   <div class="brand"><i></i>KAIRO</div>
+  <div class="navtabs"><button id="navChart" class="on" type="button">Chart</button><button id="navWeekly" type="button">Weekly Scanner</button></div>
   <div id="live"><b></b><span>connecting</span></div>
   <div id="tape"><div></div></div>
 </header>
@@ -234,6 +257,20 @@
     </div>
   </aside>
 </main>
+<section id="weeklyPage" class="glass" hidden>
+  <div class="whead">
+    <div>
+      <h2>Weekly Swing Scanner</h2>
+      <div class="wmeta" id="wMeta">Paper only · Prioritizes JustMarkets MT5 broker data; external crosses require broker verification.</div>
+      <div class="wmeta" id="wSched">Auto schedule: Sundays 20:00 Africa/Lagos (WAT) · Manual Scan Now works anytime.</div>
+    </div>
+    <button class="go" id="wScanBtn" type="button">Scan Now</button>
+  </div>
+  <div class="wbanner" id="wBanner">Tap Scan Now or open the latest saved weekly scan.</div>
+  <div class="wgrid" id="wCards"></div>
+  <details class="wdet" id="wWatchDet"><summary>Developing watchlist</summary><div class="wlist" id="wWatch"></div></details>
+  <details class="wdet" id="wRejDet"><summary>Data integrity &amp; rejected symbols</summary><div class="wlist" id="wRej"></div></details>
+</section>
 <footer>
   <div id="dock" class="glass">
     <button id="mic" title="Talk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
@@ -275,7 +312,7 @@
   <h4>By kind of setup</h4><div id="histstats"></div>
   <h4>Entries</h4><div id="histlist"></div>
   <div class="row" style="margin-top:14px"><button class="ghost" id="histclear">Clear history</button><button class="go" id="histexport">Export</button></div></dialog>
-<script src="kairo-core.js"></script><script src="kairo-intermarket.js"></script><script src="kairo-engine.js"></script><script src="kairo-risk.js"></script><script src="kairo-journal.js"></script><script src="kairo-news.js"></script><script src="kairo-knowledge.js"></script><script src="kairo-data.js"></script><script src="kairo-brain.js"></script>
+<script src="kairo-core.js"></script><script src="kairo-intermarket.js"></script><script src="kairo-engine.js"></script><script src="kairo-risk.js"></script><script src="kairo-weekly.js"></script><script src="kairo-journal.js"></script><script src="kairo-news.js"></script><script src="kairo-knowledge.js"></script><script src="kairo-data.js"></script><script src="kairo-brain.js"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -717,7 +754,7 @@ $("histexport").onclick = async () => { if (!J) return; const text = J.exportTex
 let histArm = 0; $("histclear").onclick = () => { const bt = $("histclear"); if (!J) return; if (!histArm) { bt.textContent = "Tap again to clear"; bt.style.color = "var(--dn)"; histArm = setTimeout(() => { histArm = 0; bt.textContent = "Clear history"; bt.style.color = ""; }, 4000); return; }
   clearTimeout(histArm); histArm = 0; bt.textContent = "Clear history"; bt.style.color = ""; J.clear(); $("histbox").close(); regate(); caption("Paper history cleared on this device."); };
 $("feedx").onclick = () => $("feedbox").close();
-$("reload").onclick = async () => { $("reload").textContent = "Reloading…"; try { await Promise.all(["./", "kairo-core.js", "kairo-intermarket.js", "kairo-engine.js", "kairo-risk.js", "kairo-journal.js", "kairo-news.js", "kairo-knowledge.js", "kairo-data.js", "kairo-brain.js"].map(u => fetch(u, {cache:"reload"}))); } catch (e) {} location.reload(); };
+$("reload").onclick = async () => { $("reload").textContent = "Reloading…"; try { await Promise.all(["./", "kairo-core.js", "kairo-intermarket.js", "kairo-engine.js", "kairo-risk.js", "kairo-weekly.js", "kairo-journal.js", "kairo-news.js", "kairo-knowledge.js", "kairo-data.js", "kairo-brain.js"].map(u => fetch(u, {cache:"reload"}))); } catch (e) {} location.reload(); };
 $("feed").onclick = openFeed;
 $("feedsave").onclick = () => { KBrain.setModel($("brainmodel").value); try { localStorage.setItem("kairo_voice", $("voicesel").value); } catch (e) {} pickVoice(); KBrain.reset();
   if (RISK) { const num = id => { const v = parseFloat($(id).value); return Number.isFinite(v) && v > 0 ? v : null; }, acct = $("r_acct").value === "cent" ? "cent" : "standard"; KRisk.save({accountType:acct, accountCurrency:acct === "cent" ? "USC" : "USD", balanceUsd:num("r_bal"), riskPct:num("r_pct"), dailyLossPct:num("r_day"), allowCorrelatedScaling:$("r_scale").checked === true}); regate(); }
@@ -794,6 +831,139 @@ setState("sleeping"); setTf("H1");
   try { const r = await KData.read(last); if (data) return; process(r); data = r; $("sym").value = last; render(); await setTf(tabOf(hzNow())); kick(); tape();
     if (w) { watchT = setInterval(watchTick, 15000); $("watch").classList.add("on"); setState(state); $("watch").textContent = "Watching · tap to stop"; render(); try { wake = await navigator.wakeLock.request("screen"); } catch (e) {} }
     caption("Back on " + r.name + (w ? ", still watching." : ".") + " Ask me anything, or say analyse for the full read."); } catch (e) {} })();
+/* ---------- Weekly Swing Scanner page (Phase A, read-only on feed branch, zero innerHTML) ---------- */
+(() => {
+  const navC = $("navChart"), navW = $("navWeekly"), pageW = $("weeklyPage"), mainEl = document.querySelector("main");
+  const wScanBtn = $("wScanBtn"), wMeta = $("wMeta"), wSched = $("wSched"), wBanner = $("wBanner"), wCards = $("wCards"), wWatch = $("wWatch"), wRej = $("wRej");
+  if (!navC || !navW || !pageW || typeof KWeekly === "undefined") return;
+  let lastReport = null, scanning = false;
+  const fPx = (v, dg) => Number.isFinite(v) ? v.toFixed(dg == null ? 5 : dg) : "n/a";
+  const WKEY = "kairo_weekly_cache_v1";
+
+  function renderWeekly(rep) {
+    lastReport = rep;
+    if (!rep) return;
+    wSched.textContent = `Next auto Sunday scan: ${rep.nextSundayLagos || KWeekly.formatLagosTime(KWeekly.nextSundayScanLagos())} · Manual Scan Now works anytime.`;
+    wMeta.textContent = `Last scan: ${rep.generatedAtLagos || rep.generatedAtUtc || "unknown"} · Scanned ${rep.summary ? rep.summary.scanned : 0} (${rep.summary ? rep.summary.brokerCount : 0} JustMarkets MT5, ${rep.summary ? rep.summary.externalCount : 0} external) · Paper only.`;
+    wBanner.textContent = rep.recommendation || "WAIT — NO QUALIFIED WEEKLY SWING";
+    wBanner.classList.toggle("go", Array.isArray(rep.topPicks) && rep.topPicks.length > 0);
+    wCards.textContent = ""; wWatch.textContent = ""; wRej.textContent = "";
+
+    const picks = Array.isArray(rep.topPicks) ? rep.topPicks : [];
+    if (!picks.length) {
+      wCards.append(el("div", "wcard", "No setup met all weekly swing qualification rules (direction, structural stop, net R:R ≥ 1.5, fresh closed bars). Standing aside is a valid decision."));
+    }
+    for (const p of picks) {
+      const card = el("div", "wcard");
+      const hd = el("div", "wh");
+      hd.append(el("b", "", `${p.symbol} · ${(p.side || "").toUpperCase()} · ${p.strategy || "swing"}`));
+      hd.append(el("span", "wbadge " + (p.brokerSpecific ? "broker" : "ext"), p.brokerSpecific ? "JustMarkets MT5" : "External — Verify"));
+      card.append(hd);
+      card.append(el("div", "", `Stage: ${p.stage} · Score: ${p.score} · Net R:R: ${p.rr1 != null ? p.rr1 + "R" : "n/a"}`));
+      const kv = el("div", "wkv");
+      const ez = p.entryZone ? `${fPx(p.entryZone.lo, p.digits)} – ${fPx(p.entryZone.hi, p.digits)}` : "n/a";
+      [["Entry zone", ez], ["Stop loss", fPx(p.stop, p.digits)], ["TP1", fPx(p.t1, p.digits)], ["TP2", fPx(p.t2, p.digits)], ["Hold", p.holdingPeriod || "2–7 days"], ["Age", (p.dataAgeHours ?? "?") + "h"]].forEach(([k, v]) => {
+        const sp = el("span", "", k + ": "); sp.append(el("b", "", v)); kv.append(sp);
+      });
+      card.append(kv);
+      if (p.indicators && p.indicators.D1 && p.indicators.H4) {
+        const d1 = p.indicators.D1, h4 = p.indicators.H4;
+        card.append(el("div", "", `D1: ${d1.trend || "n/a"} (EMA ${d1.emaSlope || "n/a"}, ADX ${d1.adx ?? "n/a"}) · H4: ${h4.trend || "n/a"} (ADX ${h4.adx ?? "n/a"})`));
+      }
+      if (p.patterns && p.patterns.length) card.append(el("div", "", "Patterns: " + p.patterns.map(x => `${x.label} (${x.tf})`).join(", ")));
+      card.append(el("div", "", "Confirmation: " + (p.confirmationRequired || "H1 close in setup direction")));
+      card.append(el("div", "", "Invalid if: " + (p.invalidation || "break beyond stop")));
+      if (p.riskEstimate) {
+        const re = p.riskEstimate;
+        card.append(el("div", "", `Paper risk est.: ${re.ok ? `${re.lots} lots · $${re.lossUsd} (${re.accountCurrency})` : "blocked (" + (re.blocks || []).join(", ") + ")"}`));
+      }
+      if (p.events && p.events.length) card.append(el("div", "wwarn", "Events: " + p.events.map(e => `${e.cur} ${e.name} (${e.inHours}h)`).join("; ")));
+      if (p.requiresBrokerVerification) card.append(el("div", "wwarn", p.verificationNote || "Verify JustMarkets availability and live bid/ask before execution."));
+      wCards.append(card);
+    }
+    const wl = Array.isArray(rep.watchlist) ? rep.watchlist : [];
+    if (!wl.length) wWatch.append(el("div", "", "None right now."));
+    for (const w of wl) wWatch.append(el("div", "", `${w.symbol} (${w.brokerSpecific ? "MT5" : "ext"}) · ${(w.side || "").toUpperCase()} ${w.strategy} · ${w.stage} · score ${w.score}${w.rr1 != null ? " · " + w.rr1 + "R" : ""}`));
+    const rj = Array.isArray(rep.rejected) ? rep.rejected : [];
+    if (!rj.length) wRej.append(el("div", "", "All scanned symbols passed freshness & integrity checks."));
+    for (const r of rj) wRej.append(el("div", "", `${r.symbol} (${r.provider}): rejected — ${r.reason}`));
+  }
+
+  async function loadSavedReport() {
+    try {
+      const r = await fetch("data/weekly-scan.json?t=" + Date.now(), {cache:"no-store"});
+      if (r.ok) { const j = await r.json(); if (j && j.summary) return j; }
+    } catch (e) {}
+    try { const raw = localStorage.getItem(WKEY); if (raw) return JSON.parse(raw); } catch (e) {}
+    return null;
+  }
+
+  async function runManualScan() {
+    if (scanning) return;
+    scanning = true; wScanBtn.disabled = true; wScanBtn.textContent = "Scanning…";
+    try {
+      const saved = lastReport || await loadSavedReport();
+      const items = [];
+      try {
+        const mt5Res = await fetch("https://raw.githubusercontent.com/Sammy1x0/kairo/feed/mt5.json?t=" + Date.now());
+        if (mt5Res.ok) {
+          const mt5 = await mt5Res.json();
+          if (mt5 && mt5.symbols) {
+            for (const sym of KWeekly.BROKER_SYMBOLS) {
+              const d = mt5.symbols[sym];
+              if (!d || !d.frames) continue;
+              const fr = Object.assign({}, d.frames);
+              if (!fr.M30 && Array.isArray(fr.M15) && fr.M15.length >= 120 && typeof KData !== "undefined" && KData.deriveM30) fr.M30 = KData.deriveM30(fr.M15);
+              items.push({symbol:sym, frames:fr, bid:Number.isFinite(d.bid) ? d.bid : null, ask:null, brokerSpecific:true, provider:"justmarkets_mt5", closedOnly:false});
+            }
+          }
+        }
+      } catch (e) {}
+      const liveRep = items.length ? KWeekly.scanUniverse(items, {
+        nowMs:Date.now(),
+        news:typeof KData !== "undefined" ? KData.news() : [],
+        riskSettings:RISK ? KRisk.settings() : null,
+      }) : null;
+      if (liveRep && saved && Array.isArray(saved.topPicks)) {
+        const extPicks = saved.topPicks.filter(p => !p.brokerSpecific);
+        if (extPicks.length && liveRep.topPicks.length < 3) {
+          const seen = new Set(liveRep.topPicks.map(p => p.symbol));
+          for (const ep of extPicks) if (!seen.has(ep.symbol) && liveRep.topPicks.length < 3) liveRep.topPicks.push(ep);
+          liveRep.summary.externalCount = saved.summary ? saved.summary.externalCount : extPicks.length;
+          liveRep.recommendation = `TOP ${liveRep.topPicks.length} QUALIFIED WEEKLY SWING${liveRep.topPicks.length === 1 ? "" : "S"} (PAPER ONLY)`;
+        }
+      }
+      const out = liveRep || saved;
+      if (out) {
+        try { localStorage.setItem(WKEY, JSON.stringify(out)); } catch (e) {}
+        renderWeekly(out);
+      } else {
+        wBanner.textContent = "Could not load broker feed right now. Check connection and try Scan Now again.";
+      }
+    } finally {
+      scanning = false; wScanBtn.disabled = false; wScanBtn.textContent = "Scan Now";
+    }
+  }
+
+  async function showWeekly() {
+    navC.classList.remove("on"); navW.classList.add("on");
+    if (mainEl) mainEl.hidden = true;
+    pageW.hidden = false;
+    if (!lastReport) {
+      const saved = await loadSavedReport();
+      if (saved) renderWeekly(saved);
+      if (KWeekly.isSundayAutoDue(saved ? saved.generatedAtMs : null, Date.now())) runManualScan();
+    }
+  }
+  function showChart() {
+    navW.classList.remove("on"); navC.classList.add("on");
+    pageW.hidden = true;
+    if (mainEl) mainEl.hidden = false;
+  }
+  navW.onclick = showWeekly;
+  navC.onclick = showChart;
+  wScanBtn.onclick = runManualScan;
+})();
 </script>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <script type="module">

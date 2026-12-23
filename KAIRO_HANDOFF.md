@@ -1,6 +1,25 @@
 # Kairo Master Intelligence Upgrade — Handoff
 
-Updated: 2026-12-23T13:45:00Z
+Updated: 2026-12-23T14:03:00Z
+
+## Track 12 — Phase A Completed: Independent Weekly Swing Scanner (`52/52` tests passing, `ZERO_INNERHTML_OK`)
+Strictly preserved JustMarkets MT5 VPS connection, `KairoFeed` EA, `feed` branch (read-only), endpoints, chart functionality, and Tracks 1–11. **Phase B not started.** Automated live execution remains **disabled (`paper only`)**.
+- **`kairo-weekly.js` (`KWeekly`)**:
+  - Watchlists: 9 `BROKER_SYMBOLS` (JustMarkets MT5 priority) + 11 `EXTERNAL_SYMBOLS` FX crosses (`EURGBP`, `EURJPY`, `GBPJPY`, `AUDJPY`, `EURAUD`, `GBPAUD`, `EURCHF`, `CADJPY`, `CHFJPY`, `AUDCAD`, `NZDJPY`).
+  - Data integrity: `validateFrames()` enforces monotonic timestamps, minimum closed bars (`D1:55, H4:55, H1:70`), rejects `mixedProviders: true`, and handles weekend FX closure (Fri 21:00 UTC → Sun 22:00 UTC).
+  - Causal pattern detectors: `detectHeadAndShoulders()` (H&S + Inverse H&S on closed swings) and `detectEngulfing()` (closed-candle engulfing on `H4`/`H1`), combined with `KEngine.read()` (`D1`/`H4`/`H1`/`M15`, EMA/ADX/ATR, S/R, zones, sweeps, pullbacks, breakouts), `KIntermarket`, and upcoming `news`.
+  - Selection & ranking: top 2–3 qualified setups (`rr1 >= 1.5`, orthogonal score `>= 30`, data reliability bonus for `JustMarkets MT5`), or explicit `WAIT — NO QUALIFIED WEEKLY SWING` if none qualify. External picks set `brokerSpecific: false` & `requiresBrokerVerification: true`.
+  - `Africa/Lagos` (WAT) scheduling: `nextSundayScanLagos()`, `formatLagosTime()`, `isSundayAutoDue()` (Sunday 20:00 WAT / 19:00 UTC; never restricts manual scans).
+- **`kairo-risk.js`**: extended `usdPer(sym, px, quoteToUsd)` for cross-pair paper sizing (100% backward compatible when omitted).
+- **`scanner/sunday_swings.mjs` + `.github/workflows/sunday-swings.yml`**:
+  - Strictly read-only on `feed/mt5.json` & `feed/live.json`. Uses paced Twelve Data (`TWELVE_KEY`, 8.2s/req + 6h cache) or Yahoo Finance server-side fallback (250ms pacing + 6h cache) for the 11 external crosses. Never mixes providers per symbol.
+  - Scheduled `cron: "0 19 * * 0"` (Sunday 20:00 WAT) + `workflow_dispatch` manual trigger anytime; writes only `data/weekly-scan.json` on `main`.
+- **Dedicated Weekly Scanner Page (`index.html`)**:
+  - Header switcher `Chart` | `Weekly Scanner` (`#navChart`, `#navWeekly`), `#weeklyPage` with **Scan Now** button (works anytime), `Africa/Lagos` timestamps, recommendation banner, top 2–3 cards (`JustMarkets MT5` vs `External — Verify` badge), watchlist, and rejected-symbols audit. Zero `innerHTML` sinks.
+- **Immediate Manual Scan Today (`Wed, 23 Dec 2026, 15:01 WAT` → `data/weekly-scan.json`)**:
+  - Scanned `20` instruments (`9` JustMarkets MT5, `11` external), `0` rejected, `0` external errors.
+  - Top 3 (paper only): `XAUUSD SELL` (`breakout`, `score=81`, `2.01R`, `READY TO EXECUTE`, **JustMarkets MT5**); `USDCHF BUY` (`inverse_head_and_shoulders`, `score=57`, `4.02R`, `AWAITING CONFIRMATION`, **JustMarkets MT5**); `CADJPY BUY` (`inverse_head_and_shoulders`, `score=41`, `2.26R`, `POTENTIAL SETUP`, **External — Verify**).
+- **Tests (`tests/track12.test.mjs`)**: `5/5` new tests passing; full suite **`52/52` passing, 0 failed**.
 
 ## Read-Only Audit: JustMarkets MT5 VPS Bridge, Instrument Limits & Sunday Swings Feasibility
 
