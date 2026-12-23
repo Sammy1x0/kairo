@@ -54,6 +54,10 @@ Updated: 2026-12-22
 - **Track 14 — Secure Read-Only MT5 Portfolio Monitoring & Integration (Verified — `4/4` tests in `tests/track14.test.mjs`, `60/60` total)**:
   - VPS `KairoFeed` extension without desktop access confirmed blocked (no SSH/RDP/web compiler); MetaApi supports JustMarkets `USC` read-only Investor password but is paid after trial for 24/7 use.
   - Built `kairo-portfolio.js` (`private_endpoint`, `metaapi_readonly`, `manual_snapshot`, `paper_journal`), strictly read-only (`readOnly: true`, never calls `/trade`, zero credentials/account data in GitHub). Integrated into `KBrain.context()`, chart `POS ENTRY`/`POS SL`/`POS TP` overlays, and V3 Portfolio workspace. Zero `innerHTML` sinks.
+- **Track 15 — Kairo Premium Product Transformation (Verified — `3/3` tests in `tests/track15.test.mjs`, `63/63` total)**:
+  - `kairo-live-voice.js` (`KLiveVoice`: Gemini Live API `v1beta` `BidiGenerateContent` WebSocket, `gemini-live-1` / `gemini-4-live`, 16kHz PCM16 mic + 24kHz playback, VAD barge-in, tool calls, latency measurement, reconnect, cleanup + continuous Web Speech fallback).
+  - Exact design tokens (`#080B14`, `#111827`, `#60DFFF`, `#9278FF`, `#F5F7FC`, `#9CAAC0`, `#34D399`, `#FB647C`, `#F5C76B`), strict `#corebox` isolation to `#page-home`, floating translucent `#bottomNav`, Apple Wallet Portfolio hero (`Hide`/`Show`, `USD`/`USC`/`NGN`), 11 native iOS Settings subpages, zero `innerHTML` sinks.
+  - Visually verified at `390×844` iPhone viewport (0 horizontal overflow) and fixed `var(--cyan)`, `#v3SymSearch` visibility, dark `button.go`/`select` styling, scroll reset, placeholder clip, and bottom padding. Hardware mic / live Gemini Live audio round-trip require user's device + key.
 
 ## Validation Command
 ```bash

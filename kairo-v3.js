@@ -59,6 +59,7 @@ const KV3 = (() => {
       node.hidden = k !== r;
     }
     document.querySelectorAll("[data-route]").forEach(b => b.classList.toggle("on", b.dataset.route === r));
+    if (typeof window !== "undefined" && typeof window.scrollTo === "function") { try { window.scrollTo(0, 0); } catch (e) {} }
     if (r === "discover" && typeof $("navWeekly")?.onclick === "function" && !weeklyEl?.dataset.loaded) {
       weeklyEl.dataset.loaded = "1";
       loadWeeklyData();
@@ -168,6 +169,35 @@ const KV3 = (() => {
     }
   }
 
+  function startWaveLoop() {
+    const cv = $("v3Wave");
+    if (!cv || !cv.getContext) return;
+    const drawWave = () => {
+      if (typeof KLiveVoice === "undefined" || !KLiveVoice.isActive()) {
+        const ctx0 = cv.getContext("2d");
+        if (ctx0) ctx0.clearRect(0, 0, cv.width, cv.height);
+        return;
+      }
+      const r = cv.getBoundingClientRect();
+      const w = Math.max(120, Math.round(r.width || 300)), h = Math.max(30, Math.round(r.height || 44));
+      if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+      const c = cv.getContext("2d");
+      c.clearRect(0, 0, w, h);
+      const lvl = Math.max(0.08, KLiveVoice.getLevel());
+      const t = performance.now() / 160;
+      const bars = 28, gap = w / bars;
+      for (let i = 0; i < bars; i++) {
+        const env = Math.sin((i / (bars - 1)) * Math.PI);
+        const amp = Math.max(3, (0.35 + 0.65 * Math.abs(Math.sin(t + i * 0.45))) * lvl * env * h * 0.9);
+        const x = i * gap + gap * 0.25, y = (h - amp) / 2;
+        c.fillStyle = KLiveVoice.getState() === "speaking" ? "#9278FF" : "#60DFFF";
+        c.fillRect(x, y, Math.max(2, gap * 0.5), amp);
+      }
+      requestAnimationFrame(drawWave);
+    };
+    requestAnimationFrame(drawWave);
+  }
+
   function initHome() {
     loadChat();
     const thread = $("v3ChatThread");
@@ -175,12 +205,42 @@ const KV3 = (() => {
       if (chatLog.length) {
         for (const m of chatLog.slice(-10)) appendMsg(m.role, m.text);
       } else {
-        appendMsg("ai", "I am Kairo. Ask me to analyze any market, draw support and resistance, check breakouts or Head & Shoulders, compare timeframes, or review your paper portfolio.");
+        appendMsg("ai", "I am Kairo. Tap the voice button for a continuous live conversation, or type below to analyze any market with interactive charts.");
       }
     }
     const form = $("v3HomeForm"), inp = $("v3HomeInput");
     if (form && inp) {
       form.onsubmit = ev => { ev.preventDefault(); const v = inp.value; inp.value = ""; sendHomePrompt(v); };
+    }
+    const kbBtn = $("v3KbToggle");
+    if (kbBtn && form && inp) {
+      kbBtn.onclick = () => { form.hidden = !form.hidden; if (!form.hidden) inp.focus(); };
+    }
+    const vBtn = $("v3VoiceBtn"), mBtn = $("v3MuteBtn"), eBtn = $("v3EndBtn"), metaEl = $("v3VoiceMeta");
+    const syncVoiceUi = (st, info) => {
+      const act = typeof KLiveVoice !== "undefined" && KLiveVoice.isActive();
+      if (vBtn) vBtn.classList.toggle("active", act);
+      if (mBtn) { mBtn.hidden = !act; mBtn.style.opacity = info && info.muted ? "0.5" : "1"; }
+      if (eBtn) eBtn.hidden = !act;
+      if (metaEl) {
+        const lat = info && info.lastLatencyMs != null ? ` · ${info.lastLatencyMs}ms` : "";
+        const mTag = info && info.mode === "fallback_speech" ? " (fallback)" : info && info.mode === "gemini_live" ? " (Live)" : "";
+        metaEl.textContent = `${st}${mTag}${lat}`;
+      }
+      setFaceState(st === "idle" ? "sleeping" : st === "muted" || st === "reconnecting" ? "thinking" : st);
+    };
+    if (vBtn && typeof KLiveVoice !== "undefined") {
+      vBtn.onclick = async () => {
+        if (KLiveVoice.isActive()) { KLiveVoice.endSession(); syncVoiceUi("idle", {}); return; }
+        const res = await KLiveVoice.startSession({
+          onState: syncVoiceUi,
+          onTranscript: (role, txt) => { if (txt) appendMsg(role, txt); },
+          onTurn: async (transcript) => { await sendHomePrompt(transcript); },
+        });
+        if (res && res.active) startWaveLoop();
+      };
+      if (mBtn) mBtn.onclick = () => { const m = KLiveVoice.toggleMute(); syncVoiceUi(m ? "muted" : "listening", { muted: m, mode: KLiveVoice.getMode() }); };
+      if (eBtn) eBtn.onclick = () => { KLiveVoice.endSession(); syncVoiceUi("idle", {}); };
     }
     document.querySelectorAll("[data-v3prompt]").forEach(b => { b.onclick = () => sendHomePrompt(b.dataset.v3prompt); });
     window.addEventListener("kairo:render-chart", ev => {
@@ -361,17 +421,43 @@ const KV3 = (() => {
       box.append(wc);
     }
 
+    const hideBal = (() => { try { return localStorage.getItem("kairo_hide_bal") === "1"; } catch (e) { return false; } })();
+    const dispCur = (() => { try { return localStorage.getItem("kairo_disp_cur") || "USD"; } catch (e) { return "USD"; } })();
+    const ngnRate = 1600; // display-only approximate reference rate, clearly marked
     const a = snap.account;
-    const balTxt = a.isCent ? `${a.balance.toFixed(2)} USC ($${fmt(a.balanceUsd)})` : `$${fmt(a.balance)}`;
-    const eqTxt = a.isCent ? `${a.equity.toFixed(2)} USC ($${fmt(a.equityUsd)})` : `$${fmt(a.equity)}`;
-    const pnlTxt = a.isCent ? `${a.floatingPnl.toFixed(2)} USC ($${fmt(a.floatingPnlUsd)})` : `$${fmt(a.floatingPnl)}`;
+    const eqDisplay = hideBal ? "••••••"
+      : dispCur === "USC" ? `${(a.equityUsd * 100).toFixed(2)} USC`
+      : dispCur === "NGN" ? `₦${Math.round(a.equityUsd * ngnRate).toLocaleString()} (approx)`
+      : `$${fmt(a.equityUsd)}`;
+    const wallet = mk("div", "v3wallet");
+    const wTop = mk("div", "v3rh");
+    wTop.append(mk("small", "", `Read-Only · ${srcLabel}`), mk("span", "wbadge broker", a.isCent ? "USC Cent" : a.currency));
+    const wActs = mk("div", "v3acts");
+    const eyeBtn = mk("button", "ghost", hideBal ? "Show" : "Hide"); eyeBtn.type = "button";
+    eyeBtn.onclick = () => { try { localStorage.setItem("kairo_hide_bal", hideBal ? "0" : "1"); } catch (e) {} renderPortfolio(); };
+    const curBtn = mk("button", "ghost", dispCur); curBtn.type = "button";
+    curBtn.onclick = () => { const next = dispCur === "USD" ? "USC" : dispCur === "USC" ? "NGN" : "USD"; try { localStorage.setItem("kairo_disp_cur", next); } catch (e) {} renderPortfolio(); };
+    wActs.append(eyeBtn, curBtn);
+    wallet.append(wTop, mk("div", "wval", eqDisplay), mk("small", "", `Floating P&L: ${hideBal ? "•••" : (a.isCent ? a.floatingPnl.toFixed(2) + " USC ($" + fmt(a.floatingPnlUsd) + ")" : "$" + fmt(a.floatingPnl))} · Live execution disabled`), wActs);
+    box.append(wallet);
+
+    // Risk warnings / alerts
+    if (snap.warnings && snap.warnings.length) {
+      const wc = mk("div", "v3warnbox");
+      wc.append(mk("b", "", `Risk Warnings (${snap.warnings.length})`));
+      for (const w of snap.warnings) wc.append(mk("div", "v3nrow", `• ${w.text}`));
+      box.append(wc);
+    }
+
+    const balTxt = hideBal ? "••••" : (a.isCent ? `${a.balance.toFixed(2)} USC ($${fmt(a.balanceUsd)})` : `$${fmt(a.balance)}`);
+    const eqTxt = hideBal ? "••••" : (a.isCent ? `${a.equity.toFixed(2)} USC ($${fmt(a.equityUsd)})` : `$${fmt(a.equity)}`);
     const stats = [
       ["Account Currency", a.isCent ? "USC (JustMarkets Cent)" : a.currency],
       ["Balance", balTxt],
       ["Equity", eqTxt],
-      ["Floating P&L", pnlTxt],
-      ["Margin / Free Margin", `${fmt(a.margin)} / ${fmt(a.freeMargin)} ${a.currency}`],
+      ["Margin / Free", `${hideBal ? "••" : fmt(a.margin)} / ${hideBal ? "••" : fmt(a.freeMargin)} ${a.currency}`],
       ["Open Positions / Risk", `${snap.exposure.openCount} · ${snap.exposure.totalRiskPct != null ? snap.exposure.totalRiskPct + "%" : "n/a"} ($${fmt(snap.exposure.totalRiskUsd)})`],
+      ["Equity Curve", "Shown when real history exists (never fabricated)"],
     ];
     const grid = mk("div", "v3pgrid");
     for (const [k, v] of stats) {
@@ -381,7 +467,6 @@ const KV3 = (() => {
     }
     box.append(grid);
 
-    // Net currency exposure pills
     const curEntries = Object.entries(snap.exposure.netCurrencies || {});
     if (curEntries.length) {
       const ec = mk("div", "v3icard");
@@ -401,7 +486,7 @@ const KV3 = (() => {
       oc.append(mk("h3", "", "Open Positions (Read-Only)"));
       for (const p of snap.positions) {
         const line = mk("div", "v3row");
-        const info = `${p.brokerSymbol || p.symbol} · ${p.side.toUpperCase()} ${p.volume} · Entry ${p.entry ?? "n/a"} · SL ${p.sl ?? "NONE"} · TP ${p.tp ?? "n/a"} · P&L ${p.profit} ${a.currency}`;
+        const info = `${p.brokerSymbol || p.symbol} · ${p.side.toUpperCase()} ${p.volume} · Entry ${p.entry ?? "n/a"} · SL ${p.sl ?? "NONE"} · TP ${p.tp ?? "n/a"} · P&L ${hideBal ? "•••" : p.profit + " " + a.currency}`;
         line.append(mk("small", "", info));
         const ob = mk("button", "ghost", "Chart"); ob.type = "button";
         ob.onclick = () => { navigate("markets"); if (typeof analyse === "function" && KWeekly.BROKER_SYMBOLS.includes(p.symbol)) analyse(p.symbol); };
@@ -410,7 +495,6 @@ const KV3 = (() => {
       box.append(oc);
     }
 
-    // Read-only connection / manual snapshot controls
     const cc = mk("details", "v3icard");
     cc.append(mk("summary", "", "Read-Only Account Connection & Manual Snapshot"));
     const modeSel = mk("select", "");
@@ -437,14 +521,19 @@ const KV3 = (() => {
     box.append(cc);
   }
 
-  /* ---- iPhone-style Settings Hub ---- */
+  /* ---- Native iOS-style Settings Hub (11 Dedicated Subpages) ---- */
   const SETTINGS_GROUPS = [
-    ["ai", "AI Providers & Models", "Claude / Google keys & active model"],
-    ["data", "Market Data & Broker", "JustMarkets MT5 feed & Twelve Data"],
-    ["voice", "Kairo Voice & Face", "Voice selection, mute & animations"],
-    ["risk", "Risk & Account", "Standard USD / JustMarkets USC, limits, kill switch"],
-    ["scanner", "Scanner & Alerts", "Sunday 20:00 WAT schedule & watchlist"],
-    ["privacy", "Security, Privacy & Diagnostics", "Local-only keys, paper-only lock, tests"],
+    ["ai", "AI Providers & Models", "Claude / Google keys & active model", "#9278FF", "AI"],
+    ["apis", "API Connections", "Twelve Data & external reference feeds", "#60DFFF", "AP"],
+    ["voice", "Voice & Live Conversations", "Gemini Live native audio & fallback speech", "#34D399", "VO"],
+    ["appearance", "Kairo Appearance", "Face animation, lighting & reactive waveform", "#F5C76B", "KA"],
+    ["data", "Market Data & Broker", "JustMarkets MT5 feed branch & freshness", "#60DFFF", "MT"],
+    ["portfolio", "Portfolio Connection", "Read-only private endpoint, MetaApi or manual", "#34D399", "PF"],
+    ["risk", "Trading & Risk", "USD / JustMarkets USC, 1%/2% limits & kill switch", "#FB647C", "RK"],
+    ["scanner", "Scanner & Notifications", "Sunday 20:00 WAT auto-scan & watchlist", "#F5C76B", "SC"],
+    ["display", "Display & Accessibility", "100% zoom layout, reduced motion & contrast", "#9278FF", "DA"],
+    ["privacy", "Security & Privacy", "Local-only keys & paper-only execution lock", "#34D399", "SP"],
+    ["diagnostics", "Diagnostics & Updates", "Engine version, reload app & connection health", "#9CAAC0", "DX"],
   ];
 
   function renderSettingsHome() {
@@ -453,12 +542,15 @@ const KV3 = (() => {
     if (!box) return;
     box.textContent = "";
     const list = mk("div", "v3slist");
-    for (const [id, title, sub] of SETTINGS_GROUPS) {
+    for (const [id, title, sub, col, code] of SETTINGS_GROUPS) {
       const row = mk("button", "v3srow");
       row.type = "button";
+      const left = mk("div", ""); left.style.display = "flex"; left.style.alignItems = "center";
+      const ico = mk("span", "v3sicon", code); ico.style.background = col;
       const txt = mk("div", "");
       txt.append(mk("b", "", title), mk("small", "", sub));
-      row.append(txt, mk("span", "v3chev", "›"));
+      left.append(ico, txt);
+      row.append(left, mk("span", "v3chev", "›"));
       row.onclick = () => renderSettingsSub(id, title);
       list.append(row);
     }
@@ -476,29 +568,44 @@ const KV3 = (() => {
     box.append(back, mk("h3", "v3stitle", title));
 
     const openLegacy = () => { const fb = $("feedbox"); if (fb && typeof openFeed === "function") openFeed(); };
-    if (id === "ai" || id === "data" || id === "voice" || id === "risk") {
+    if (["ai", "apis", "voice", "data", "risk"].includes(id)) {
       const card = mk("div", "v3icard");
       const desc = {
         ai: "Your existing Claude and Google AI API keys and model choices are preserved locally in this browser.",
-        data: "JustMarkets MT5 feed branch (read-only) is prioritized for all 9 broker symbols. Twelve Data key is preserved for external FX fallback.",
-        voice: "Manage voice style, mute state, and Kairo's animated face slot.",
+        apis: "Twelve Data and public reference keys remain intact in localStorage with zero reconnection required.",
+        voice: "Continuous bidirectional voice uses Gemini Live API (gemini-live-1 / gemini-4-live) with your existing Google AI key, or automatic continuous Web Speech fallback.",
+        data: "JustMarkets MT5 feed branch (read-only) is prioritized for all 9 broker symbols. External crosses are tagged separately.",
         risk: "Standard USD or JustMarkets Cent (USC) sizing, 1% per-trade / 2% portfolio cap, correlated scaling toggle, and kill switch.",
       }[id];
       card.append(mk("p", "", desc));
-      const btn = mk("button", "go", "Open Existing Controls");
+      const btn = mk("button", "go", "Manage Saved Controls");
       btn.type = "button"; btn.onclick = openLegacy;
       card.append(btn);
       box.append(card);
+    } else if (id === "portfolio") {
+      const c = mk("div", "v3icard");
+      c.append(mk("p", "", "Configure Paper Journal, Local Manual JustMarkets Snapshot, Private HTTPS Endpoint, or optional MetaApi Read-Only Investor mode."));
+      const b = mk("button", "go", "Open Portfolio Workspace"); b.type = "button"; b.onclick = () => navigate("portfolio");
+      c.append(b); box.append(c);
     } else if (id === "scanner") {
       const c = mk("div", "v3icard");
-      c.append(mk("p", "", "Automatic Sunday scan: 20:00 Africa/Lagos (19:00 UTC) via independent GitHub Actions workflow. Manual Scan Now is always enabled."));
+      c.append(mk("p", "", "Background GitHub Actions scan runs Sundays at 20:00 Africa/Lagos (19:00 UTC). Manual Scan Now works anytime inside Discover."));
       const b = mk("button", "go", "Open Discover Scanner"); b.type = "button"; b.onclick = () => navigate("discover");
       c.append(b); box.append(c);
+    } else if (id === "appearance" || id === "display") {
+      const c = mk("div", "v3icard");
+      c.append(mk("p", "", "Kairo's animated face is isolated exclusively to the Kairo Home workspace and pauses off-page to save mobile battery. Reduced-motion OS settings are respected automatically."));
+      box.append(c);
     } else if (id === "privacy") {
       const c = mk("div", "v3icard");
-      c.append(mk("p", "", "Execution lock: PAPER ONLY (automated live order execution is disabled). API keys stay strictly in browser localStorage and are never sent to GitHub."));
-      c.append(mk("p", "", `Engine version: ${typeof KEngine !== "undefined" ? KEngine.VERSION : "n/a"} · Watchlist items: ${getWatchlist().length}`));
+      c.append(mk("p", "", "Execution lock: PAPER ONLY (automated live order execution is disabled). API keys and private account snapshots stay strictly in browser localStorage and are never pushed to GitHub."));
       box.append(c);
+    } else if (id === "diagnostics") {
+      const c = mk("div", "v3icard");
+      c.append(mk("p", "", `Engine: ${typeof KEngine !== "undefined" ? KEngine.VERSION : "n/a"} · Live Voice: ${typeof KLiveVoice !== "undefined" ? KLiveVoice.getState() + " (" + KLiveVoice.getMode() + ")" : "n/a"} · Watchlist: ${getWatchlist().length} symbols`));
+      const rBtn = mk("button", "ghost", "Reload Latest Version"); rBtn.type = "button";
+      rBtn.onclick = () => { const el = $("reload"); if (el && typeof el.onclick === "function") el.onclick(); else location.reload(); };
+      c.append(rBtn); box.append(c);
     }
   }
 
@@ -507,10 +614,10 @@ const KV3 = (() => {
     initHome();
     initMarketsEnhancements();
     initDiscover();
-    const initial = (typeof location !== "undefined" && location.hash) ? location.hash.slice(1) : "markets";
-    navigate(ROUTES.includes(initial) ? initial : "markets");
+    const initial = (typeof location !== "undefined" && location.hash) ? location.hash.slice(1) : "home";
+    navigate(ROUTES.includes(initial) ? initial : "home");
   }
 
-  return { init, navigate, sendHomePrompt, setFaceState, renderIntelligence, renderPortfolio, renderDiscoverTab, getWatchlist, toggleWatch, CATEGORIES, ROUTES };
+  return { init, navigate, sendHomePrompt, setFaceState, renderIntelligence, renderPortfolio, renderDiscoverTab, renderSettingsHome, getWatchlist, toggleWatch, SETTINGS_GROUPS, CATEGORIES, ROUTES };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = KV3;

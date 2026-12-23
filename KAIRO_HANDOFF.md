@@ -1,6 +1,23 @@
 # Kairo Master Intelligence Upgrade — Handoff
 
-Updated: 2026-12-23T15:05:00Z
+Updated: 2026-12-23T15:35:00Z
+
+## Track 15 — Kairo Premium Product Transformation (`63/63` tests passing, `ZERO_INNERHTML_FINAL_OK`)
+- **Design System**: Exact tokens applied in `index.html` (`--bg:#080B14`, `--surface:#111827`, `--a:#60DFFF`, `--b:#9278FF`, `--ink:#F5F7FC`, `--dim:#9CAAC0`, `--up:#34D399`, `--dn:#FB647C`, `--gold:#F5C76B`), 100% zoom responsiveness, floating translucent 5-destination `#bottomNav` (`Kairo`, `Markets`, `Discover`, `Intel`, `Portfolio`) with SVG icons + safe-area insets.
+- **Strict Workspace Isolation**: `#corebox` (animated `#face` + `#core`) moved **exclusively inside `#page-home`** (completely absent from `Markets` and other pages) and `#core` particle loop pauses when off Home for mobile battery efficiency. Legacy global `<footer>` hidden while preserving DOM IDs.
+- **Real-Time Continuous Voice Engine (`kairo-live-voice.js` — `KLiveVoice`)**:
+  - Primary: Gemini Live API `v1beta` `BidiGenerateContent` WebSocket (`models/gemini-live-1`, fallback `models/gemini-4-live`), reusing existing `KGoogle.key()` from browser `localStorage`.
+  - Streams 16 kHz PCM16 mono mic audio (`echoCancellation`, `noiseSuppression`, `autoGainControl`), plays 24 kHz PCM16 streaming audio synchronized to `#face`/`#core` and reactive `#v3Wave` waveform, supports local RMS VAD barge-in interruption, live tool calling (`render_chart`, `get_horizon_detail`, `analyze_portfolio`, `get_intermarket_context`, `get_news_read`), measured `lastLatencyMs`, exponential reconnect, and full cleanup on `endSession()`.
+  - Fallback: continuous hands-free Web Speech loop (`mode: "fallback_speech"`) when no Google AI key is set or WS cannot connect.
+  - States: `idle`, `listening`, `thinking`, `analyzing`, `speaking`, `reconnecting`, `muted`, `error`.
+- **Upgraded Workspaces (`kairo-v3.js` + `index.html`)**:
+  - **Kairo Home**: Default route; centered atmospheric `#corebox` face stage + `#v3Wave`, tactile `#v3VoiceBtn`, `Mute`, `End`, `Keyboard` toggle, and inline interactive `KChart` chat cards.
+  - **Portfolio**: Apple Wallet hero equity card, `Hide`/`Show` balance privacy toggle, `USD`/`USC`/`NGN` display toggle, honest equity curve notice (never fabricated), open positions, exposure, warnings, and local read-only connection controls.
+  - **Settings**: All **11 native iOS-style subpages** with distinct colored icons & chevrons (`AI Providers & Models`, `API Connections`, `Voice & Live Conversations`, `Kairo Appearance`, `Market Data & Broker`, `Portfolio Connection`, `Trading & Risk`, `Scanner & Notifications`, `Display & Accessibility`, `Security & Privacy`, `Diagnostics & Updates`).
+- **iPhone `390×844` Visual Verification & Fixes**:
+  - Verified **zero horizontal overflow** across all 6 workspaces (`#home`, `#markets`, `#discover`, `#intelligence`, `#portfolio`, `#settings`), `#corebox` hidden on `#markets`, Portfolio `Hide`/`Show` & `USD`/`USC`/`NGN` toggles working, and Settings 11-row + subpage back-navigation working.
+  - Fixed all 4 defects surfaced by the visual audit: (1) replaced undefined `var(--cyan)` with `var(--a)` so active tabs have crisp contrast; (2) kept `#head` / `⌕ Pairs` selector visible on `#markets` before a market loads; (3) added dark/gradient styling for `button.go`, `.v3icard select`, and `.v3icard input` (removed unstyled white native controls); (4) reset `window.scrollTo(0, 0)` on `navigate()`, shortened mobile input placeholder, and added `130px` bottom nav clearance.
+- **Unverified in Headless Sandbox (honest note)**: Real hardware microphone capture, live Gemini Live WebSocket audio round-trip with the user's private Google AI key, and live `/api/*` backend on `localhost` (production GitHub Pages uses live `feed` branch + Binance/Twelve Data).
 
 ## Track 14 — Secure, Read-Only MT5 Portfolio Monitoring & Integration (`60/60` tests passing, `ZERO_INNERHTML_TRACK14_OK`)
 - **Investigation Findings**:
