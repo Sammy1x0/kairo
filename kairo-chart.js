@@ -13,30 +13,30 @@ const KChart = (() => {
   const SYM_ALIASES = Object.freeze({
     XAUUSD: ["xauusd", "gold", "xau"],
     BTCUSD: ["btcusd", "bitcoin", "btc"],
-    EURUSD: ["eurusd", "euro", "eur/usd"],
-    GBPUSD: ["gbpusd", "pound", "cable", "gbp/usd"],
-    USDJPY: ["usdjpy", "yen", "usd/jpy"],
-    AUDUSD: ["audusd", "aussie", "aud/usd"],
-    NZDUSD: ["nzdusd", "kiwi", "nzd/usd"],
-    USDCAD: ["usdcad", "loonie", "cad", "usd/cad"],
-    USDCHF: ["usdchf", "swiss", "franc", "usd/chf"],
-    EURGBP: ["eurgbp", "eur/gbp"],
-    EURJPY: ["eurjpy", "eur/jpy"],
-    GBPJPY: ["gbpjpy", "gbp/jpy"],
-    AUDJPY: ["audjpy", "aud/jpy"],
-    EURAUD: ["euraud", "eur/aud"],
-    GBPAUD: ["gbpaud", "gbp/aud"],
-    EURCHF: ["eurchf", "eur/chf"],
-    CADJPY: ["cadjpy", "cad/jpy"],
-    CHFJPY: ["chfjpy", "chf/jpy"],
-    AUDCAD: ["audcad", "aud/cad"],
-    NZDJPY: ["nzdjpy", "nzd/jpy"],
+    EURUSD: ["eurusd", "euro dollar", "eur usd", "euro", "eur/usd"],
+    GBPUSD: ["gbpusd", "pound dollar", "gbp usd", "pound", "cable", "gbp/usd"],
+    USDJPY: ["usdjpy", "dollar yen", "usd jpy", "usd/jpy"],
+    AUDUSD: ["audusd", "aussie dollar", "aud usd", "aussie", "aud/usd"],
+    NZDUSD: ["nzdusd", "kiwi dollar", "nzd usd", "kiwi", "nzd/usd"],
+    USDCAD: ["usdcad", "dollar cad", "usd cad", "loonie", "usd/cad"],
+    USDCHF: ["usdchf", "dollar swiss", "usd chf", "swissie", "franc", "usd/chf"],
+    EURGBP: ["eurgbp", "euro pound", "eur/gbp"],
+    EURJPY: ["eurjpy", "euro yen", "eur/jpy"],
+    GBPJPY: ["gbpjpy", "pound yen", "gbp/jpy"],
+    AUDJPY: ["audjpy", "aussie yen", "aud/jpy"],
+    EURAUD: ["euraud", "euro aussie", "eur/aud"],
+    GBPAUD: ["gbpaud", "pound aussie", "gbp/aud"],
+    EURCHF: ["eurchf", "euro swiss", "eur/chf"],
+    CADJPY: ["cadjpy", "cad yen", "cad/jpy"],
+    CHFJPY: ["chfjpy", "swiss yen", "chf/jpy"],
+    AUDCAD: ["audcad", "aussie cad", "aud/cad"],
+    NZDJPY: ["nzdjpy", "kiwi yen", "nzd/jpy"],
   });
 
   const ALL_TFS = ["D1", "H4", "H1", "M30", "M15", "M5", "M1"];
   const fmtPx = (v, dg) => fin(v) ? v.toFixed(dg == null ? 5 : dg) : "n/a";
 
-  /* ---- Strictly causal annotation helpers (closed bars only) ---- */
+  /* ---- Strictly causal indicator & window helpers (closed bars only) ---- */
   function emaSeries(bars, period) {
     if (!Array.isArray(bars) || !bars.length || !(period > 0)) return [];
     const k = 2 / (period + 1);
@@ -50,6 +50,91 @@ const KChart = (() => {
       out[i] = ema;
     }
     return out;
+  }
+
+  function atrSeries(bars, period = 14) {
+    const out = Array.isArray(bars) ? new Array(bars.length).fill(null) : [];
+    if (!Array.isArray(bars) || bars.length < 2) return out;
+    let sum = 0, atr = null;
+    for (let i = 1; i < bars.length; i++) {
+      const h = bars[i][2], l = bars[i][3], pc = bars[i - 1][4];
+      const tr = Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc));
+      if (!fin(tr)) { out[i] = atr; continue; }
+      if (i <= period) { sum += tr; if (i === period) { atr = sum / period; out[i] = atr; } }
+      else { atr = (atr * (period - 1) + tr) / period; out[i] = atr; }
+    }
+    return out;
+  }
+
+  function rsiSeries(bars, period = 14) {
+    const out = Array.isArray(bars) ? new Array(bars.length).fill(null) : [];
+    if (!Array.isArray(bars) || bars.length <= period) return out;
+    let avgG = 0, avgL = 0;
+    for (let i = 1; i <= period; i++) {
+      const ch = bars[i][4] - bars[i - 1][4];
+      if (ch > 0) avgG += ch; else avgL -= ch;
+    }
+    avgG /= period; avgL /= period;
+    out[period] = avgL === 0 ? 100 : 100 - 100 / (1 + avgG / avgL);
+    for (let i = period + 1; i < bars.length; i++) {
+      const ch = bars[i][4] - bars[i - 1][4];
+      const g = ch > 0 ? ch : 0, l = ch < 0 ? -ch : 0;
+      avgG = (avgG * (period - 1) + g) / period;
+      avgL = (avgL * (period - 1) + l) / period;
+      out[i] = avgL === 0 ? 100 : 100 - 100 / (1 + avgG / avgL);
+    }
+    return out;
+  }
+
+  function adxSeries(bars, period = 14) {
+    const len = Array.isArray(bars) ? bars.length : 0;
+    const adx = new Array(len).fill(null), plusDI = new Array(len).fill(null), minusDI = new Array(len).fill(null);
+    if (len <= period * 2) return { adx, plusDI, minusDI };
+    const tr = new Array(len).fill(0), pdm = new Array(len).fill(0), mdm = new Array(len).fill(0);
+    for (let i = 1; i < len; i++) {
+      const h = bars[i][2], l = bars[i][3], ph = bars[i - 1][2], pl = bars[i - 1][3], pc = bars[i - 1][4];
+      tr[i] = Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc));
+      const up = h - ph, dn = pl - l;
+      pdm[i] = up > dn && up > 0 ? up : 0;
+      mdm[i] = dn > up && dn > 0 ? dn : 0;
+    }
+    let sTr = 0, sP = 0, sM = 0;
+    for (let i = 1; i <= period; i++) { sTr += tr[i]; sP += pdm[i]; sM += mdm[i]; }
+    const dx = new Array(len).fill(null);
+    for (let i = period; i < len; i++) {
+      if (i > period) { sTr = sTr - sTr / period + tr[i]; sP = sP - sP / period + pdm[i]; sM = sM - sM / period + mdm[i]; }
+      const pdi = sTr > 0 ? (100 * sP / sTr) : 0;
+      const mdi = sTr > 0 ? (100 * sM / sTr) : 0;
+      plusDI[i] = pdi; minusDI[i] = mdi;
+      const sum = pdi + mdi;
+      dx[i] = sum > 0 ? (100 * Math.abs(pdi - mdi) / sum) : 0;
+    }
+    let dxSum = 0, count = 0, val = null;
+    for (let i = period; i < len; i++) {
+      if (dx[i] == null) continue;
+      if (val == null) { dxSum += dx[i]; count++; if (count === period) { val = dxSum / period; adx[i] = val; } }
+      else { val = (val * (period - 1) + dx[i]) / period; adx[i] = val; }
+    }
+    return { adx, plusDI, minusDI };
+  }
+
+  function adrValue(dailyBars, period = 14) {
+    if (!Array.isArray(dailyBars) || dailyBars.length < 2) return null;
+    const slice = dailyBars.slice(-period);
+    let sum = 0, n = 0;
+    for (const b of slice) { if (fin(b[2]) && fin(b[3]) && b[2] >= b[3]) { sum += b[2] - b[3]; n++; } }
+    return n > 0 ? sum / n : null;
+  }
+
+  function sliceWindow(bars, viewCount, viewOffset) {
+    if (!Array.isArray(bars) || !bars.length) return { window: [], start: 0, end: 0, count: 0, offset: 0 };
+    const total = bars.length;
+    const count = Math.max(Math.min(20, total), Math.min(total, Math.round(viewCount || total)));
+    const maxOff = Math.max(0, total - count);
+    const offset = Math.max(0, Math.min(maxOff, Math.round(viewOffset || 0)));
+    const end = total - offset;
+    const start = end - count;
+    return { window: bars.slice(start, end), start, end, count, offset };
   }
 
   /* 3-candle Fair Value Gaps; marks mitigated when a later closed candle fills across the gap. */
@@ -94,10 +179,11 @@ const KChart = (() => {
     return out.slice(-(maxOut || 4));
   }
 
-  /* ---- Structured chart intent parser ---- */
+  /* ---- Structured chart intent parser (natural conversational NLU) ---- */
   function parseIntent(text, currentSym) {
     const raw = String(text || "");
-    const lower = raw.toLowerCase();
+    const lower = raw.toLowerCase().trim();
+    const wantsClose = /\b(thank you|thanks|that'?s all|close (the )?chart|we'?re done|clear (the )?chart|done for now|never mind)\b/i.test(lower);
     let symbol = null;
     for (const [sym, aliases] of Object.entries(SYM_ALIASES)) {
       if (aliases.some(a => new RegExp("\\b" + a.replace("/", "\\/") + "\\b", "i").test(lower))) {
@@ -105,15 +191,20 @@ const KChart = (() => {
         break;
       }
     }
+    let ambiguous = false, candidates = [];
+    if (!symbol && !wantsClose) {
+      if (/\byen\b/i.test(lower) && !currentSym) { ambiguous = true; candidates = ["USDJPY", "EURJPY", "GBPJPY"]; }
+      else if (/\bdollar\b/i.test(lower) && !currentSym) { ambiguous = true; candidates = ["EURUSD", "GBPUSD", "USDJPY", "USDCHF"]; }
+    }
     const tfMatches = [];
     const tfRules = [
-      ["D1", /\b(d1|daily|1d)\b/i],
-      ["H4", /\b(h4|4h|4-hour|4 hour)\b/i],
-      ["H1", /\b(h1|1h|1-hour|1 hour|hourly)\b/i],
-      ["M30", /\b(m30|30m|30-min|30 min)\b/i],
-      ["M15", /\b(m15|15m|15-min|15 min)\b/i],
-      ["M5", /\b(m5|5m|5-min|5 min)\b/i],
-      ["M1", /\b(m1|1m|1-min|1 min)\b/i],
+      ["D1", /\b(d1|daily|1d|one[- ]day)\b/i],
+      ["H4", /\b(h4|4h|4[- ]hour|four[- ]hour)\b/i],
+      ["H1", /\b(h1|1h|1[- ]hour|one[- ]hour|hourly)\b/i],
+      ["M30", /\b(m30|30m|30[- ]min(ute)?|thirty[- ]min(ute)?)\b/i],
+      ["M15", /\b(m15|15m|15[- ]min(ute)?|fifteen[- ]min(ute)?)\b/i],
+      ["M5", /\b(m5|5m|5[- ]min(ute)?|five[- ]min(ute)?)\b/i],
+      ["M1", /\b(m1|1m|1[- ]min(ute)?|one[- ]min(ute)?)\b/i],
     ];
     for (const [code, rx] of tfRules) {
       const m = lower.match(rx);
@@ -131,13 +222,18 @@ const KChart = (() => {
     if (/sweep|liquidit/i.test(lower)) layers.sweeps = true;
     if (/breakout|bos|choch|structure/i.test(lower)) { layers.breaks = true; layers.swings = true; }
     if (/entry|stop|target|\bsl\b|\btp\b|invalidation|plan/i.test(lower)) layers.tradePlan = true;
-    const zoomBars = /zoom\s*in|close\s*up|recent/i.test(lower) ? 60 : null;
-    const wantsChart = Boolean(
-      symbol || tfMatches.length || compare ||
-      /show|draw|plot|chart|where|analy[sz]e|explain|mark|highlight|zoom|support|resistance|breakout|head\s*(&|and)\s*shoulder|fvg|order\s*block|sweep|bos|choch/i.test(lower)
+    const focus = /resistance/i.test(lower) ? "resistance" : /support/i.test(lower) ? "support" : /rejection/i.test(lower) ? "rejection" : /sweep|liquidit/i.test(lower) ? "liquidity" : /breakout|bos|choch/i.test(lower) ? "breakout" : /invalidat/i.test(lower) ? "invalidation" : null;
+    const zoomBars = /zoom\s*in|close\s*up|recent|rejection/i.test(lower) ? 60 : /zoom\s*out|big picture/i.test(lower) ? 140 : null;
+    const wantsChart = !wantsClose && !ambiguous && Boolean(
+      symbol || tfMatches.length || compare || focus ||
+      /show|draw|plot|chart|where|analy[sz]e|explain|mark|highlight|zoom|support|resistance|breakout|head\s*(&|and)\s*shoulder|fvg|order\s*block|sweep|bos|choch|going on|happening/i.test(lower)
     );
     return {
       wantsChart,
+      wantsClose,
+      ambiguous,
+      candidates,
+      focus,
       symbol: symbol || currentSym || null,
       tf: tfMatches.length ? tfMatches[0].code : null,
       compareTf: compare ? tfMatches[1].code : null,
@@ -471,9 +567,17 @@ const KChart = (() => {
     setTimeout(redraw, 30);
     if (typeof ResizeObserver !== "undefined") new ResizeObserver(redraw).observe(card);
 
-    return { element: card, updateLayers: (next) => { Object.assign(layers, next || {}); redraw(); }, redraw };
+    return {
+      element: card,
+      updateLayers: (next) => { Object.assign(layers, next || {}); redraw(); },
+      setLayers: (next) => { Object.keys(layers).forEach(k => { layers[k] = Boolean(next && next[k]); }); redraw(); },
+      setTf: (nextTf) => { if (nextTf && frames[nextTf]) { activeTf = nextTf; redraw(); } },
+      setZoom: (n) => { zoomBars = n; redraw(); },
+      getState: () => ({ symbol: sym, tf: activeTf, compareTf, zoomBars, layers: { ...layers } }),
+      redraw,
+    };
   }
 
-  return { DEFAULT_LAYERS, SYM_ALIASES, emaSeries, detectFVG, detectOrderBlocks, parseIntent, render, createInlineCard };
+  return { DEFAULT_LAYERS, SYM_ALIASES, emaSeries, atrSeries, rsiSeries, adxSeries, adrValue, sliceWindow, detectFVG, detectOrderBlocks, parseIntent, render, createInlineCard };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = KChart;

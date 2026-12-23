@@ -82,3 +82,10 @@ See `KAIRO_HANDOFF.md` and `AGENTS.md`.
 - Added `runId` stale-clearing protection in `analyse()`.
 - Added `#v3ActiveChart` single-stage slot inside `#page-home` (wired in Stage 3–4).
 - Next: Stage 2 (causal ATR/RSI/ADX/ADR/Volume + zoom/pan/pinch/crosshair controls in `kairo-chart.js` and `index.html`).
+
+## Track 16 — Stage 2 Checkpoint (Causal Indicators, Oscillator Panel, Zoom/Pan/Pinch & NLU)
+- Added strictly causal `atrSeries`, `rsiSeries`, `adxSeries` (`adx`/`plusDI`/`minusDI`), `adrValue`, and `sliceWindow` in `kairo-chart.js` (zero look-ahead).
+- Upgraded `KChart.parseIntent` with natural spoken aliases (`pound dollar`, `dollar swiss`, `euro dollar`, `dollar yen`, etc.), `wantsClose`, `ambiguous`, and `focus`.
+- Added `#indBar` toggles (`EMA 20/50`, `ATR`, `ADX`, `ADR`, `RSI`, `Vol`, `S/R`, `Zones`, `BOS/Sweep`), `#indReadout` live strip, lower oscillator sub-panel (`RSI` + `ADX/+DI/-DI`), `#chartZoomBar` (`−`, `+`, `Reset`), wheel zoom, touch pinch-to-zoom, drag-to-pan, and crosshair inspection to main `#chart` in `index.html`.
+- Exposed `setTf`, `setZoom`, `setLayers`, `getState` on `KChart.createInlineCard()`.
+- Next: Stage 3–4 (single active `#v3ActiveChart` workspace on Home, progressive visual explanation, clean close lifecycle on `"thank you"`, and `control_chart` Gemini Live voice tool).
