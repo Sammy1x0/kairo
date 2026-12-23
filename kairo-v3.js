@@ -800,43 +800,52 @@ const KV3 = (() => {
       card.append(sSel, kIn, row, msg);
       box.append(card);
     } else if (id === "voice") {
+      const p = loadPrefs();
       const card = mk("div", "v3icard");
-      card.append(mk("p", "", "Continuous bidirectional voice uses Gemini Live API (gemini-live-1 / gemini-4-live) with your existing Google AI key, or automatic continuous Web Speech fallback."));
-      const st = typeof KLiveVoice !== "undefined" ? `${KLiveVoice.getState()} (${KLiveVoice.getMode()})` : "unavailable";
+      card.append(mk("p", "", "Continuous bidirectional voice uses Gemini Live API (with your Google AI key) or automatic continuous Web Speech fallback."));
+      const st = typeof KLiveVoice !== "undefined" ? `${KLiveVoice.getState()} (${KLiveVoice.getMode() === "gemini_live" ? "Live Audio" : KLiveVoice.getMode() === "fallback_speech" ? "Fallback STT" : "Idle"})` : "unavailable";
       card.append(mk("small", "", `Status: ${st}`));
-      const muteEl = $("mute");
-      const mBtn = mk("button", "ghost", muteEl ? muteEl.textContent : "Toggle Voice"); mBtn.type = "button";
-      mBtn.onclick = () => { if (muteEl) { muteEl.click(); mBtn.textContent = muteEl.textContent; } };
-      const vOrig = $("voicesel");
-      if (vOrig && vOrig.options.length) {
-        const vSel = mk("select", "");
-        for (const opt of vOrig.options) { const o = mk("option", "", opt.textContent); o.value = opt.value; vSel.append(o); }
-        vSel.value = vOrig.value;
-        vSel.onchange = () => {
-          vOrig.value = vSel.value;
-          try { localStorage.setItem("kairo_voice", vSel.value); } catch (e) {}
-          if (typeof pickVoice === "function") pickVoice();
-        };
-        card.append(mk("small", "", "Voice style"), vSel);
-      }
+      const lmSel = mk("select", "");
+      [["models/gemini-live-1", "gemini-live-1 (default GA)"], ["models/gemini-4-live", "gemini-4-live (alt GA)"]].forEach(([v, l]) => { const o = mk("option", "", l); o.value = v; lmSel.append(o); });
+      lmSel.value = p.liveModel; lmSel.onchange = () => savePrefs({ liveModel: lmSel.value });
+      const nmSel = mk("select", "");
+      [["queue", "Queue news silently during voice"], ["off", "Disable voice news alerts"]].forEach(([v, l]) => { const o = mk("option", "", l); o.value = v; nmSel.append(o); });
+      nmSel.value = p.newsMode; nmSel.onchange = () => savePrefs({ newsMode: nmSel.value });
+      const spSel = mk("select", "");
+      [["0.9", "0.9×"], ["1", "1.0× (normal)"], ["1.15", "1.15×"], ["1.3", "1.3×"]].forEach(([v, l]) => { const o = mk("option", "", l); o.value = v; spSel.append(o); });
+      spSel.value = String(p.speechRate); spSel.onchange = () => savePrefs({ speechRate: parseFloat(spSel.value) || 1 });
+      const mkChk = (label, key) => {
+        const w = mk("label", "v3check"); const c = mk("input", ""); c.type = "checkbox"; c.checked = p[key] !== false;
+        c.onchange = () => savePrefs({ [key]: c.checked }); w.append(c, mk("small", "", " " + label)); return w;
+      };
+      const diagOut = mk("small", "", "");
+      const testMicB = mk("button", "ghost", "Test Mic"); testMicB.type = "button";
+      testMicB.onclick = async () => { const r = typeof KLiveVoice !== "undefined" ? await KLiveVoice.testMic() : { ok: false, error: "Unavailable" }; diagOut.textContent = r.ok ? r.message : "Mic: " + r.error; };
+      const testSpkB = mk("button", "ghost", "Test Speaker"); testSpkB.type = "button";
+      testSpkB.onclick = async () => { const r = typeof KLiveVoice !== "undefined" ? await KLiveVoice.testSpeaker() : { ok: false, error: "Unavailable" }; diagOut.textContent = r.ok ? r.message : "Speaker: " + r.error; };
       const goBtn = mk("button", "go", "Start Live Voice on Home"); goBtn.type = "button";
       goBtn.onclick = () => { navigate("home"); const vb = $("v3VoiceBtn"); if (vb) vb.click(); };
-      const row = mk("div", "v3chips"); row.append(mBtn, goBtn);
-      card.append(row);
+      const row = mk("div", "v3chips"); row.append(testMicB, testSpkB, goBtn);
+      card.append(mk("small", "", "Gemini Live model"), lmSel, mk("small", "", "News interruption"), nmSel, mk("small", "", "Speech speed"), spSel, mkChk("Barge-in interruption", "bargeIn"), mkChk("Echo cancellation", "echoCancellation"), mkChk("Noise suppression", "noiseSuppression"), row, diagOut);
       box.append(card);
     } else if (id === "data") {
       const card = mk("div", "v3icard");
-      const bCount = (typeof KWeekly !== "undefined" && KWeekly.BROKER_SYMBOLS) ? KWeekly.BROKER_SYMBOLS.length : 0;
-      const eCount = (typeof KWeekly !== "undefined" && KWeekly.EXTERNAL_SYMBOLS) ? KWeekly.EXTERNAL_SYMBOLS.length : 0;
-      card.append(mk("p", "", `JustMarkets MT5 feed branch (read-only) is prioritized for ${bCount} broker symbols. ${eCount} external crosses are tagged separately.`));
-      const allSyms = [...((typeof KWeekly !== "undefined" && KWeekly.BROKER_SYMBOLS) || []), ...((typeof KWeekly !== "undefined" && KWeekly.EXTERNAL_SYMBOLS) || [])];
-      if (allSyms.length) {
-        const symSel = mk("select", "");
-        allSyms.forEach(s => { const o = mk("option", "", s); o.value = s; symSel.append(o); });
-        const openB = mk("button", "go", "Open Chart in Markets"); openB.type = "button";
-        openB.onclick = () => { navigate("markets"); if (typeof analyse === "function") analyse(symSel.value); };
-        card.append(symSel, openB);
-      }
+      const st = typeof KIntel !== "undefined" ? KIntel.getStatus() : { total: 20, brokerCount: 9, extCount: 11, analyzedCount: 0, freshCount: 0 };
+      card.append(mk("p", "", `Canonical registry: ${st.total} instruments (${st.brokerCount} JustMarkets MT5 + ${st.extCount} external FX crosses). Analyzed: ${st.analyzedCount} · Fresh: ${st.freshCount}.`));
+      const testOut = mk("small", "", st.disclosure || "");
+      const testB = mk("button", "go", "Test Broker Feed"); testB.type = "button";
+      testB.onclick = async () => {
+        testOut.textContent = "Testing feed…";
+        const t0 = Date.now();
+        try {
+          const r = await fetch("https://raw.githubusercontent.com/Sammy1x0/kairo/feed/live.json?t=" + t0, { cache: "no-store" });
+          testOut.textContent = r.ok ? `Broker feed OK (${Date.now() - t0}ms)` : `Feed HTTP ${r.status}`;
+        } catch (e) { testOut.textContent = "Feed test failed: " + e.message; }
+      };
+      const refreshB = mk("button", "ghost", "Refresh All 20"); refreshB.type = "button";
+      refreshB.onclick = async () => { if (typeof KIntel !== "undefined") { await KIntel.refreshAll(); renderSettingsSub(id, title); } };
+      const row = mk("div", "v3chips"); row.append(testB, refreshB);
+      card.append(row, testOut);
       box.append(card);
     } else if (id === "risk") {
       const card = mk("div", "v3icard");
@@ -876,32 +885,123 @@ const KV3 = (() => {
       }
     } else if (id === "portfolio") {
       const c = mk("div", "v3icard");
-      c.append(mk("p", "", "Configure Paper Journal, Local Manual JustMarkets Snapshot, Private HTTPS Endpoint, or optional MetaApi Read-Only Investor mode."));
-      const b = mk("button", "go", "Open Portfolio Workspace"); b.type = "button"; b.onclick = () => navigate("portfolio");
-      c.append(b); box.append(c);
+      const cfg = typeof KPortfolio !== "undefined" ? KPortfolio.getConfig() : { mode: "paper_journal" };
+      const modeSel = mk("select", "");
+      [["paper_journal", "Paper Journal ($0/mo)"], ["manual_snapshot", "Manual JustMarkets Snapshot ($0/mo, local)"], ["private_endpoint", "Private HTTPS Read-Only Endpoint"], ["metaapi_readonly", "MetaApi Read-Only Investor"]].forEach(([v, l]) => { const o = mk("option", "", l); o.value = v; modeSel.append(o); });
+      modeSel.value = cfg.mode || "paper_journal";
+      const out = mk("small", "", "Read-only only. Live order execution is disabled.");
+      const saveB = mk("button", "go", "Save Source"); saveB.type = "button";
+      saveB.onclick = () => { if (typeof KPortfolio !== "undefined") KPortfolio.saveConfig({ mode: modeSel.value }); out.textContent = `Saved source: ${modeSel.value}`; };
+      const openB = mk("button", "ghost", "Open Portfolio"); openB.type = "button"; openB.onclick = () => navigate("portfolio");
+      const row = mk("div", "v3chips"); row.append(saveB, openB);
+      c.append(mk("small", "", "Portfolio data source"), modeSel, row, out); box.append(c);
     } else if (id === "scanner") {
+      const p = loadPrefs();
       const c = mk("div", "v3icard");
-      c.append(mk("p", "", "Background GitHub Actions scan runs Sundays at 20:00 Africa/Lagos (19:00 UTC). Manual Scan Now works anytime inside Discover."));
+      const st = typeof KIntel !== "undefined" ? KIntel.getStatus() : { analyzedCount: 0, total: 20, lastRunMs: null };
+      const lastTxt = st.lastRunMs ? new Date(st.lastRunMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "pending";
+      c.append(mk("p", "", `KIntel monitoring: ${st.analyzedCount}/${st.total} instruments · Last run: ${lastTxt}. Sunday 20:00 WAT weekly scan runs on GitHub Actions; browser polling pauses when phone is locked/closed.`));
+      const ivSel = mk("select", "");
+      [["30", "Every 30 seconds"], ["60", "Every 60 seconds (default)"], ["120", "Every 2 minutes"]].forEach(([v, l]) => { const o = mk("option", "", l); o.value = v; ivSel.append(o); });
+      ivSel.value = String(p.scanIntervalSec);
+      ivSel.onchange = () => { const s = Number(ivSel.value) || 60; savePrefs({ scanIntervalSec: s }); if (typeof KIntel !== "undefined") KIntel.start(s * 1000); };
+      const mkChk = (label, key) => {
+        const w = mk("label", "v3check"); const chk = mk("input", ""); chk.type = "checkbox"; chk.checked = p[key] !== false;
+        chk.onchange = () => savePrefs({ [key]: chk.checked }); w.append(chk, mk("small", "", " " + label)); return w;
+      };
       const b = mk("button", "go", "Open Discover Scanner"); b.type = "button"; b.onclick = () => navigate("discover");
-      c.append(b); box.append(c);
-    } else if (id === "appearance" || id === "display") {
+      c.append(mk("small", "", "Browser refresh interval"), ivSel, mkChk("Setup confirmation alerts", "setupAlerts"), mkChk("High-impact news alerts", "newsAlerts"), mkChk("Sunday 20:00 WAT briefing", "sundayAuto"), b);
+      box.append(c);
+    } else if (id === "appearance") {
+      const p = loadPrefs();
       const c = mk("div", "v3icard");
-      c.append(mk("p", "", "Kairo's animated face is isolated exclusively to the Kairo Home workspace and pauses off-page to save mobile battery. Reduced-motion OS settings are respected automatically."));
+      const mkChk = (label, key) => {
+        const w = mk("label", "v3check"); const chk = mk("input", ""); chk.type = "checkbox"; chk.checked = p[key] !== false;
+        chk.onchange = () => savePrefs({ [key]: chk.checked }); w.append(chk, mk("small", "", " " + label)); return w;
+      };
+      const animSel = mk("select", "");
+      [["full", "Full animation"], ["reduced", "Reduced"], ["off", "Static"]].forEach(([v, l]) => { const o = mk("option", "", l); o.value = v; animSel.append(o); });
+      animSel.value = p.animIntensity; animSel.onchange = () => savePrefs({ animIntensity: animSel.value });
+      c.append(mkChk("Show animated face on Home", "faceEnabled"), mk("small", "", "Animation intensity"), animSel, mkChk("Reactive voice waveform", "waveform"), mkChk("Battery-saving mode", "batterySaver"), mkChk("Reduced motion", "reducedMotion"));
+      box.append(c);
+    } else if (id === "display") {
+      const p = loadPrefs();
+      const c = mk("div", "v3icard");
+      const txSel = mk("select", "");
+      [["compact", "Compact"], ["normal", "Normal (100%)"], ["large", "Large"]].forEach(([v, l]) => { const o = mk("option", "", l); o.value = v; txSel.append(o); });
+      txSel.value = p.textSize; txSel.onchange = () => savePrefs({ textSize: txSel.value });
+      const chSel = mk("select", "");
+      [["compact", "Compact (260px)"], ["standard", "Standard (320px)"], ["tall", "Tall (420px)"]].forEach(([v, l]) => { const o = mk("option", "", l); o.value = v; chSel.append(o); });
+      chSel.value = p.chartHeight; chSel.onchange = () => savePrefs({ chartHeight: chSel.value });
+      const hcW = mk("label", "v3check"); const hc = mk("input", ""); hc.type = "checkbox"; hc.checked = !!p.highContrast;
+      hc.onchange = () => savePrefs({ highContrast: hc.checked }); hcW.append(hc, mk("small", "", " High contrast mode"));
+      c.append(mk("small", "", "Text size"), txSel, mk("small", "", "Chart height"), chSel, hcW);
       box.append(c);
     } else if (id === "privacy") {
       const c = mk("div", "v3icard");
-      c.append(mk("p", "", "Execution lock: PAPER ONLY (automated live order execution is disabled). API keys and private account snapshots stay strictly in browser localStorage and are never pushed to GitHub."));
+      c.append(mk("p", "", "Execution lock: PAPER ONLY (automated live order execution is disabled). Browser localStorage is device-local — not encrypted hardware storage. Keys and private snapshots are never sent to GitHub."));
+      const msg = mk("small", "", `Stored chat items: ${chatLog.length}`);
+      const clrChat = mk("button", "ghost", "Clear Conversation History"); clrChat.type = "button";
+      clrChat.onclick = () => { chatLog = []; saveChat(); const th = $("v3ChatThread"); if (th) th.textContent = ""; msg.textContent = "Conversation history cleared."; };
+      const clrSnap = mk("button", "ghost", "Clear Portfolio Snapshot"); clrSnap.type = "button";
+      clrSnap.onclick = () => { try { localStorage.removeItem("kairo_portfolio_snapshot"); } catch (e) {} msg.textContent = "Local portfolio snapshot cleared."; };
+      const row = mk("div", "v3chips"); row.append(clrChat, clrSnap);
+      c.append(row, msg);
+      if (chatLog.length) {
+        const det = mk("details", ""); det.append(mk("summary", "", `View Conversation History (${chatLog.length})`));
+        for (const m of chatLog.slice(-15).reverse()) det.append(mk("div", "v3nrow", `${m.role === "user" ? "You" : "Kairo"}: ${m.text}`));
+        c.append(det);
+      }
       box.append(c);
     } else if (id === "diagnostics") {
       const c = mk("div", "v3icard");
-      c.append(mk("p", "", `Engine: ${typeof KEngine !== "undefined" ? KEngine.VERSION : "n/a"} · Live Voice: ${typeof KLiveVoice !== "undefined" ? KLiveVoice.getState() + " (" + KLiveVoice.getMode() + ")" : "n/a"} · Watchlist: ${getWatchlist().length} symbols`));
-      const rBtn = mk("button", "ghost", "Reload Latest Version"); rBtn.type = "button";
+      const ks = typeof KIntel !== "undefined" ? KIntel.getStatus() : null;
+      const lines = [
+        `Engine: ${typeof KEngine !== "undefined" ? KEngine.VERSION : "n/a"}`,
+        `KIntel: ${ks ? `${ks.analyzedCount}/${ks.total} cached (${ks.freshCount} fresh)` : "n/a"}`,
+        `Live Voice: ${typeof KLiveVoice !== "undefined" ? KLiveVoice.getState() + " / " + KLiveVoice.getMode() : "n/a"}`,
+        `Watchlist: ${getWatchlist().length} favorites`,
+        `Origin: ${typeof location !== "undefined" ? location.origin + location.pathname : "n/a"}`,
+      ];
+      lines.forEach(l => c.append(mk("div", "v3nrow", l)));
+      const rBtn = mk("button", "go", "Reload Latest Version"); rBtn.type = "button";
       rBtn.onclick = () => { const el = $("reload"); if (el && typeof el.onclick === "function") el.onclick(); else location.reload(); };
       c.append(rBtn); box.append(c);
     }
   }
 
+  const PREFS_KEY = "kairo_prefs";
+  const DEFAULT_PREFS = Object.freeze({
+    faceEnabled: true, animIntensity: "full", waveform: true, batterySaver: false, reducedMotion: false,
+    textSize: "normal", chartHeight: "standard", highContrast: false,
+    liveModel: "models/gemini-live-1", bargeIn: true, echoCancellation: true, noiseSuppression: true, speechRate: 1.0, newsMode: "queue",
+    scanIntervalSec: 60, setupAlerts: true, newsAlerts: true, sundayAuto: true,
+  });
+  function loadPrefs() {
+    try { return { ...DEFAULT_PREFS, ...(JSON.parse(localStorage.getItem(PREFS_KEY) || "{}")) }; } catch (e) { return { ...DEFAULT_PREFS }; }
+  }
+  function applyPrefs(p) {
+    const prefs = p || loadPrefs();
+    if (typeof KLiveVoice !== "undefined" && KLiveVoice.configure) {
+      KLiveVoice.configure({ liveModel: prefs.liveModel, bargeIn: prefs.bargeIn, echoCancellation: prefs.echoCancellation, noiseSuppression: prefs.noiseSuppression, speechRate: prefs.speechRate, newsMode: prefs.newsMode });
+    }
+    if (typeof document !== "undefined") {
+      const box = $("corebox"); if (box) box.style.display = prefs.faceEnabled === false ? "none" : "";
+      const cw = $("cwrap"); if (cw) cw.style.minHeight = prefs.chartHeight === "compact" ? "260px" : prefs.chartHeight === "tall" ? "420px" : "320px";
+      document.documentElement.style.fontSize = prefs.textSize === "compact" ? "14px" : prefs.textSize === "large" ? "17px" : "";
+      document.documentElement.classList.toggle("v3-hc", !!prefs.highContrast);
+      document.documentElement.classList.toggle("v3-rm", !!(prefs.reducedMotion || prefs.batterySaver || prefs.animIntensity === "off"));
+    }
+  }
+  function savePrefs(patch) {
+    const next = { ...loadPrefs(), ...(patch || {}) };
+    try { localStorage.setItem(PREFS_KEY, JSON.stringify(next)); } catch (e) {}
+    applyPrefs(next);
+    return next;
+  }
+
   function init() {
+    applyPrefs();
     document.querySelectorAll("[data-route]").forEach(b => { b.onclick = () => navigate(b.dataset.route); });
     initHome();
     initMarketsEnhancements();
@@ -910,6 +1010,6 @@ const KV3 = (() => {
     navigate(ROUTES.includes(initial) ? initial : "home");
   }
 
-  return { init, navigate, getRoute: () => activeRoute, sendHomePrompt, chartAction, closeActiveChart, setFaceState, renderIntelligence, renderPortfolio, renderDiscoverTab, renderSettingsHome, getWatchlist, toggleWatch, SETTINGS_GROUPS, CATEGORIES, ROUTES };
+  return { init, navigate, getRoute: () => activeRoute, sendHomePrompt, chartAction, closeActiveChart, setFaceState, renderIntelligence, renderPortfolio, renderDiscoverTab, renderSettingsHome, getWatchlist, toggleWatch, loadPrefs, savePrefs, applyPrefs, SETTINGS_GROUPS, CATEGORIES, ROUTES };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = KV3;

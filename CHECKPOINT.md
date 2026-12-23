@@ -117,3 +117,7 @@ See `KAIRO_HANDOFF.md` and `AGENTS.md`.
 - Guarded `sayAll()` in `index.html` to queue background speech silently during active `KLiveVoice` sessions.
 - Hid `#v3ChatThread` on `#page-home` so old transcripts never accumulate beneath Kairo's face/chart; wired `kairo:barge-in` to cancel pending demo timers in `kairo-v3.js`.
 - Next: Stage 4 (complete functional controls across all 11 iOS Settings subpages + persistent `kairo_prefs` + `tests/track17.test.mjs`).
+
+## Track 17 — Stage 4 Checkpoint (Complete — `70/70` tests, ZERO `.innerHTML =`)
+- Completed all 11 functional iOS Settings subpages with persistent `kairo_prefs` (`loadPrefs`/`savePrefs`/`applyPrefs`), broker feed test, mic/speaker diagnostics, conversation history viewer/clear in `privacy`, and `tests/track17.test.mjs` (`4/4` passing; full suite **70/70 passing**).
+- Next: verify GitHub Pages build & run ONE live `390×844` iPhone verification pass.

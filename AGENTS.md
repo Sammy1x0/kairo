@@ -48,3 +48,11 @@ At every meaningful, tested checkpoint:
 - **Kairo Home single active chart stage:** `#v3ActiveChart` directly beneath `#corebox`/`.v3voicebar`; progressive 4-step visual demo; completed charts never stack in `#v3ChatThread`; saying `"okay, thank you"` / `"close the chart"` closes `#v3ActiveChart` while keeping voice available.
 - **Voice & chart tool integrity:** `control_chart` tool is read-only; never fabricate prices or claim Web Speech fallback is native Gemini Live audio.
 - **Safe areas & Settings:** keep `env(safe-area-inset-top)` header clearance and all 11 inline modal-free iOS Settings subpages.
+
+## Track 17 Permanent Requirements (2026-12-23)
+- **Canonical 20-instrument registry (`kairo-intel.js`):** Single source of truth for 9 JustMarkets MT5 broker symbols + 11 external FX crosses. Do not hide closed/stale instruments; label source & freshness explicitly.
+- **Autonomous cached intelligence:** Markets reads `KIntel` cache directly with zero Gemini/Claude/TTS calls. Disclose honestly that browser monitoring pauses when iOS locks/closes the tab (24/7 broker push lives on MetaQuotes VPS `KairoFeed`; Sunday scans on GitHub Actions).
+- **TF interval integrity:** Validate actual candle bar intervals with `KChart.validateTfInterval()` — never relabel M5 data as H4.
+- **Single-owner audio & barge-in:** Route mic through zero-gain `GainNode`, keep 45ms PCM jitter lead-in, queue background news silently during active voice sessions, and cancel pending playback + chart timers on `kairo:barge-in`.
+- **Clean Home:** `#v3ChatThread` stays hidden on Home; conversation history is accessible only inside Settings → Security & Privacy.
+- **Functional Settings:** All 11 iOS Settings subpages persist real state via `kairo_prefs`, `KRisk`, `KPortfolio`, `KData`, `KBrain`, and `KGoogle`. Never describe `localStorage` as encrypted hardware storage.
