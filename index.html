@@ -309,6 +309,44 @@
   .v3page, #weeklyPage { padding-bottom:130px !important; }
   @media (max-width:1040px) { #page-home #core { height:210px; } #page-home #face { height:222px; } #corebox { margin-bottom:2px; } }
   @media (prefers-reduced-motion:reduce) { * { animation-duration:.01s !important; } }
+  /* Track 16: safe-area header, exact vertical Markets hierarchy, prominent selector, indicator/zoom bars & single active Home chart */
+  header { min-height:calc(54px + env(safe-area-inset-top)); height:auto; padding:calc(8px + env(safe-area-inset-top)) 14px 8px !important; box-sizing:border-box; }
+  .v3headergear { width:40px; height:40px; color:var(--ink); background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.18); }
+  #v3SymSearch { all:unset; cursor:pointer; display:inline-flex; align-items:center; gap:8px; padding:8px 12px; border-radius:14px; border:1px solid rgba(96,223,255,.35); background:rgba(17,24,39,.9); color:var(--ink); font:600 13.5px var(--sans); max-width:220px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #v3SymSearch small { color:var(--dim); font:500 11px var(--sans); }
+  #v3SymSearch .srcpill { font:600 9.5px var(--num); padding:2px 6px; border-radius:99px; border:1px solid rgba(52,211,153,.45); color:var(--up); }
+  #v3SymSearch .srcpill.ext { border-color:rgba(245,199,107,.5); color:var(--gold); }
+  main { display:flex; flex-direction:column; gap:14px; max-width:1160px; margin:0 auto; padding:12px 16px 120px; height:auto; }
+  main > #stage { width:100%; box-sizing:border-box; }
+  main > aside { width:100%; display:flex; flex-direction:column; gap:12px; }
+  main #board { display:grid; grid-template-columns:repeat(auto-fill, minmax(156px, 1fr)); gap:8px; margin:0; }
+  main #board[hidden] { display:none; }
+  main #board button { display:flex; flex-direction:column; gap:4px; text-align:left; padding:10px 12px; border-radius:14px; border:1px solid var(--edge); background:rgba(17,24,39,.72); color:var(--dim); cursor:pointer; }
+  main #board button.cur { border-color:var(--a); background:rgba(96,223,255,.12); box-shadow:0 0 0 1px rgba(96,223,255,.35); }
+  #indBar { display:flex; flex-wrap:wrap; align-items:center; gap:5px; padding:6px 12px; border-top:1px solid var(--edge); }
+  #indBar button { all:unset; cursor:pointer; padding:4px 9px; border-radius:99px; border:1px solid var(--edge); font:600 10.5px var(--num); color:var(--dim); background:rgba(255,255,255,.03); }
+  #indBar button.on { color:#080B14; background:var(--a); border-color:var(--a); }
+  #indBar .indsep { width:1px; height:14px; background:var(--edge); margin:0 2px; }
+  #indReadout { display:flex; flex-wrap:wrap; gap:8px 12px; padding:6px 12px; font:11px var(--num); color:var(--dim); border-top:1px solid rgba(255,255,255,.05); min-height:20px; }
+  #indReadout b { color:var(--ink); font-weight:600; }
+  #chartZoomBar { position:absolute; right:88px; bottom:30px; z-index:8; display:flex; gap:4px; }
+  #chartZoomBar button { all:unset; cursor:pointer; min-width:28px; height:28px; padding:0 8px; border-radius:8px; display:grid; place-items:center; font:600 12px var(--num); color:var(--ink); background:rgba(17,24,39,.82); border:1px solid rgba(255,255,255,.16); }
+  #chartZoomBar button:active { transform:scale(.94); }
+  #cwrap { touch-action:none; }
+  #mktChecksSection, #mktAnalysisSection { border-radius:18px; padding:14px 16px; display:flex; flex-direction:column; gap:10px; }
+  #mktChecksSection[hidden], #mktAnalysisSection[hidden] { display:none !important; }
+  .mktsec-h { display:flex; align-items:center; justify-content:space-between; font:600 11.5px var(--num); letter-spacing:.06em; text-transform:uppercase; color:var(--a); }
+  #v3ActiveChart { margin:8px 0 6px; border-radius:18px; border:1px solid rgba(96,223,255,.28); background:rgba(17,24,39,.86); padding:10px; }
+  #v3ActiveChart[hidden] { display:none !important; }
+  .v3stagepill { font:600 10.5px var(--num); color:var(--a); padding:2px 8px; border-radius:99px; border:1px solid rgba(96,223,255,.35); background:rgba(96,223,255,.08); }
+  @media (max-width:1040px) {
+    main { padding:8px 10px 124px; }
+    main #board { grid-template-columns:1fr 1fr; }
+    #tabs { display:flex; overflow-x:auto; max-width:100%; padding-right:12px; -webkit-overflow-scrolling:touch; scrollbar-width:none; }
+    #tabs::-webkit-scrollbar { display:none; }
+    #v3SymSearch { max-width:calc(100vw - 140px); }
+    #chartZoomBar { right:10px; bottom:30px; }
+  }
 </style>
 </head>
 <body>
@@ -329,31 +367,60 @@
 <main>
   <section id="stage" class="glass">
     <div id="head">
-      <div style="display:flex;align-items:center;gap:8px"><button class="ghost" id="v3SymSearch" type="button" title="Search instruments">⌕ Pairs</button><div><div id="sname">Market</div><div><span id="sprice">—</span><span id="schg"></span></div></div></div>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <button id="v3SymSearch" type="button" title="Search and select instrument"><span id="v3SymCode">Select market</span><small id="v3SymName">All instruments</small><span class="srcpill" id="v3SymSrc">MT5</span><span>▾</span></button>
+        <div><div id="sname" hidden>Market</div><div><span id="sprice">—</span><span id="schg"></span></div></div>
+      </div>
       <div id="chip"></div>
-      <div id="tabs"><button data-tf="D1">Daily</button><button data-tf="H4">4H</button><button data-tf="H1">1H</button><button data-tf="M30" id="tabM30" hidden>30m</button><button data-tf="M15">15m</button><button data-tf="M5">5m</button><button data-tf="M1">1m</button><button class="ghost" id="fsBtn" type="button">Fullscreen</button></div>
+      <div id="tabs"><button data-tf="D1">D1</button><button data-tf="H4">H4</button><button data-tf="H1">H1</button><button data-tf="M30" id="tabM30" hidden>M30</button><button data-tf="M15">M15</button><button data-tf="M5">M5</button><button data-tf="M1">M1</button><button class="ghost" id="fsBtn" type="button">Fullscreen</button></div>
+    </div>
+    <div id="indBar" role="group" aria-label="Chart indicators">
+      <button type="button" data-ind="ema" class="on">EMA 20/50</button>
+      <button type="button" data-ind="atr" class="on">ATR</button>
+      <button type="button" data-ind="adx">ADX</button>
+      <button type="button" data-ind="adr" class="on">ADR</button>
+      <button type="button" data-ind="rsi">RSI</button>
+      <button type="button" data-ind="vol">Vol</button>
+      <span class="indsep"></span>
+      <button type="button" data-ind="sr" class="on">S/R</button>
+      <button type="button" data-ind="zones" class="on">Zones</button>
+      <button type="button" data-ind="smc" class="on">BOS/Sweep</button>
     </div>
     <div id="v3SymDrawer" hidden><input id="v3SymFilter" type="search" placeholder="Search 20 instruments…"><div id="v3SymList"></div></div>
     <div id="cwrap"><canvas id="chart"></canvas><div id="tip"></div>
-      <div id="hero"><h1>Ask me about a market.</h1><p>I read up to seven timeframes, from the daily down to the one minute, across scalp, intraday, swing and position horizons. I draw what each chart shows, explain conflicts and tell you plainly whether there is anything to do. Paper only.</p>
-        <div class="chips"><button data-say="analyse gold">Analyse gold</button><button data-say="analyse euro">Euro dollar</button><button data-say="analyse bitcoin">Bitcoin</button><button data-say="analyse pound">Pound dollar</button></div></div>
+      <div id="chartZoomBar" aria-label="Chart zoom controls">
+        <button type="button" id="zOut" title="Zoom out">−</button>
+        <button type="button" id="zIn" title="Zoom in">+</button>
+        <button type="button" id="zReset" title="Reset view & return to current price">Reset</button>
+      </div>
+      <div id="hero"><h1>Select a market below.</h1><p>Tap any instrument card in Market Watch or use the selector above to load its chart, confirmation checklist, technical readings, and strategy analysis. Markets stays silent — voice lives in Kairo AI. Paper only.</p>
+        <div class="chips"><button data-say="analyse gold">Gold (XAUUSD)</button><button data-say="analyse euro">EURUSD</button><button data-say="analyse bitcoin">BTCUSD</button><button data-say="analyse pound">GBPUSD</button></div></div>
     </div>
+    <div id="indReadout"><span>Indicators load with chart data.</span></div>
   </section>
   <aside>
-    <div id="panel" class="glass">
-      <div id="verdict"><b>Standing by</b><small>no market loaded</small></div>
-      <div id="daily"></div>
-      <div id="comp" hidden></div>
-      <div id="bias"></div>
-      <div id="cards"></div>
-      <button class="ghost" id="watch" hidden>Watch the markets</button>
-      <div id="board" hidden></div>
-      <div id="prog"><i></i></div><div id="count"><span id="clab">Steps</span><span id="cnum">0 / 6</span></div>
-      <ol id="steps"></ol>
-      <div id="deskh" hidden>Other reads · tested record</div><div id="desk"></div>
-      <div id="fine">A chart read across four horizons (scalp, intraday, swing, position), each from its own timeframes. Ranking compares confirmation stage, reward-to-risk, costs and walk-forward record — never win probability. Every opportunity is paper only; live order execution is disabled.</div><div id="src"></div>
-      <details><summary>Transcript</summary><div id="log"></div></details>
+    <div id="mktBoardWrap" class="glass" style="border-radius:18px;padding:12px 14px;display:flex;flex-direction:column;gap:8px">
+      <div class="mktsec-h"><span>Market Watch · Confirmation Progress</span><button class="ghost" id="watch" type="button" hidden>Monitor</button></div>
+      <div id="board"></div>
     </div>
+    <section id="mktChecksSection" class="glass" hidden>
+      <div class="mktsec-h"><span>Confirmation Checklist &amp; Technical Readings</span><span id="cnum">0 / 6</span></div>
+      <div id="prog"><i></i></div><div id="count"><span id="clab">Steps</span></div>
+      <ol id="steps"></ol>
+      <div id="daily"></div>
+    </section>
+    <section id="mktAnalysisSection" class="glass" hidden>
+      <div class="mktsec-h"><span>Strategy Analysis</span><span style="color:var(--faint);font-weight:500">Paper only</span></div>
+      <div id="panel">
+        <div id="verdict"><b>Standing by</b><small>no market loaded</small></div>
+        <div id="comp" hidden></div>
+        <div id="bias"></div>
+        <div id="cards"></div>
+        <div id="deskh" hidden>Other reads · tested record</div><div id="desk"></div>
+        <div id="fine">Reads across scalp, intraday, swing and position horizons from each horizon's own timeframes. Ranking compares confirmation stage, reward-to-risk, costs and walk-forward record — never win probability. Paper only; live order execution is disabled.</div><div id="src"></div>
+        <details><summary>Transcript</summary><div id="log"></div></details>
+      </div>
+    </section>
   </aside>
 </main>
 <section id="page-home" class="v3page" hidden>
@@ -379,6 +446,7 @@
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="6" y1="9" x2="6.01" y2="9"/><line x1="10" y1="9" x2="10.01" y2="9"/><line x1="14" y1="9" x2="14.01" y2="9"/><line x1="18" y1="9" x2="18.01" y2="9"/><line x1="7" y1="15" x2="17" y2="15"/></svg>
     </button>
   </div>
+  <div id="v3ActiveChart" hidden></div>
   <div class="v3chips">
     <button type="button" data-v3prompt="Analyze XAUUSD">Analyze XAUUSD</button>
     <button type="button" data-v3prompt="Show support and resistance on EURUSD">EURUSD S/R</button>
@@ -659,14 +727,17 @@ function pickVoice() { const v = ("speechSynthesis" in window ? speechSynthesis.
   const pref = [/premium/i, /enhanced/i, /natural/i, /siri/i, /online/i, /google uk english female/i, /aria|jenny|sonia|libby|samantha/i, /google us english/i]; for (const p of pref) { const h2 = v.find(x => p.test(x.name)); if (h2) { voice = h2; return; } } voice = v[0]; }
 pickVoice(); if ("speechSynthesis" in window) speechSynthesis.onvoiceschanged = pickVoice;
 function caption(text) { const el = $("caption"); el.textContent = ""; text.split(" ").forEach((w, i) => { const s = document.createElement("span"); s.textContent = w; s.style.animationDelay = (i * 55) + "ms"; el.appendChild(s); }); }
-async function speak(text) { caption(text); if (voiceOn && KVoice.on() && await KVoice.play(text)) return; return speakDevice(text); }
+const isMarketsSilent = () => typeof KV3 !== "undefined" && typeof KV3.getRoute === "function" && KV3.getRoute() === "markets";
+async function speak(text) { caption(text); if (isMarketsSilent()) return; if (voiceOn && KVoice.on() && await KVoice.play(text)) return; return speakDevice(text); }
 function speakDevice(text) { return new Promise(res => {
+  if (isMarketsSilent()) return res();
   if (!voiceOn || !("speechSynthesis" in window)) { const iv = setInterval(() => energy = .5 + Math.random() * .5, 140); return setTimeout(() => { clearInterval(iv); res(); }, Math.min(5200, 1100 + text.length * 42)); }
   const u = new SpeechSynthesisUtterance(text.replace(/(\d),(\d)/g, "$1$2")); if (voice) u.voice = voice; u.rate = 1.03; u.pitch = 1; u.onboundary = () => energy = 1; let fin = false; const end = () => { if (fin) return; fin = true; clearTimeout(tm); res(); }, tm = setTimeout(() => { try { speechSynthesis.cancel(); } catch (e) {} end(); }, 4000 + text.length * 95); u.onend = u.onerror = end; speechSynthesis.speak(u); }); }
 function hush() { runId++; paused = null; saying = null; KVoice.stop(); if ("speechSynthesis" in window) speechSynthesis.cancel(); setState(listening ? "listening" : "sleeping"); }
 function log(who, text) { const p = document.createElement("p"), b = document.createElement("b"); b.textContent = who + "  "; p.append(b, text); $("log").appendChild(p); }
 let saying = null, paused = null;
 async function sayAll(lines, pick) { const id = ++runId; paused = null; const show = i => { if (id !== runId) return; saying = {lines, pick, i}; const t = lines[i]; if (pick) pick(t); log("Kairo", t); caption(t); };
+  if (isMarketsSilent()) { for (let i = 0; i < lines.length; i++) log("Kairo", lines[i]); saying = null; return; }
   if (voiceOn && KVoice.on()) {   // Google voice: two clips per answer (first sentence, then the rest), both requested at once, so there are no gaps between sentences
     const groups = lines.length > 1 ? [[0, 1], [1, lines.length]] : [[0, 1]], clips = groups.map(([a, b]) => KVoice.fetch(lines.slice(a, b).join(" "))); let done = 0;
     for (let g = 0; g < groups.length; g++) { const [a, b] = groups[g]; if (id !== runId) return; saying = {lines, pick, i:a}; setState("thinking"); if (g === 0) caption("…");
@@ -715,6 +786,9 @@ const sig = d => { const m = d.mtf; return m ? JSON.stringify([mode, m.auto, m.d
 
 /* ---------- render + commands ---------- */
 function headline() { const d = data, t = tick[d.symbol]; $("sname").textContent = d.symbol + " · " + d.name; $("sprice").textContent = fmt(d.price, d.digits);
+  if ($("v3SymCode")) $("v3SymCode").textContent = d.symbol;
+  if ($("v3SymName")) $("v3SymName").textContent = d.name || "";
+  if ($("v3SymSrc")) { const sp = $("v3SymSrc"); sp.textContent = d.broker ? "MT5" : "EXT"; sp.className = "srcpill" + (d.broker ? "" : " ext"); }
   const e = $("schg"); if (t) { e.className = t.chg >= 0 ? "up" : "dn"; e.textContent = (t.chg >= 0 ? "▲ " : "▼ ") + Math.abs(t.chg).toFixed(2) + "% today"; } else e.textContent = ""; }
 function vtext(d) { const hz = hzNow(), o = hz && d.mtf.horizons[hz], s = o && o.setup, when = (watchT ? "watching · " : "") + "checked " + new Date(d.as_of_utc.replace(" ", "T") + "Z").toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", second:"2-digit", hour12:false});
   return s && o.executionState === "READY TO EXECUTE" ? s.side + " · entry " + fmt(s.entry, d.digits) + " · SL " + fmt(s.stop, d.digits) + " · TP1 " + fmt(s.t1, d.digits) + " · TP2 " + fmt(s.t2, d.digits) : (o && o.executionState ? o.executionState.toLowerCase() + " · " : "") + when; }
@@ -830,7 +904,10 @@ function renderComparison(m, curHz) {
   }
 }
 let lastSig = "";
-function render() { const d = data, m = d.mtf; $("hero").classList.add("gone"); $("watch").hidden = false; headline(); setTimeout(() => { boardT = 0; boardTick(false); }, 400);
+function render() { const d = data, m = d.mtf; $("hero").classList.add("gone"); $("watch").hidden = false;
+  if ($("mktChecksSection")) $("mktChecksSection").hidden = false;
+  if ($("mktAnalysisSection")) $("mktAnalysisSection").hidden = false;
+  headline(); setTimeout(() => { boardT = 0; boardTick(false); }, 400);
   const t30 = $("tabM30"); if (t30) t30.hidden = !(d && d.candles && d.candles.M30 && d.candles.M30.length);
   const v = $("verdict"), cards = $("cards"), ol = $("steps"), bx = $("bias"); cards.textContent = ""; ol.textContent = ""; bx.textContent = ""; lastSig = sig(d);
   if (!m) { if ($("comp")) $("comp").hidden = true; v.className = ""; v.firstElementChild.textContent = "No read"; v.lastElementChild.textContent = "the read engine did not load"; $("daily").textContent = ""; $("src").textContent = "Prices: " + d.source + "."; return; }
@@ -840,21 +917,31 @@ function render() { const d = data, m = d.mtf; $("hero").classList.add("gone"); 
   renderComparison(m, hz);
   [["auto", "AUTO"], ["scalp", "SCALP"], ["intraday", "INTRADAY"], ["swing", "SWING"], ["position", "POSITION"]].forEach(([k2, lab]) => { const b = el("button", mode === k2 ? "on" : ""), sh = k2 === "auto" ? m.auto : SHORT[m.horizons[k2].shown] || "", t = el("b", k2 === "auto" ? "" : tone(m.horizons[k2].shown), sh);
     b.append(el("small", "", lab), t); b.title = k2 === "auto" ? "Show whichever read is furthest along" : KEngine.CFG.horizons[k2].say + " read"; b.onclick = () => setMode(k2); bx.appendChild(b); });
-  for (const h of HZS) cards.append(card(h));
-  const done = o.steps.filter(s => s.done).length, nxt = o.steps.findIndex(s => !s.done); $("clab").textContent = cap(H.say) + " steps";
+  if (hz && m.horizons[hz]) cards.append(card(hz));
+  const done = o.steps.filter(s => s.done).length, nxt = o.steps.findIndex(s => !s.done); $("clab").textContent = cap(H.say) + " confirmation steps";
   o.steps.forEach((s, i) => { const li = document.createElement("li"); li.className = s.done ? "done" : (i === nxt ? "next" : ""); li.style.animationDelay = (i * 70) + "ms"; li.textContent = cap(s.name); ol.appendChild(li); });
   $("cnum").textContent = done + " / " + (o.steps.length || 6); requestAnimationFrame(() => $("prog").firstElementChild.style.width = (o.steps.length ? done / o.steps.length * 100 : 0) + "%");
   const dk = $("desk"); dk.textContent = ""; $("deskh").hidden = !(d.desk || []).length; (d.desk || []).forEach(x => { const r = document.createElement("div"), a = document.createElement("small"), b = document.createElement("b"), e = document.createElement("em"); a.textContent = x.k; b.textContent = x.v; b.className = x.tone || ""; e.textContent = x.ev; r.append(a, b, e); dk.appendChild(r); });
   const feedTag = d.broker ? "Broker MT5" : "External reference feed";
   const ageTag = Number.isFinite(d.data_age_min) ? (d.data_age_min <= 2 ? "fresh" : d.data_age_min + "m old" + (d.data_age_min > 15 ? " · stale for fast horizons" : "")) : "age unknown";
   $("src").textContent = `${feedTag} (${ageTag}): ${d.source}. Spread: ${d.spreadNote}. Read: ${m.version} / ${m.config}.`; }
-function setMode(k2, speak) { mode = k2; try { localStorage.setItem("kairo_mode", k2); } catch (e) {} if (!data) return; render(); const hz = hzNow(); setTf(tabOf(hz)).then(() => kick()); if (speak && hz) { hush(); sayAll(KB.read(data, hz).slice(1), pickTab(hz)); } }
+function setMode(k2, speak) { mode = k2; try { localStorage.setItem("kairo_mode", k2); } catch (e) {} if (!data) return; render(); const hz = hzNow(); setTf(tabOf(hz)).then(() => kick()); if (speak && !isMarketsSilent() && hz) { hush(); sayAll(KB.read(data, hz).slice(1), pickTab(hz)); } }
 /* while a read is spoken, show the tab each sentence is about */
 const pickTab = hz => s => { const H = KEngine.CFG.horizons[hz]; if (!H) return; if (/^On the daily/.test(s)) setTf("D1", "Daily bias"); else if (/^For the /.test(s)) setTf(H.ctx); else if (/^(Entry |It is good only)/.test(s)) setTf(H.trg); else if (/^(Nothing to work|Price is at|If price|No |Entry confirmed|Entry missed|Setup invalidated|The )/.test(s)) setTf(H.set); };
-async function analyse(sym) { hush(); const id = runId; $("sym").value = sym; setState("thinking"); log("You", "analyse " + SYMS[sym]); caption("Looking at " + SYMS[sym] + "…");
+async function analyse(sym) { hush(); const id = runId; $("sym").value = sym;
+  if ($("v3SymCode")) $("v3SymCode").textContent = sym;
+  if ($("v3SymName")) $("v3SymName").textContent = (SYMS[sym] || "Loading…");
+  if ($("mktChecksSection")) $("mktChecksSection").hidden = false;
+  if ($("mktAnalysisSection")) $("mktAnalysisSection").hidden = false;
+  if ($("cards")) $("cards").textContent = "";
+  if ($("steps")) $("steps").textContent = "";
+  if ($("daily")) $("daily").textContent = "";
+  if ($("comp")) { $("comp").hidden = true; $("comp").textContent = ""; }
+  if ($("verdict")) { $("verdict").className = ""; $("verdict").firstElementChild.textContent = "Loading " + sym + "…"; $("verdict").lastElementChild.textContent = "fetching latest candles"; }
+  setState("thinking"); log("You", "analyse " + SYMS[sym]); caption("Looking at " + SYMS[sym] + "…");
   try { const r = await KData.read(sym); if (id !== runId) return; process(r); data = r; try { localStorage.setItem("kairo_last", sym); } catch (e) {} render(); tape(); const hz = hzNow(); await setTf("D1", "Daily bias"); kick();
-    await sayAll(KB.read(r, hz), pickTab(hz));
-  } catch (e) { setState("sleeping"); const m = KData.LOCAL ? "I could not read the market. Check that MetaTrader 5 is open." : "I could not read " + SYMS[sym] + ": " + e.message + "."; log("Kairo", m + " (" + e.message + ")"); await sayAll([m]); if (e.needKey) openFeed(); } }
+    if (!isMarketsSilent()) await sayAll(KB.read(r, hz), pickTab(hz));
+  } catch (e) { if (id !== runId) return; setState("sleeping"); const m = KData.LOCAL ? "I could not read the market. Check that MetaTrader 5 is open." : "I could not read " + SYMS[sym] + ": " + e.message + "."; log("Kairo", m + " (" + e.message + ")"); if ($("verdict")) { $("verdict").firstElementChild.textContent = "Could not load " + sym; $("verdict").lastElementChild.textContent = e.message; } if (!isMarketsSilent()) await sayAll([m]); } }
 const MODEW = [["scalp", /\bscalp/], ["intraday", /\bintra ?day|day ?trad/], ["swing", /\bswing/], ["position", /\bposition/], ["auto", /\bauto/]];
 function handle(raw) { const t = raw.toLowerCase().trim(); if (!t) return;
   if (/\b(stop|quiet|enough)\b/.test(t)) return hush();

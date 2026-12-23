@@ -67,7 +67,10 @@ const KV3 = (() => {
     if (r === "intelligence") renderIntelligence();
     if (r === "portfolio") renderPortfolio();
     if (r === "settings") renderSettingsHome();
-    if (r === "markets" && typeof draw === "function") setTimeout(() => { try { draw(); } catch (e) {} }, 30);
+    if (r === "markets") {
+      if (typeof draw === "function") setTimeout(() => { try { draw(); } catch (e) {} }, 30);
+      if (typeof boardTick === "function") setTimeout(() => { try { boardTick(false); } catch (e) {} }, 60);
+    }
     if (r === "home" && activeChartCard) setTimeout(() => { try { activeChartCard.redraw(); } catch (e) {} }, 40);
   }
 

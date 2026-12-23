@@ -68,3 +68,17 @@ node --test tests/*.test.mjs
 
 ## Details & Next Steps
 See `KAIRO_HANDOFF.md` and `AGENTS.md`.
+
+## Track 16 — Stage 1 Checkpoint (Markets Hierarchy, Selector, Safe Areas & Silence)
+- Baseline: Track 15 (`21eadd7`, Pages `built`, 63/63 tests).
+- Exact vertical Markets hierarchy implemented in `index.html`:
+  1. Prominent `#v3SymSearch` selector (symbol + name + `MT5`/`EXT` source pill) + `#sprice`/`#schg` + TF `#tabs` + `#indBar`.
+  2. `#cwrap` interactive chart + `#chartZoomBar` (`−`, `+`, `Reset`) + `#indReadout`.
+  3. `#board` Market Watch grid directly beneath chart (auto-loaded via `boardTick(false)` on Markets entry).
+  4. `#mktChecksSection` (hidden until symbol selected: `#prog`, `#steps`, `#daily`).
+  5. `#mktAnalysisSection` (hidden until symbol selected: `#verdict`, `#comp`, `#bias`, single active strategy in `#cards`, `#desk`, `#src`).
+- Fixed iPhone safe-area header padding and 40×40 high-contrast `.v3headergear` Settings button.
+- Silenced Markets completely (`isMarketsSilent()` guards `speak`, `speakDevice`, `sayAll`, `setMode`, `analyse`).
+- Added `runId` stale-clearing protection in `analyse()`.
+- Added `#v3ActiveChart` single-stage slot inside `#page-home` (wired in Stage 3–4).
+- Next: Stage 2 (causal ATR/RSI/ADX/ADR/Volume + zoom/pan/pinch/crosshair controls in `kairo-chart.js` and `index.html`).
