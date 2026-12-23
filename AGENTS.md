@@ -41,3 +41,10 @@ At every meaningful, tested checkpoint:
 - Inspect only relevant files after establishing project state.
 - Batch related changes and run targeted tests before broader regression checks.
 - Avoid large refactors unless evidence demonstrates necessity.
+
+## Track 16 Permanent Requirements (2026-12-23)
+- **Markets exact vertical hierarchy:** selector/header (`#head` + `#indBar`) → chart & controls (`#cwrap` + `#chartZoomBar` + `#indReadout`) → Market Watch instrument grid (`#board`) → Confirmation checklist & technical readings (`#mktChecksSection`, hidden until selected) → Detailed strategy analysis (`#mktAnalysisSection`, active strategy only in `#cards`).
+- **Markets stays strictly silent:** zero `KVoice` or `speechSynthesis` narration on Markets (`isMarketsSilent()`).
+- **Kairo Home single active chart stage:** `#v3ActiveChart` directly beneath `#corebox`/`.v3voicebar`; progressive 4-step visual demo; completed charts never stack in `#v3ChatThread`; saying `"okay, thank you"` / `"close the chart"` closes `#v3ActiveChart` while keeping voice available.
+- **Voice & chart tool integrity:** `control_chart` tool is read-only; never fabricate prices or claim Web Speech fallback is native Gemini Live audio.
+- **Safe areas & Settings:** keep `env(safe-area-inset-top)` header clearance and all 11 inline modal-free iOS Settings subpages.

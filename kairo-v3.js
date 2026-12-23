@@ -74,13 +74,109 @@ const KV3 = (() => {
     if (r === "home" && activeChartCard) setTimeout(() => { try { activeChartCard.redraw(); } catch (e) {} }, 40);
   }
 
-  /* ---- Home: Kairo AI multimodal workspace + inline interactive charts ---- */
-  function appendMsg(role, text, chartNode) {
+  /* ---- Home: Kairo AI face-centered workspace + single active progressive chart stage ---- */
+  let demoTimers = [], activeChartSym = null;
+  function clearDemoTimers() { for (const id of demoTimers) clearTimeout(id); demoTimers = []; }
+  function closeActiveChart() {
+    clearDemoTimers();
+    activeChartCard = null;
+    activeChartSym = null;
+    const slot = $("v3ActiveChart");
+    if (slot) { slot.textContent = ""; slot.hidden = true; }
+  }
+
+  function runProgressiveDemo(card, stagePill, targetLayers) {
+    clearDemoTimers();
+    if (!card || typeof card.setLayers !== "function") return;
+    const steps = [
+      [0, "Step 1/4 · Candles & EMA structure", { ema: true, sr: false, zones: false, swings: false, breaks: false, sweeps: false, patterns: false, fvg: false, ob: false, tradePlan: false }],
+      [650, "Step 2/4 · Support, resistance & zones", { ema: true, sr: !!targetLayers.sr, zones: !!targetLayers.zones, swings: false, breaks: false, sweeps: false, patterns: false, fvg: !!targetLayers.fvg, ob: !!targetLayers.ob, tradePlan: false }],
+      [1350, "Step 3/4 · Structure breaks & liquidity sweeps", { ema: true, sr: !!targetLayers.sr, zones: !!targetLayers.zones, swings: !!targetLayers.swings, breaks: !!targetLayers.breaks, sweeps: !!targetLayers.sweeps, patterns: !!targetLayers.patterns, fvg: !!targetLayers.fvg, ob: !!targetLayers.ob, tradePlan: false }],
+      [2050, "Step 4/4 · Trade plan & invalidation", { ...targetLayers }],
+    ];
+    for (const [delay, label, lyr] of steps) {
+      demoTimers.push(setTimeout(() => {
+        if (activeChartCard !== card) return;
+        card.setLayers(lyr);
+        if (stagePill) stagePill.textContent = label;
+      }, delay));
+    }
+  }
+
+  async function mountActiveChart(sym, opts) {
+    const o = opts || {};
+    const slot = $("v3ActiveChart");
+    if (!slot || typeof KData === "undefined" || typeof KChart === "undefined") return null;
+    let readObj = (typeof data !== "undefined" && data && data.symbol === sym) ? data : null;
+    if (!readObj && typeof KWeekly !== "undefined" && KWeekly.BROKER_SYMBOLS.includes(sym)) {
+      try { readObj = await KData.read(sym); } catch (e) { readObj = null; }
+    }
+    if (!readObj) return null;
+    const mtf = readObj.mtf;
+    const hz = mtf ? mtf.auto : "swing";
+    const ho = mtf && mtf.horizons[hz];
+    const sum = ho ? `${hz.toUpperCase()} · ${ho.executionState || ho.status}${ho.setup ? " · " + ho.setup.side.toUpperCase() + " " + ho.setup.rr1 + "R" : ""}` : "Live read";
+    const targetLayers = { ...KChart.DEFAULT_LAYERS, ...(o.layers || {}) };
+    const tfCode = o.tf || (mtf ? KEngine.CFG.horizons[mtf.auto]?.set : "H1") || "H1";
+    const card = KChart.createInlineCard({
+      read: readObj,
+      symbol: sym,
+      tf: tfCode,
+      compareTf: o.compareTf || null,
+      layers: o.progressive ? { ema: true, sr: false, zones: false, swings: false, breaks: false, sweeps: false, patterns: false, fvg: false, ob: false, tradePlan: false } : targetLayers,
+      zoomBars: o.zoomBars || 90,
+      broker: !!readObj.broker,
+      summary: sum,
+      onOpen: (s, t) => {
+        navigate("markets");
+        if (typeof analyse === "function") analyse(s).then(() => { if (typeof setTf === "function") setTf(t); });
+      },
+    });
+    slot.textContent = "";
+    const bar = mk("div", "ichead");
+    const pill = mk("span", "v3stagepill", o.progressive ? "Step 1/4 · Candles & EMA structure" : `${sym} · ${tfCode}`);
+    const closeB = mk("button", "ghost", "Close");
+    closeB.type = "button";
+    closeB.onclick = closeActiveChart;
+    bar.append(pill, closeB);
+    slot.append(bar, card.element);
+    slot.hidden = false;
+    activeChartCard = card;
+    activeChartSym = sym;
+    if (o.progressive) runProgressiveDemo(card, pill, targetLayers);
+    return { card, readObj, tfCode };
+  }
+
+  async function chartAction(cmd) {
+    const c = cmd || {};
+    const act = String(c.action || "open").toLowerCase();
+    if (act === "close" || act === "clear") { closeActiveChart(); return { closed: true }; }
+    if (act === "reset" && activeChartCard) {
+      if (typeof activeChartCard.setZoom === "function") activeChartCard.setZoom(90);
+      if (typeof activeChartCard.setLayers === "function" && typeof KChart !== "undefined") activeChartCard.setLayers({ ...KChart.DEFAULT_LAYERS });
+      return { reset: true };
+    }
+    if (act === "set_tf" && activeChartCard && c.tf && typeof activeChartCard.setTf === "function") {
+      activeChartCard.setTf(c.tf);
+      return { tf: c.tf };
+    }
+    if (act === "zoom" && activeChartCard && c.zoomBars && typeof activeChartCard.setZoom === "function") {
+      activeChartCard.setZoom(c.zoomBars);
+      return { zoomBars: c.zoomBars };
+    }
+    if (act === "layers" && activeChartCard && c.layers) {
+      activeChartCard.updateLayers(c.layers);
+      return { updated: true };
+    }
+    const sym = c.symbol || activeChartSym || ((typeof data !== "undefined" && data && data.symbol) ? data.symbol : "XAUUSD");
+    return mountActiveChart(sym, { tf: c.tf, compareTf: c.compareTf, zoomBars: c.zoomBars, layers: c.layers, progressive: act === "open" });
+  }
+
+  function appendMsg(role, text) {
     const thread = $("v3ChatThread");
     if (!thread) return;
     const bubble = mk("div", "v3msg " + (role === "user" ? "user" : "ai"));
     if (text) bubble.append(mk("p", "", text));
-    if (chartNode) bubble.append(chartNode);
     thread.append(bubble);
     thread.scrollTop = thread.scrollHeight;
   }
@@ -93,50 +189,61 @@ const KV3 = (() => {
     saveChat();
     setFaceState("analyzing");
 
-    const curSym = (typeof data !== "undefined" && data && data.symbol) ? data.symbol : "EURUSD";
+    const curSym = activeChartSym || ((typeof data !== "undefined" && data && data.symbol) ? data.symbol : null);
     const intent = typeof KChart !== "undefined" ? KChart.parseIntent(text, curSym) : { wantsChart: false };
 
-    // Handle follow-up layer updates directly on the active inline chart
-    if (activeChartCard && /add|show|toggle|highlight|mark|zoom/i.test(text) && !/analy[sz]e|compare/i.test(text) && intent.symbol === curSym) {
-      activeChartCard.updateLayers(intent.layers);
-    }
-
-    let chartCard = null;
-    let replyText = "";
     try {
-      if (intent.wantsChart && intent.symbol && typeof KData !== "undefined") {
-        let readObj = (typeof data !== "undefined" && data && data.symbol === intent.symbol) ? data : null;
-        if (!readObj && KWeekly && KWeekly.BROKER_SYMBOLS.includes(intent.symbol)) {
-          try { readObj = await KData.read(intent.symbol); } catch (e) { readObj = null; }
-        }
-        if (readObj && typeof KChart !== "undefined") {
-          const mtf = readObj.mtf;
-          const hz = mtf ? mtf.auto : "swing";
-          const o = mtf && mtf.horizons[hz];
-          const sum = o ? `${hz.toUpperCase()} · ${o.executionState || o.status}${o.setup ? " · " + o.setup.side.toUpperCase() + " " + o.setup.rr1 + "R" : ""}` : "Live read";
-          chartCard = KChart.createInlineCard({
-            read: readObj,
-            symbol: intent.symbol,
-            tf: intent.tf || (readObj.mtf ? KEngine.CFG.horizons[readObj.mtf.auto]?.set : "H1") || "H1",
-            compareTf: intent.compareTf,
-            layers: intent.layers,
-            zoomBars: intent.zoomBars || 90,
-            broker: !!readObj.broker,
-            summary: sum,
-            onOpen: (sym, tCode) => {
-              navigate("markets");
-              if (typeof analyse === "function") analyse(sym).then(() => { if (typeof setTf === "function") setTf(tCode); });
-            },
-          });
-          activeChartCard = chartCard;
+      // 1. Clean conversation lifecycle: close chart when finished, keep voice session available
+      if (intent.wantsClose) {
+        closeActiveChart();
+        const bye = "You're welcome. I've closed the chart and cleared the active workspace — just let me know whenever you want to look at another market.";
+        appendMsg("ai", bye);
+        chatLog.push({ role: "ai", text: bye, t: Date.now() });
+        saveChat();
+        setFaceState("speaking");
+        setTimeout(() => setFaceState("sleeping"), 1200);
+        return;
+      }
+
+      // 2. Ask brief clarification for genuinely ambiguous instrument references
+      if (intent.ambiguous) {
+        const ask = `Which pair did you mean — ${(intent.candidates || []).join(", ")}?`;
+        appendMsg("ai", ask);
+        chatLog.push({ role: "ai", text: ask, t: Date.now() });
+        saveChat();
+        setFaceState("speaking");
+        setTimeout(() => setFaceState("sleeping"), 1200);
+        return;
+      }
+
+      let replyText = "";
+      // 3. In-place follow-up chart update (zoom / layer / focus / TF change) on active symbol
+      const sameActive = activeChartCard && intent.symbol === activeChartSym && !intent.compare && !/analy[sz]e|going on|happening/i.test(text);
+      if (sameActive && (intent.zoomBars || intent.focus || intent.tf)) {
+        if (intent.tf && typeof activeChartCard.setTf === "function") activeChartCard.setTf(intent.tf);
+        if (intent.zoomBars && typeof activeChartCard.setZoom === "function") activeChartCard.setZoom(intent.zoomBars);
+        if (intent.layers) activeChartCard.updateLayers(intent.layers);
+        replyText = `Updated ${activeChartSym}${intent.tf ? " to " + intent.tf : ""}${intent.focus ? " highlighting " + intent.focus : ""}${intent.zoomBars ? " (zoomed to " + intent.zoomBars + " bars)" : ""}.`;
+      } else if (intent.wantsChart && intent.symbol && typeof KData !== "undefined") {
+        // 4. Automatically open single active chart with progressive visual demonstration
+        const mounted = await mountActiveChart(intent.symbol, {
+          tf: intent.tf,
+          compareTf: intent.compareTf,
+          zoomBars: intent.zoomBars,
+          layers: intent.layers,
+          progressive: !intent.compare,
+        });
+        if (mounted && mounted.readObj) {
+          const mtf = mounted.readObj.mtf;
           replyText = (mtf && mtf.comparison && mtf.comparison.preferredReason)
-            ? `${intent.symbol} (${readObj.broker ? "JustMarkets MT5" : "External reference"}): ${mtf.comparison.preferredReason}`
-            : `Loaded ${intent.symbol} interactive chart with requested annotations.`;
+            ? `${intent.symbol} (${mounted.readObj.broker ? "JustMarkets MT5" : "External reference"}): ${mtf.comparison.preferredReason}`
+            : `Opened ${intent.symbol} ${mounted.tfCode}. Stepping through structure, key zones, sweeps, and trade-plan levels.`;
           if (mtf && mtf.comparison && mtf.comparison.conflicts && mtf.comparison.conflicts.length) {
             replyText += ` Conflict: ${mtf.comparison.conflicts[0]}.`;
           }
         }
       }
+
       if (!replyText && /portfolio|balance|exposure|positions|my account/i.test(text)) {
         const rs = typeof KRisk !== "undefined" ? KRisk.settings() : null;
         const j = typeof KJournal !== "undefined" ? KJournal.create() : null;
@@ -145,7 +252,7 @@ const KV3 = (() => {
           ? `Paper portfolio (read-only; live MT5 account stays private): Balance ${rs && rs.balanceUsd != null ? "$" + fmt(rs.balanceUsd) : "not set"}, open paper positions: ${st.open.length}, realized paper P&L: $${fmt(st.paperPnlUsd)}.`
           : "Paper portfolio unavailable right now.";
       }
-      // If an AI brain key is configured, also enrich with grounded KBrain response
+
       if (typeof KBrain !== "undefined" && KBrain.on() && typeof data !== "undefined" && data) {
         try {
           setFaceState("thinking");
@@ -157,10 +264,10 @@ const KV3 = (() => {
       }
       if (!replyText) {
         replyText = typeof KB !== "undefined" && typeof data !== "undefined" && data
-          ? ((KB.answer(text, data) || KB.summary(data) || []).join(" ") || "Try asking: Analyze XAUUSD, Compare H4 and M15 on EURUSD, or Show support and resistance on GBPUSD.")
-          : "Ask me to analyze any market (e.g., \"Analyze XAUUSD\", \"Compare H4 and M15 on USDCHF\", or \"Check my portfolio\"). Paper only.";
+          ? ((KB.answer(text, data) || KB.summary(data) || []).join(" ") || "Try asking: What's going on with gold?, Compare H4 and M15 on EURUSD, or Okay, thank you to clear.")
+          : "Ask me about any market — e.g. \"What's going on with gold?\", \"Show GBPUSD on 4-hour\", or \"Okay, thank you\" to close the chart. Paper only.";
       }
-      appendMsg("ai", replyText, chartCard ? chartCard.element : null);
+      appendMsg("ai", replyText);
       chatLog.push({ role: "ai", text: replyText, t: Date.now() });
       saveChat();
       setFaceState("speaking");
@@ -208,7 +315,7 @@ const KV3 = (() => {
       if (chatLog.length) {
         for (const m of chatLog.slice(-10)) appendMsg(m.role, m.text);
       } else {
-        appendMsg("ai", "I am Kairo. Tap the voice button for a continuous live conversation, or type below to analyze any market with interactive charts.");
+        appendMsg("ai", "I am Kairo. Tap the voice button for a continuous live conversation, or ask naturally about any market to open its interactive chart.");
       }
     }
     const form = $("v3HomeForm"), inp = $("v3HomeInput");
@@ -227,7 +334,7 @@ const KV3 = (() => {
       if (eBtn) eBtn.hidden = !act;
       if (metaEl) {
         const lat = info && info.lastLatencyMs != null ? ` · ${info.lastLatencyMs}ms` : "";
-        const mTag = info && info.mode === "fallback_speech" ? " (fallback)" : info && info.mode === "gemini_live" ? " (Live)" : "";
+        const mTag = info && info.mode === "fallback_speech" ? " (fallback STT)" : info && info.mode === "gemini_live" ? " (Live Audio)" : "";
         metaEl.textContent = `${st}${mTag}${lat}`;
       }
       setFaceState(st === "idle" ? "sleeping" : st === "muted" || st === "reconnecting" ? "thinking" : st);
@@ -248,7 +355,10 @@ const KV3 = (() => {
     document.querySelectorAll("[data-v3prompt]").forEach(b => { b.onclick = () => sendHomePrompt(b.dataset.v3prompt); });
     window.addEventListener("kairo:render-chart", ev => {
       const d = ev.detail || {};
-      if (d.symbol) sendHomePrompt(`Show ${d.symbol} ${d.tf || "H1"}${d.compareTf ? " vs " + d.compareTf : ""}`);
+      if (d.symbol) chartAction({ action: "open", symbol: d.symbol, tf: d.tf, compareTf: d.compareTf });
+    });
+    window.addEventListener("kairo:chart-action", ev => {
+      chartAction(ev.detail || {});
     });
   }
 
@@ -764,6 +874,6 @@ const KV3 = (() => {
     navigate(ROUTES.includes(initial) ? initial : "home");
   }
 
-  return { init, navigate, sendHomePrompt, setFaceState, renderIntelligence, renderPortfolio, renderDiscoverTab, renderSettingsHome, getWatchlist, toggleWatch, SETTINGS_GROUPS, CATEGORIES, ROUTES };
+  return { init, navigate, getRoute: () => activeRoute, sendHomePrompt, chartAction, closeActiveChart, setFaceState, renderIntelligence, renderPortfolio, renderDiscoverTab, renderSettingsHome, getWatchlist, toggleWatch, SETTINGS_GROUPS, CATEGORIES, ROUTES };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = KV3;

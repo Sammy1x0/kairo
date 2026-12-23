@@ -256,3 +256,18 @@ Review settled paper-journal trades in `KJournal` or supply live JustMarkets `br
 - Test suite: `node --test tests/*.test.mjs` → **63/63 passing**, `ZERO_INNERHTML_FINAL_OK`.
 - Known honest limitation: physical microphone capture and live Gemini Live API WebSocket audio round-trip with the user's private Google AI key cannot be tested in this headless sandbox and require verification on the user's device.
 - Live execution remains **disabled (`paper only`)**.
+
+## Track 16 — Interactive AI, Markets Restructuring & Precision UX (2026-12-23)
+- **Markets Restructuring (`index.html`, `kairo-v3.js`):**
+  - Exact vertical order: `#head` (prominent `#v3SymSearch` with symbol + name + `MT5`/`EXT` pill, `#sprice`/`#schg`, TF `#tabs`, `#indBar`) → `#cwrap` (interactive candlestick chart + `#chartZoomBar` `−`/`+`/`Reset` + `#indReadout`) → `#board` Market Watch grid (auto-loaded silently via `boardTick(false)` on Markets entry) → `#mktChecksSection` (hidden until symbol selected) → `#mktAnalysisSection` (hidden until symbol selected, active strategy only in `#cards`).
+  - Safe-area header padding fix (`env(safe-area-inset-top)`) + crisp 40×40 `.v3headergear`.
+  - Markets completely silenced via `isMarketsSilent()` in `speak()`, `speakDevice()`, `sayAll()`, `setMode()`, and `analyse()`. Stale `runId` clearing protects rapid instrument switching.
+- **Causal Indicators & Chart Interaction (`kairo-chart.js`, `index.html`):**
+  - Added strictly causal `atrSeries`, `rsiSeries`, `adxSeries` (`adx`/`plusDI`/`minusDI`), `adrValue`, and `sliceWindow`.
+  - Added `#indBar` toggles (`EMA 20/50`, `ATR`, `ADX`, `ADR`, `RSI`, `Vol`, `S/R`, `Zones`, `BOS/Sweep`), lower oscillator sub-panel (`RSI` + `ADX/+DI/-DI`), Volume histogram, `#indReadout` live strip, wheel zoom, touch pinch-to-zoom, drag-to-pan, and crosshair inspection.
+- **Conversational AI & Single Active Chart (`kairo-chart.js`, `kairo-v3.js`, `kairo-live-voice.js`):**
+  - Upgraded `KChart.parseIntent()` with spoken aliases (`pound dollar`, `dollar swiss`, `euro dollar`, `dollar yen`, etc.), `wantsClose`, `ambiguous`, and `focus`.
+  - Added single active `#v3ActiveChart` stage on Home (replaces prior chart; zero chart stacking in `#v3ChatThread`), 4-step progressive visual demonstration (`runProgressiveDemo`), `chartAction()` (`open|close|set_tf|zoom|layers|compare|reset`), and clean close lifecycle (`"okay, thank you"` closes chart while keeping voice available).
+  - Added read-only `control_chart` Gemini Live tool dispatching `kairo:chart-action`.
+- **Tests:** `node --test tests/*.test.mjs` → **66/66 passing, 0 failed**, **`TRACK16_ALL_PASS_ZERO_XSS`**.
+- **Honest Limitations:** Physical microphone capture and live Gemini Live API WebSocket audio round-trip with the user's private Google AI key cannot be tested in this headless sandbox and require verification on the user's device. Automated live order execution remains **disabled (`paper only`)**.

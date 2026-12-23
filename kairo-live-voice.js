@@ -135,7 +135,8 @@ const KLiveVoice = (() => {
   function liveTools() {
     return [{
       functionDeclarations: [
-        { name: "render_chart", description: "Render an interactive candlestick chart in the conversation.", parameters: { type: "OBJECT", properties: { symbol: { type: "STRING" }, tf: { type: "STRING" }, compareTf: { type: "STRING" } }, required: ["symbol"] } },
+        { name: "render_chart", description: "Render an interactive candlestick chart in the Kairo single active chart stage.", parameters: { type: "OBJECT", properties: { symbol: { type: "STRING" }, tf: { type: "STRING" }, compareTf: { type: "STRING" } }, required: ["symbol"] } },
+        { name: "control_chart", description: "Control the active read-only chart (open, close, set_tf, zoom, layers, compare, reset).", parameters: { type: "OBJECT", properties: { action: { type: "STRING" }, symbol: { type: "STRING" }, tf: { type: "STRING" }, compareTf: { type: "STRING" }, zoomBars: { type: "NUMBER" }, focus: { type: "STRING" } }, required: ["action"] } },
         { name: "get_horizon_detail", description: "Get Kairo engine details for a horizon.", parameters: { type: "OBJECT", properties: { horizon: { type: "STRING" } }, required: ["horizon"] } },
         { name: "analyze_portfolio", description: "Get read-only portfolio summary.", parameters: { type: "OBJECT", properties: {} } },
         { name: "get_intermarket_context", description: "Get currency strength and synthetic DXY.", parameters: { type: "OBJECT", properties: {} } },
@@ -149,6 +150,10 @@ const KLiveVoice = (() => {
     if (name === "render_chart") {
       if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("kairo:render-chart", { detail: args }));
       return { rendered: true, symbol: args.symbol, tf: args.tf || "H1", compareTf: args.compareTf || null };
+    }
+    if (name === "control_chart") {
+      if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("kairo:chart-action", { detail: args }));
+      return { ok: true, action: args.action, symbol: args.symbol || null, tf: args.tf || null };
     }
     if (name === "analyze_portfolio") return typeof KPortfolio !== "undefined" ? KPortfolio.getLatest() : { paper_only: true };
     if (name === "get_intermarket_context") {
@@ -170,7 +175,8 @@ const KLiveVoice = (() => {
       "You are Kairo, a calm, sharp, real-time financial AI assistant inside a paper-only market workspace.",
       "Keep spoken replies natural, concise (2-4 sentences unless asked for detail), and strictly grounded in tool data.",
       "Never fabricate prices, win probabilities, or live account balances. Never place live trades.",
-      "When asked to analyze a market, call render_chart and explain structure, conflicting signals, and confirmation needs.",
+      "When asked to analyze a market, call render_chart or control_chart and explain structure, conflicting signals, and confirmation needs progressively.",
+      "When the user says thank you, that is all, or asks to close the chart, call control_chart with action='close'.",
     ].join(" ");
     ws.send(JSON.stringify({
       setup: {

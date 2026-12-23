@@ -89,3 +89,9 @@ See `KAIRO_HANDOFF.md` and `AGENTS.md`.
 - Added `#indBar` toggles (`EMA 20/50`, `ATR`, `ADX`, `ADR`, `RSI`, `Vol`, `S/R`, `Zones`, `BOS/Sweep`), `#indReadout` live strip, lower oscillator sub-panel (`RSI` + `ADX/+DI/-DI`), `#chartZoomBar` (`−`, `+`, `Reset`), wheel zoom, touch pinch-to-zoom, drag-to-pan, and crosshair inspection to main `#chart` in `index.html`.
 - Exposed `setTf`, `setZoom`, `setLayers`, `getState` on `KChart.createInlineCard()`.
 - Next: Stage 3–4 (single active `#v3ActiveChart` workspace on Home, progressive visual explanation, clean close lifecycle on `"thank you"`, and `control_chart` Gemini Live voice tool).
+
+## Track 16 — Stage 3–4 Checkpoint (Complete — `66/66` tests, ZERO `.innerHTML =`)
+- Added `control_chart` tool in `kairo-live-voice.js` (`kairo:chart-action`).
+- Added single active `#v3ActiveChart` stage, `runProgressiveDemo` (4-step reveal), `chartAction()`, `closeActiveChart()`, ambiguous clarification, and `getRoute()` in `kairo-v3.js`.
+- Added `tests/track16.test.mjs` (3/3 passing; full suite **66/66 passing**).
+- Next: verify GitHub Pages build & run one final live `390×844` iPhone verification pass.
