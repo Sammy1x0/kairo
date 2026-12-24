@@ -213,10 +213,41 @@ const KIntel = (() => {
       });
   }
 
+  function ingestSnapshot(snap) {
+    if (!snap || typeof snap !== "object" || !snap.symbols) return 0;
+    let count = 0;
+    for (const [sym, s] of Object.entries(snap.symbols)) {
+      const entry = cache[sym];
+      if (!entry || !s) continue;
+      // Do not overwrite fresher live browser readObj with older snapshot
+      if (entry.readObj && entry.updatedAtMs && s.updatedAtMs && entry.updatedAtMs > s.updatedAtMs) continue;
+      if (Number.isFinite(s.price)) entry.price = s.price;
+      if (Number.isFinite(s.spread)) entry.spread = s.spread;
+      if (Number.isFinite(s.ageMin)) entry.ageMin = s.ageMin;
+      if (s.freshness) entry.freshness = s.freshness;
+      if (s.horizon && !entry.horizon) entry.horizon = s.horizon;
+      if (s.status && !entry.status) entry.status = s.status;
+      if (s.readiness && entry.readiness === "NO DATA") entry.readiness = s.readiness;
+      if (s.side && !entry.side) entry.side = s.side;
+      if (Number.isFinite(s.stepsDone) && !entry.mtf) entry.stepsDone = s.stepsDone;
+      if (Number.isFinite(s.stepsTotal) && !entry.mtf) entry.stepsTotal = s.stepsTotal;
+      if (!entry.updatedAtMs && s.updatedAtMs) entry.updatedAtMs = s.updatedAtMs;
+      count++;
+    }
+    if (count > 0) { lastRunMs = Math.max(lastRunMs || 0, snap.generatedAtMs || 0); emit("snapshot", null); }
+    return count;
+  }
+
   async function refreshAll(opts) {
     if (refreshing) return getStatus();
     refreshing = true;
     try {
+      if (typeof fetch === "function") {
+        try {
+          const sr = await fetch("data/intel-snapshot.json?t=" + Date.now(), { cache: "no-store" });
+          if (sr.ok) ingestSnapshot(await sr.json());
+        } catch (e) {}
+      }
       if (typeof KData !== "undefined" && typeof KData.board === "function") {
         const rows = await KData.board();
         ingestBoardRows(rows);
@@ -261,7 +292,7 @@ const KIntel = (() => {
     const all = Object.values(cache);
     const brokerCount = all.filter(x => x.broker).length;
     const extCount = all.length - brokerCount;
-    const analyzedCount = all.filter(x => x.mtf || x.weeklyItem).length;
+    const analyzedCount = all.filter(x => x.mtf || x.weeklyItem || x.updatedAtMs).length;
     const freshCount = all.filter(x => x.freshness === "fresh").length;
     return {
       total: all.length,
@@ -273,14 +304,14 @@ const KIntel = (() => {
       intervalMs,
       running: !!timer,
       refreshing,
-      disclosure: "Broker data pushes 24/7 via MetaQuotes VPS KairoFeed; Sunday swing scans run via GitHub Actions. Browser monitoring pauses when the phone is locked or the tab is closed.",
+      disclosure: "Broker data pushes 24/7 via MetaQuotes VPS KairoFeed; continuous 15m scans & Sunday swing scans run via GitHub Actions. Browser polling pauses when the phone is locked or the tab is closed.",
     };
   }
 
   return {
     REGISTRY, CATEGORIES,
     getMeta, get, list, resolveAlias,
-    ingestRead, ingestBoardRows, ingestWeekly,
+    ingestRead, ingestBoardRows, ingestWeekly, ingestSnapshot,
     refreshAll, start, stop, subscribe, getStatus,
   };
 })();

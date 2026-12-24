@@ -136,3 +136,9 @@ See `KAIRO_HANDOFF.md` and `AGENTS.md`.
 - Wired `KWeekly.revalidatePick()` directly into Discover (`kairo-v3.js` `renderDiscoverTab`).
 - Added causal UTC-daily-reset `KChart.vwapSeries()` in `kairo-chart.js`.
 - Next: Stage 3 (genuine 24/7 autonomous monitoring workflow `continuous_intel.mjs` + `continuous-intel.yml` + `KIntel.ingestSnapshot()`).
+
+## Track 18 — Stage 3 Checkpoint (24/7 Autonomous Backend Monitoring Pipeline)
+- Created `scanner/continuous_intel.mjs` (zero npm deps): fetched **20/20 live instruments** (9 JustMarkets MT5 + 11 Yahoo external FX crosses) with `brokerOk: true`, `externalOk: true`, `errors: []`, `latencyMs: 3341` on dry-run.
+- Created `.github/workflows/continuous-intel.yml` (`*/15 * * * 1-5` weekdays, `0 */4 * * 0,6` weekends, `workflow_dispatch`).
+- Added `KIntel.ingestSnapshot()` and snapshot hydration inside `KIntel.refreshAll()`.
+- Next: Stage 4 (account survival & risk intelligence in `kairo-risk.js`: `MIN_LOT_EXCEEDS_RISK` message, `AVERAGING_LOSER`, `MARGIN_LOW`/`MARGIN_WARN`).

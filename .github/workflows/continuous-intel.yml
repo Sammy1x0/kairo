@@ -1,0 +1,41 @@
+name: Kairo 24/7 Continuous Intelligence
+
+on:
+  schedule:
+    # Every 15 minutes Mon-Fri during FX market hours
+    - cron: "*/15 * * * 1-5"
+    # Every 4 hours on weekends for crypto/gold status
+    - cron: "0 */4 * * 0,6"
+  workflow_dispatch:
+
+concurrency:
+  group: kairo-continuous-intel
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run 24/7 market intelligence monitor (all 20 instruments)
+        run: node scanner/continuous_intel.mjs
+      - name: Commit updated snapshot if changed
+        run: |
+          if [ -n "$(git status --porcelain data/intel-snapshot.json)" ]; then
+            git config user.name "kairo-intel-bot"
+            git config user.email "kairo-intel-bot@users.noreply.github.com"
+            git add data/intel-snapshot.json
+            git commit -m "chore(intel): update 24/7 snapshot"
+            git push origin main
+          else
+            echo "No snapshot changes."
+          fi
