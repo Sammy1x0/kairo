@@ -129,3 +129,10 @@ See `KAIRO_HANDOFF.md` and `AGENTS.md`.
 - Made `execToolCall()` async in `kairo-live-voice.js` and awaited `window.KV3.chartAction()` before replying to Gemini Live — Kairo can no longer verbally confirm a failed chart switch.
 - Synced `#v3ActiveStagePill` on in-place `set_tf` changes (`kairo-v3.js`).
 - Next: Stage 2 (fix XAUUSD score-81 `READY TO EXECUTE` root cause, `KWeekly.revalidatePick()`, causal `detectDoubleTopBottom()`, and causal `KChart.vwapSeries()`).
+
+## Track 18 — Stage 2 Checkpoint (XAUUSD Score-81 Root Cause Fix, Revalidation, Double Top/Bottom & VWAP)
+- Root cause of XAUUSD `READY TO EXECUTE` (score 81): `data/weekly-scan.json` had 3 imminent high-impact USD events (`New Home Sales` in 59m, `EIA Crude` in 89m) plus stale snapshot age (>18h) with no downgrade gate or live revalidation.
+- Added downgrade gates in `kairo-weekly.js` (`EVENT RISK — WAIT` within 90m, `CONFIRMATION WEAKENED` when M15/M5 opposes, `RISK BLOCKED` when risk gate blocks), exported `KWeekly.revalidatePick()` (checks stop breach, entry missed >35%, news ≤90m, LTF opposition, age >4h) and causal `KWeekly.detectDoubleTopBottom()`.
+- Wired `KWeekly.revalidatePick()` directly into Discover (`kairo-v3.js` `renderDiscoverTab`).
+- Added causal UTC-daily-reset `KChart.vwapSeries()` in `kairo-chart.js`.
+- Next: Stage 3 (genuine 24/7 autonomous monitoring workflow `continuous_intel.mjs` + `continuous-intel.yml` + `KIntel.ingestSnapshot()`).

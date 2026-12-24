@@ -325,8 +325,32 @@ const KWeekly = (() => {
       };
     }
 
+    // Track 18: never leave a pick READY TO EXECUTE into imminent high-impact news, opposing LTF momentum, or blocked risk
+    const originalStage = stage;
+    let downgradeReason = null;
+    if (stage === "READY TO EXECUTE") {
+      const imminent = events.find(e => fin(e.inHours) && e.inHours >= 0 && e.inHours <= 1.5);
+      const m15t = mtf && mtf.tf && mtf.tf.M15 ? mtf.tf.M15.trend : null;
+      const m5t = mtf && mtf.tf && mtf.tf.M5 ? mtf.tf.M5.trend : null;
+      const oppWord = side === "buy" ? "bear" : side === "sell" ? "bull" : null;
+      if (imminent) {
+        stage = "EVENT RISK — WAIT";
+        downgradeReason = `high-impact ${imminent.cur} news (${imminent.name}) in ${Math.round(imminent.inHours * 60)}m`;
+        risks.push(downgradeReason);
+      } else if (oppWord && m15t === oppWord && m5t === oppWord) {
+        stage = "CONFIRMATION WEAKENED";
+        downgradeReason = `M15/M5 momentum currently opposes ${side.toUpperCase()} swing thesis`;
+        risks.push(downgradeReason);
+      } else if (riskEstimate && !riskEstimate.ok) {
+        stage = "RISK BLOCKED";
+        downgradeReason = `risk gate blocked (${(riskEstimate.blocks || []).join(", ")})`;
+        risks.push(downgradeReason);
+      }
+    }
+
     return {
-      symbol:sym, digits:dg, rejected:false, qualified, score:r2(score),
+      symbol:sym, digits:dg, rejected:false, qualified, score:r2(score), scoreIsNotProbability:true,
+      originalStage, downgradeReason,
       brokerSpecific:isBroker, provider, requiresBrokerVerification:!isBroker,
       verificationNote:isBroker
         ? "JustMarkets MT5 broker data (paper only — confirm live spread before placing any order)."
@@ -400,11 +424,79 @@ const KWeekly = (() => {
     };
   }
 
+  /* Causal double top / double bottom detector from confirmed swing pivots. */
+  function detectDoubleTopBottom(tfState, tolRatio = 0.003) {
+    if (!tfState || !Array.isArray(tfState.swings) || tfState.swings.length < 4) return null;
+    const highs = tfState.swings.filter(s => s.kind === "H").slice(-2);
+    const lows = tfState.swings.filter(s => s.kind === "L").slice(-2);
+    if (highs.length === 2) {
+      const a = highs[0].price, b = highs[1].price, mid = (a + b) / 2;
+      if (mid > 0 && Math.abs(a - b) / mid <= tolRatio) {
+        return { name: "double_top", label: "Double Top", side: "sell", dir: -1, tf: tfState.tf || "H4", level: mid, state: "forming" };
+      }
+    }
+    if (lows.length === 2) {
+      const a = lows[0].price, b = lows[1].price, mid = (a + b) / 2;
+      if (mid > 0 && Math.abs(a - b) / mid <= tolRatio) {
+        return { name: "double_bottom", label: "Double Bottom", side: "buy", dir: 1, tf: tfState.tf || "H4", level: mid, state: "forming" };
+      }
+    }
+    return null;
+  }
+
+  /* Continuously revalidate a saved weekly pick against current time, live price, LTF momentum, and upcoming events. */
+  function revalidatePick(pick, liveCtx) {
+    if (!pick || typeof pick !== "object") return pick;
+    const ctx = liveCtx || {};
+    const nowMs = fin(ctx.nowMs) ? ctx.nowMs : Date.now();
+    const originalStage = pick.originalStage || pick.stage || "POTENTIAL SETUP";
+    let stage = pick.stage || "POTENTIAL SETUP";
+    let downgradeReason = pick.downgradeReason || null;
+    const price = fin(ctx.price) ? ctx.price : null;
+    const dir = pick.side === "buy" ? 1 : pick.side === "sell" ? -1 : 0;
+
+    if (price != null && fin(pick.stop) && dir) {
+      if ((dir > 0 && price <= pick.stop) || (dir < 0 && price >= pick.stop)) {
+        stage = "SETUP INVALIDATED";
+        downgradeReason = `live price (${price}) breached stop (${pick.stop})`;
+      } else if (pick.entryZone && fin(pick.t1) && ["READY TO EXECUTE", "CONFIRMED — AWAITING ENTRY"].includes(stage)) {
+        const ezEdge = dir > 0 ? pick.entryZone.hi : pick.entryZone.lo;
+        const dist = dir * (pick.t1 - ezEdge);
+        const moved = dir * (price - ezEdge);
+        if (dist > 0 && moved > dist * 0.35) {
+          stage = "ENTRY MISSED";
+          downgradeReason = `price moved >35% from entry zone toward TP1 without fill`;
+        }
+      }
+    }
+
+    if (stage === "READY TO EXECUTE") {
+      const oppWord = pick.side === "buy" ? "bear" : pick.side === "sell" ? "bull" : null;
+      const imminent = Array.isArray(pick.events) && pick.events.find(e => fin(e.t) && (e.t * 1000 - nowMs) > -300000 && (e.t * 1000 - nowMs) <= 90 * 60000);
+      if (imminent) {
+        stage = "EVENT RISK — WAIT";
+        downgradeReason = `high-impact ${imminent.cur} news (${imminent.name}) within 90m`;
+      } else if (oppWord && ctx.m15Trend === oppWord && ctx.m5Trend === oppWord) {
+        stage = "CONFIRMATION WEAKENED";
+        downgradeReason = `live M15/M5 momentum opposes ${pick.side.toUpperCase()} setup`;
+      } else if (fin(ctx.reportMs) && (nowMs - ctx.reportMs) > 4 * 3600000) {
+        stage = "REVALIDATION REQUIRED";
+        downgradeReason = `scan snapshot is ${Math.round((nowMs - ctx.reportMs) / 3600000)}h old — refresh required`;
+      }
+    }
+
+    return Object.assign({}, pick, {
+      originalStage, stage, downgradeReason,
+      revalidatedAtMs: nowMs,
+      scoreIsNotProbability: true,
+    });
+  }
+
   return {
     BROKER_SYMBOLS, EXTERNAL_SYMBOLS, TYPICAL_SPREAD, MIN_BARS, MIN_RR,
     formatLagosTime, nextSundayScanLagos, isSundayAutoDue, isWeekendFxClosure,
-    validateFrames, detectHeadAndShoulders, detectEngulfing, buildQuoteRates,
-    evaluateInstrument, scanUniverse,
+    validateFrames, detectHeadAndShoulders, detectDoubleTopBottom, detectEngulfing,
+    buildQuoteRates, evaluateInstrument, revalidatePick, scanUniverse,
   };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = KWeekly;

@@ -150,6 +150,25 @@ const KChart = (() => {
     return n > 0 ? sum / n : null;
   }
 
+  function vwapSeries(bars) {
+    const out = Array.isArray(bars) ? new Array(bars.length).fill(null) : [];
+    if (!Array.isArray(bars) || !bars.length) return out;
+    let curDay = -1, cumPV = 0, cumV = 0;
+    for (let i = 0; i < bars.length; i++) {
+      const b = bars[i];
+      const day = Math.floor(b[0] / 86400);
+      if (day !== curDay) { curDay = day; cumPV = 0; cumV = 0; }
+      const v = fin(b[5]) && b[5] > 0 ? b[5] : 0;
+      if (v > 0) {
+        const typ = (b[2] + b[3] + b[4]) / 3;
+        cumPV += typ * v;
+        cumV += v;
+      }
+      out[i] = cumV > 0 ? cumPV / cumV : null;
+    }
+    return out;
+  }
+
   function sliceWindow(bars, viewCount, viewOffset) {
     if (!Array.isArray(bars) || !bars.length) return { window: [], start: 0, end: 0, count: 0, offset: 0 };
     const total = bars.length;
@@ -633,6 +652,6 @@ const KChart = (() => {
     };
   }
 
-  return { DEFAULT_LAYERS, SYM_ALIASES, TF_SEC, validateTfInterval, emaSeries, atrSeries, rsiSeries, adxSeries, adrValue, sliceWindow, detectFVG, detectOrderBlocks, parseIntent, render, createInlineCard };
+  return { DEFAULT_LAYERS, SYM_ALIASES, TF_SEC, validateTfInterval, emaSeries, atrSeries, rsiSeries, adxSeries, adrValue, vwapSeries, sliceWindow, detectFVG, detectOrderBlocks, parseIntent, render, createInlineCard };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = KChart;
