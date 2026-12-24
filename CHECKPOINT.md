@@ -142,3 +142,8 @@ See `KAIRO_HANDOFF.md` and `AGENTS.md`.
 - Created `.github/workflows/continuous-intel.yml` (`*/15 * * * 1-5` weekdays, `0 */4 * * 0,6` weekends, `workflow_dispatch`).
 - Added `KIntel.ingestSnapshot()` and snapshot hydration inside `KIntel.refreshAll()`.
 - Next: Stage 4 (account survival & risk intelligence in `kairo-risk.js`: `MIN_LOT_EXCEEDS_RISK` message, `AVERAGING_LOSER`, `MARGIN_LOW`/`MARGIN_WARN`).
+
+## Track 18 — Stage 4 Checkpoint (Complete — `74/74` tests, ZERO `.innerHTML =`)
+- Added `accountSurvivalMessage` (`MIN_LOT`), `AVERAGING_LOSER`, and `MARGIN_LOW`/`MARGIN_WARN` to `kairo-risk.js` (fixed `ctx` → `state` parameter name).
+- Added `tests/track18.test.mjs` (`4/4` passing; full suite **74/74 passing**).
+- Next: confirm GitHub Pages build & run ONE live `390×844` iPhone verification pass.

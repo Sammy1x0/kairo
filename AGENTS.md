@@ -56,3 +56,10 @@ At every meaningful, tested checkpoint:
 - **Single-owner audio & barge-in:** Route mic through zero-gain `GainNode`, keep 45ms PCM jitter lead-in, queue background news silently during active voice sessions, and cancel pending playback + chart timers on `kairo:barge-in`.
 - **Clean Home:** `#v3ChatThread` stays hidden on Home; conversation history is accessible only inside Settings → Security & Privacy.
 - **Functional Settings:** All 11 iOS Settings subpages persist real state via `kairo_prefs`, `KRisk`, `KPortfolio`, `KData`, `KBrain`, and `KGoogle`. Never describe `localStorage` as encrypted hardware storage.
+
+## Track 18 Permanent Requirements (2026-12-24)
+- **Zero Markets→Discover redirects:** All 20 canonical instruments stay inside Markets when selected from `#v3SymDrawer`, `#board`, Discover, or Portfolio. Never silently leave old candles visible under a new instrument name.
+- **Verified async voice tools:** `execToolCall()` awaits `window.KV3.chartAction()` before replying to Gemini Live. Never verbally confirm opening a chart that failed.
+- **Weekly pick revalidation:** `KWeekly.revalidatePick()` must run when displaying saved weekly picks; never leave a pick `READY TO EXECUTE` into imminent high-impact news (≤90m), opposing LTF momentum, stale snapshots (>4h), or breached stops.
+- **24/7 autonomous monitoring:** `scanner/continuous_intel.mjs` + `.github/workflows/continuous-intel.yml` run independently on GitHub Actions every 15m Mon–Fri (4h weekends) updating `data/intel-snapshot.json`. GitHub Pages remains strictly the frontend layer.
+- **Account survival risk gate:** `KRisk.evaluate()` blocks `MIN_LOT` overflow (`"No suitable trade for your current account size."`), `AVERAGING_LOSER`, and `MARGIN_LOW` (<150%). Live order execution remains disabled (`paper only`).

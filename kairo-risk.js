@@ -184,8 +184,26 @@ const KRisk = (() => {
         let steps = Math.floor(Math.round(budget / (dist * k) * 1e9) / 1e9);
         if (Number.isFinite(maxLot)) steps = Math.min(steps, Math.floor(maxLot / step));
         const lots = Math.round(steps * step * 1e4) / 1e4;
-        if (lots < minLot) block("MIN_LOT", `the smallest lot, ${minLot}, would risk ${money(k * minSteps * dist)} USD; the limit for this trade is ${money(budget)}, and I never round a size up`);
+        if (lots < minLot) {
+          out.accountSurvivalMessage = "No suitable trade for your current account size.";
+          block("MIN_LOT", `the smallest lot, ${minLot}, would risk ${money(k * minSteps * dist)} USD; the limit for this trade is ${money(budget)}, and I never round a size up. No suitable trade for your current account size.`);
+        }
         else { const rawLossUsd = steps * k * dist; out.lots = lots; out.lossUsd = r2(rawLossUsd); out.lossAccount = isCent ? r2(rawLossUsd * 100) : out.lossUsd; out.lossPct = r2(100 * rawLossUsd / equity); } } }
+    /* account survival: averaging into losing positions & margin deterioration */
+    const liveOpen = Array.isArray(state.openPositions) ? state.openPositions : open;
+    const avgLoser = liveOpen.find(p => p && norm(p.symbol) === sym && String(p.side || "").toLowerCase() === String(setup.side || "").toLowerCase() && fin(p.profit) && p.profit < 0);
+    if (avgLoser) block("AVERAGING_LOSER", `averaging into a losing ${sym} ${setup.side} position (floating ${avgLoser.profit}) is blocked for capital preservation`);
+    const acct = state.account || null;
+    if (acct && fin(acct.usedMargin) && acct.usedMargin > 0 && fin(acct.equity)) {
+      const mLvl = r2((acct.equity / acct.usedMargin) * 100);
+      out.marginLevelPct = mLvl;
+      if (mLvl < 150) block("MARGIN_LOW", `margin level is critically low (${mLvl}% < 150%) — liquidation risk`);
+      else if (mLvl < 250) notes.push({code:"MARGIN_WARN", text:`margin level deteriorating (${mLvl}% < 250%) — reduce exposure`});
+    } else if (acct && fin(acct.marginLevelPct)) {
+      out.marginLevelPct = r2(acct.marginLevelPct);
+      if (acct.marginLevelPct < 150) block("MARGIN_LOW", `margin level is critically low (${r2(acct.marginLevelPct)}% < 150%) — liquidation risk`);
+      else if (acct.marginLevelPct < 250) notes.push({code:"MARGIN_WARN", text:`margin level deteriorating (${r2(acct.marginLevelPct)}% < 250%) — reduce exposure`});
+    }
     /* behaviour */
     if (now != null && fin(j.lastLossT) && st.cooldownMin > 0) { const left = st.cooldownMin * 60 - (now - j.lastLossT);
       if (left > 0) block("COOLDOWN", `the last paper trade lost; wait ${Math.max(1, Math.ceil(left / 60))} more minutes before the next one`); }
