@@ -121,3 +121,11 @@ See `KAIRO_HANDOFF.md` and `AGENTS.md`.
 ## Track 17 — Stage 4 Checkpoint (Complete — `70/70` tests, ZERO `.innerHTML =`)
 - Completed all 11 functional iOS Settings subpages with persistent `kairo_prefs` (`loadPrefs`/`savePrefs`/`applyPrefs`), broker feed test, mic/speaker diagnostics, conversation history viewer/clear in `privacy`, and `tests/track17.test.mjs` (`4/4` passing; full suite **70/70 passing**).
 - Next: verify GitHub Pages build & run ONE live `390×844` iPhone verification pass.
+
+## Track 18 — Stage 1 Checkpoint (Fix Markets→Discover Redirect, 20-Symbol Charting & Verified Voice Tool Calls)
+- Eliminated the `navigate("discover")` redirect from `v3SymDrawer` and removed `BROKER_SYMBOLS` gates in Discover/Watchlist/Portfolio buttons (`kairo-v3.js`).
+- Added `TYPICAL` spreads for all 11 external FX crosses (`kairo-data.js`).
+- Cleared previous chart canvas (`data = null; draw();`) on symbol switches lacking cached candles (`index.html`), keeping external crosses inside Markets with actionable Twelve Data guidance.
+- Made `execToolCall()` async in `kairo-live-voice.js` and awaited `window.KV3.chartAction()` before replying to Gemini Live — Kairo can no longer verbally confirm a failed chart switch.
+- Synced `#v3ActiveStagePill` on in-place `set_tf` changes (`kairo-v3.js`).
+- Next: Stage 2 (fix XAUUSD score-81 `READY TO EXECUTE` root cause, `KWeekly.revalidatePick()`, causal `detectDoubleTopBottom()`, and causal `KChart.vwapSeries()`).

@@ -110,13 +110,14 @@ const KV3 = (() => {
     // Prefer autonomous KIntel cache first (instant, zero redundant fetch/LLM)
     const cached = typeof KIntel !== "undefined" ? KIntel.get(sym) : null;
     let readObj = (cached && cached.readObj) ? cached.readObj : ((typeof data !== "undefined" && data && data.symbol === sym) ? data : null);
-    if (!readObj && typeof KWeekly !== "undefined" && KWeekly.BROKER_SYMBOLS.includes(sym)) {
+    let lastErr = null;
+    if (!readObj && typeof KData !== "undefined" && typeof KData.read === "function") {
       try {
         readObj = await KData.read(sym);
         if (readObj && typeof KIntel !== "undefined") KIntel.ingestRead(sym, readObj);
-      } catch (e) { readObj = null; }
+      } catch (e) { readObj = null; lastErr = e && e.message ? e.message : "Data unavailable"; }
     }
-    if (!readObj) return null;
+    if (!readObj) return { ok: false, error: lastErr || `No chart data available for ${sym} right now.` };
     const mtf = readObj.mtf;
     const hz = mtf ? mtf.auto : "swing";
     const ho = mtf && mtf.horizons[hz];
@@ -141,6 +142,7 @@ const KV3 = (() => {
     slot.textContent = "";
     const bar = mk("div", "ichead");
     const pill = mk("span", "v3stagepill", o.progressive ? "Step 1/4 · Candles & EMA structure" : `${sym} · ${tfCode}`);
+    pill.id = "v3ActiveStagePill";
     const closeB = mk("button", "ghost", "Close");
     closeB.type = "button";
     closeB.onclick = closeActiveChart;
@@ -150,33 +152,35 @@ const KV3 = (() => {
     activeChartCard = card;
     activeChartSym = sym;
     if (o.progressive) runProgressiveDemo(card, pill, targetLayers);
-    return { card, readObj, tfCode };
+    return { ok: true, symbol: sym, card, readObj, tfCode };
   }
 
   async function chartAction(cmd) {
     const c = cmd || {};
     const act = String(c.action || "open").toLowerCase();
-    if (act === "close" || act === "clear") { closeActiveChart(); return { closed: true }; }
+    if (act === "close" || act === "clear") { closeActiveChart(); return { ok: true, closed: true }; }
     if (act === "clear_drawings" && activeChartCard) {
       if (typeof activeChartCard.clearDrawings === "function") activeChartCard.clearDrawings();
-      return { cleared: true };
+      return { ok: true, cleared: true, symbol: activeChartSym };
     }
     if (act === "reset" && activeChartCard) {
       if (typeof activeChartCard.setZoom === "function") activeChartCard.setZoom(90);
       if (typeof activeChartCard.setLayers === "function" && typeof KChart !== "undefined") activeChartCard.setLayers({ ...KChart.DEFAULT_LAYERS });
-      return { reset: true };
+      return { ok: true, reset: true, symbol: activeChartSym };
     }
     if (act === "set_tf" && activeChartCard && c.tf && typeof activeChartCard.setTf === "function") {
       activeChartCard.setTf(c.tf);
-      return { tf: c.tf };
+      const pill = $("v3ActiveStagePill");
+      if (pill && activeChartSym) pill.textContent = `${activeChartSym} · ${c.tf}`;
+      return { ok: true, tf: c.tf, tfCode: c.tf, symbol: activeChartSym };
     }
     if (act === "zoom" && activeChartCard && c.zoomBars && typeof activeChartCard.setZoom === "function") {
       activeChartCard.setZoom(c.zoomBars);
-      return { zoomBars: c.zoomBars };
+      return { ok: true, zoomBars: c.zoomBars, symbol: activeChartSym };
     }
     if (act === "layers" && activeChartCard && c.layers) {
       activeChartCard.updateLayers(c.layers);
-      return { updated: true };
+      return { ok: true, updated: true, symbol: activeChartSym };
     }
     const sym = c.symbol || activeChartSym || ((typeof data !== "undefined" && data && data.symbol) ? data.symbol : "XAUUSD");
     return mountActiveChart(sym, { tf: c.tf, compareTf: c.compareTf, zoomBars: c.zoomBars, layers: c.layers, progressive: act === "open" && !c.focus });
@@ -252,6 +256,8 @@ const KV3 = (() => {
         if (intent.zoomBars && typeof activeChartCard.setZoom === "function") activeChartCard.setZoom(intent.zoomBars);
         if (intent.layers) activeChartCard.updateLayers(intent.layers);
         const st = activeChartCard.getState ? activeChartCard.getState() : { tf: intent.tf || "H1" };
+        const pill = $("v3ActiveStagePill");
+        if (pill && activeChartSym) pill.textContent = `${activeChartSym} · ${st.tf}`;
         replyText = `Updated ${activeChartSym} to ${st.tf}${intent.focus ? " highlighting " + intent.focus : ""}${intent.zoomBars ? " (zoomed to " + intent.zoomBars + " bars)" : ""}.`;
       } else if (intent.wantsChart && intent.symbol && typeof KData !== "undefined") {
         // 5. Automatically open single active chart (dynamic: direct focus for targeted queries, progressive for overview)
@@ -416,8 +422,8 @@ const KV3 = (() => {
             row.append(mk("b", "", s), mk("span", "wbadge " + (isExt ? "ext" : "broker"), isExt ? "External" : "MT5"));
             row.onclick = () => {
               drawer.hidden = true;
-              if (!isExt && typeof analyse === "function") analyse(s);
-              else { navigate("discover"); renderDiscoverTab("weekly"); }
+              if (typeof selectInstrumentCached === "function") selectInstrumentCached(s);
+              else if (typeof analyse === "function") analyse(s);
             };
             listEl.append(row);
           }
@@ -459,7 +465,7 @@ const KV3 = (() => {
         row.append(mk("b", "", s));
         const actions = mk("div", "v3acts");
         const openB = mk("button", "ghost", "Open Chart"); openB.type = "button";
-        openB.onclick = () => { navigate("markets"); if (typeof analyse === "function" && KWeekly.BROKER_SYMBOLS.includes(s)) analyse(s); };
+        openB.onclick = () => { navigate("markets"); if (typeof selectInstrumentCached === "function") selectInstrumentCached(s); else if (typeof analyse === "function") analyse(s); };
         const rmB = mk("button", "ghost", "Remove"); rmB.type = "button";
         rmB.onclick = () => { toggleWatch(s); renderDiscoverTab("watchlist"); };
         actions.append(openB, rmB); row.append(actions); box.append(row);
@@ -474,16 +480,21 @@ const KV3 = (() => {
     else if (tab === "developing") list = (rep.watchlist || []).filter(x => x.stage && /WAIT|AWAITING|POTENTIAL|REVALIDATION/i.test(x.stage));
     else if (tab === "radar") list = [...(rep.topPicks || []), ...(rep.watchlist || [])];
     if (!list.length) { box.append(mk("p", "v3empty", rep.recommendation || "WAIT — no setups qualify right now.")); return; }
-    for (const p of list) {
+    for (const rawP of list) {
+      const ci = typeof KIntel !== "undefined" ? KIntel.get(rawP.symbol) : null;
+      const p = (typeof KWeekly !== "undefined" && typeof KWeekly.revalidatePick === "function")
+        ? KWeekly.revalidatePick(rawP, { nowMs: Date.now(), price: ci ? ci.price : null, m15Trend: ci && ci.mtf && ci.mtf.tf && ci.mtf.tf.M15 ? ci.mtf.tf.M15.trend : null, m5Trend: ci && ci.mtf && ci.mtf.tf && ci.mtf.tf.M5 ? ci.mtf.tf.M5.trend : null, reportMs: rep.generatedAtMs || null })
+        : rawP;
       const card = mk("div", "v3rowcard");
       const top = mk("div", "v3rh");
       top.append(mk("b", "", `${p.symbol} · ${(p.side || "neutral").toUpperCase()} · ${p.strategy || "swing"}`));
       top.append(mk("span", "wbadge " + (p.brokerSpecific ? "broker" : "ext"), p.brokerSpecific ? "JustMarkets MT5" : "External — Verify"));
       card.append(top);
-      card.append(mk("small", "", `Stage: ${p.stage} · Score: ${p.score}${p.rr1 != null ? " · " + p.rr1 + "R" : ""}`));
+      card.append(mk("small", "", `Stage: ${p.stage} · Score: ${p.score} (not win prob.)${p.rr1 != null ? " · " + p.rr1 + "R" : ""}`));
+      if (p.downgradeReason) card.append(mk("small", "", `Revalidation: ${p.downgradeReason}`));
       const acts = mk("div", "v3acts");
       const oBtn = mk("button", "ghost", "Open Analysis"); oBtn.type = "button";
-      oBtn.onclick = () => { navigate("markets"); if (typeof analyse === "function" && p.brokerSpecific) analyse(p.symbol); };
+      oBtn.onclick = () => { navigate("markets"); if (typeof selectInstrumentCached === "function") selectInstrumentCached(p.symbol); else if (typeof analyse === "function") analyse(p.symbol); };
       const wBtn = mk("button", "ghost", wl.includes(p.symbol) ? "★ Watching" : "☆ Watch"); wBtn.type = "button";
       wBtn.onclick = () => { toggleWatch(p.symbol); renderDiscoverTab(tab); };
       acts.append(oBtn, wBtn); card.append(acts);
@@ -638,7 +649,7 @@ const KV3 = (() => {
         const info = `${p.brokerSymbol || p.symbol} · ${p.side.toUpperCase()} ${p.volume} · Entry ${p.entry ?? "n/a"} · SL ${p.sl ?? "NONE"} · TP ${p.tp ?? "n/a"} · P&L ${hideBal ? "•••" : p.profit + " " + a.currency}`;
         line.append(mk("small", "", info));
         const ob = mk("button", "ghost", "Chart"); ob.type = "button";
-        ob.onclick = () => { navigate("markets"); if (typeof analyse === "function" && KWeekly.BROKER_SYMBOLS.includes(p.symbol)) analyse(p.symbol); };
+        ob.onclick = () => { navigate("markets"); if (typeof selectInstrumentCached === "function") selectInstrumentCached(p.symbol); else if (typeof analyse === "function") analyse(p.symbol); };
         line.append(ob); oc.append(line);
       }
       box.append(oc);

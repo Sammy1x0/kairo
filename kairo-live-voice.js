@@ -147,15 +147,22 @@ const KLiveVoice = (() => {
     }];
   }
 
-  function execToolCall(call) {
+  async function execToolCall(call) {
     const name = call.name, args = call.args || {};
-    if (name === "render_chart") {
-      if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("kairo:render-chart", { detail: args }));
-      return { rendered: true, symbol: args.symbol, tf: args.tf || "H1", compareTf: args.compareTf || null };
-    }
-    if (name === "control_chart") {
-      if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("kairo:chart-action", { detail: args }));
-      return { ok: true, action: args.action, symbol: args.symbol || null, tf: args.tf || null };
+    if (name === "render_chart" || name === "control_chart") {
+      if (typeof window !== "undefined" && typeof window.KV3 !== "undefined" && typeof window.KV3.chartAction === "function") {
+        try {
+          const res = await window.KV3.chartAction(name === "render_chart" ? { action: "open", ...args } : args);
+          if (!res || res.ok === false || (name === "render_chart" && !res.card)) {
+            return { rendered: false, ok: false, error: (res && res.error) || `Chart data unavailable for ${args.symbol || "requested symbol"}.` };
+          }
+          return { rendered: true, ok: true, symbol: res.symbol || args.symbol || null, tf: res.tfCode || res.tf || args.tf || null, compareTf: args.compareTf || null };
+        } catch (e) {
+          return { rendered: false, ok: false, error: e && e.message ? e.message : "Chart action failed." };
+        }
+      }
+      if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(name === "render_chart" ? "kairo:render-chart" : "kairo:chart-action", { detail: args }));
+      return { rendered: false, ok: false, error: "Chart controller unavailable." };
     }
     if (name === "analyze_portfolio") return typeof KPortfolio !== "undefined" ? KPortfolio.getLatest() : { paper_only: true };
     if (name === "get_intermarket_context") {
@@ -301,7 +308,7 @@ const KLiveVoice = (() => {
       }
       if (msg.toolCall && Array.isArray(msg.toolCall.functionCalls)) {
         setState("analyzing");
-        const responses = msg.toolCall.functionCalls.map(fc => ({ id: fc.id, name: fc.name, response: { output: execToolCall(fc) } }));
+        const responses = await Promise.all(msg.toolCall.functionCalls.map(async fc => ({ id: fc.id, name: fc.name, response: { output: await execToolCall(fc) } })));
         if (ws && ws.readyState === 1) ws.send(JSON.stringify({ toolResponse: { functionResponses: responses } }));
       }
     };

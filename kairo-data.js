@@ -9,7 +9,7 @@ const KData = (() => {
   const BIN = {XAUUSD:"PAXGUSDT", BTCUSD:"BTCUSDT"}, BI = {D1:["1d", 400], H4:["4h", 400], H1:["1h", 500], M15:["15m", 700], M5:["5m", 320], M1:["1m", 320]}, TI = {D1:["1day", 300], H4:["4h", 400], H1:["1h", 500], M15:["15min", 700], M5:["5min", 320], M1:["1min", 320]};
   /* TYPICAL spread in price units, used only when the feed gives no ask price (Binance, Twelve Data). EURUSD, GBPUSD and XAUUSD are the
      broker's own typical values (config/broker_specs.json, synced from MT5 2026-12-10). The rest are assumed round figures, not measured. */
-  const TYPICAL = {EURUSD:.00008, GBPUSD:.0001, XAUUSD:.26, USDJPY:.012, AUDUSD:.00012, NZDUSD:.00016, USDCAD:.00016, USDCHF:.00014, BTCUSD:30}, MEASURED = ["EURUSD", "GBPUSD", "XAUUSD"];
+  const TYPICAL = {EURUSD:.00008, GBPUSD:.0001, XAUUSD:.26, USDJPY:.012, AUDUSD:.00012, NZDUSD:.00016, USDCAD:.00016, USDCHF:.00014, BTCUSD:30, EURGBP:.00012, EURJPY:.016, GBPJPY:.022, AUDJPY:.018, EURAUD:.00022, GBPAUD:.00028, EURCHF:.00016, CADJPY:.018, CHFJPY:.022, AUDCAD:.0002, NZDJPY:.02}, MEASURED = ["EURUSD", "GBPUSD", "XAUUSD"];
   const FAST = ["M5", "M1"], sec = () => Math.floor(Date.now() / 1000);
   const digits = s => s === "XAUUSD" || s === "BTCUSD" ? 2 : s.endsWith("JPY") ? 3 : 5;
   const key = () => { try { return localStorage.getItem(KEY) || ""; } catch (e) { return ""; } };

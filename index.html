@@ -1215,23 +1215,36 @@ function paintIntelBoard() {
 async function selectInstrumentCached(sym) {
   const meta = typeof KIntel !== "undefined" ? KIntel.getMeta(sym) : null;
   const cached = typeof KIntel !== "undefined" ? KIntel.get(sym) : null;
-  // External reference crosses without live MT5 M15/M5 candles: show cached weekly/reference card honestly
+  // External reference crosses: try live Twelve Data chart if key is configured; never redirect to Discover
   if (meta && !meta.broker) {
+    if (cached && cached.readObj) {
+      data = cached.readObj; $("sym").value = sym; render(); setTf(tabOf(hzNow()) || "H1"); paintIntelBoard(); return;
+    }
+    if (typeof KData !== "undefined" && KData.key && KData.key()) {
+      return analyse(sym);
+    }
+    // No external chart key: clear previous chart immediately so old candles never sit under the new name
+    data = null; runId++;
+    if (typeof draw === "function") draw();
+    if ($("hero")) $("hero").classList.add("gone");
     $("sym").value = sym;
     if ($("v3SymCode")) $("v3SymCode").textContent = sym;
     if ($("v3SymName")) $("v3SymName").textContent = meta.name;
     if ($("v3SymSrc")) { $("v3SymSrc").textContent = "EXT"; $("v3SymSrc").className = "srcpill ext"; }
+    if ($("sprice")) $("sprice").textContent = cached && cached.weeklyItem && cached.weeklyItem.price != null ? fmt(cached.weeklyItem.price, meta.digits) : "—";
+    if ($("schg")) $("schg").textContent = "";
+    if ($("indReadout")) $("indReadout").textContent = "External reference — add a free Twelve Data key in Settings → API Connections for live FX cross candles.";
     if ($("mktChecksSection")) $("mktChecksSection").hidden = false;
     if ($("mktAnalysisSection")) $("mktAnalysisSection").hidden = false;
     if ($("steps")) $("steps").textContent = "";
-    if ($("daily")) $("daily").textContent = `${meta.name} · External reference cross (${meta.tradableHint}). Lower timeframes (M15/M5/M1) require broker feed.`;
+    if ($("daily")) $("daily").textContent = `${meta.name} · External reference cross (${meta.tradableHint}). Lower timeframes (M15/M5/M1) require a broker feed or Twelve Data key.`;
     if ($("cards")) $("cards").textContent = "";
     if ($("comp")) { $("comp").hidden = true; $("comp").textContent = ""; }
     if ($("verdict")) {
       const wi = cached && cached.weeklyItem;
       $("verdict").className = "";
       $("verdict").firstElementChild.textContent = wi ? `${sym} · ${wi.stage || "WEEKLY REF"}` : `${sym} · External reference`;
-      $("verdict").lastElementChild.textContent = wi ? `${(wi.side || "").toUpperCase()} ${wi.strategy || "swing"} · score ${wi.score ?? "n/a"} · Verify on JustMarkets MT5 before execution.` : "No live MT5 feed for this cross. Check Discover / Weekly Scanner for external swing data.";
+      $("verdict").lastElementChild.textContent = wi ? `${(wi.side || "").toUpperCase()} ${wi.strategy || "swing"} · score ${wi.score ?? "n/a"} (not win prob.) · Verify on JustMarkets MT5 before execution.` : "Live candles unavailable without Twelve Data key. Staying in Markets — configure in Settings → API Connections.";
     }
     paintIntelBoard();
     return;
@@ -1244,7 +1257,6 @@ async function selectInstrumentCached(sym) {
     render();
     setTf(tabOf(hzNow()) || "H1");
     paintIntelBoard();
-    // Refresh in background if older than 60s
     if (!cached.updatedAtMs || Date.now() - cached.updatedAtMs > 60000) analyse(sym);
     return;
   }
