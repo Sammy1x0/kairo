@@ -456,9 +456,10 @@ const KWeekly = (() => {
     const dir = pick.side === "buy" ? 1 : pick.side === "sell" ? -1 : 0;
 
     if (price != null && fin(pick.stop) && dir) {
+      const dg = fin(pick.digits) ? pick.digits : (pick.symbol === "XAUUSD" || pick.symbol === "BTCUSD" ? 2 : /JPY$/.test(String(pick.symbol || "")) ? 3 : 5);
       if ((dir > 0 && price <= pick.stop) || (dir < 0 && price >= pick.stop)) {
         stage = "SETUP INVALIDATED";
-        downgradeReason = `live price (${price}) breached stop (${pick.stop})`;
+        downgradeReason = `live price (${fmt(price, dg)}) breached stop (${fmt(pick.stop, dg)})`;
       } else if (pick.entryZone && fin(pick.t1) && ["READY TO EXECUTE", "CONFIRMED — AWAITING ENTRY"].includes(stage)) {
         const ezEdge = dir > 0 ? pick.entryZone.hi : pick.entryZone.lo;
         const dist = dir * (pick.t1 - ezEdge);

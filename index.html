@@ -340,6 +340,8 @@
   #v3ActiveChart { margin:8px 0 6px; border-radius:18px; border:1px solid rgba(96,223,255,.28); background:rgba(17,24,39,.86); padding:10px; }
   #v3ActiveChart[hidden] { display:none !important; }
   .v3stagepill { font:600 10.5px var(--num); color:var(--a); padding:2px 8px; border-radius:99px; border:1px solid rgba(96,223,255,.35); background:rgba(96,223,255,.08); }
+  .v3check { display:flex; align-items:center; gap:8px; cursor:pointer; padding:4px 0; }
+  .v3check input[type="checkbox"] { width:18px !important; height:18px; margin:0; flex:none; accent-color:var(--a); }
   @media (max-width:1040px) {
     main { padding:8px 10px 124px; }
     main #board { grid-template-columns:1fr 1fr; gap:6px; }
@@ -349,9 +351,9 @@
     main #board .seg { gap:2px; flex-shrink:0; }
     main #board .seg s { width:5px; height:5px; }
     main #board .seg small { margin-left:2px; font-size:10px; }
-    #tabs { display:flex; overflow-x:auto; max-width:100%; padding-right:12px; -webkit-overflow-scrolling:touch; scrollbar-width:none; }
+    #tabs { display:flex; gap:4px; overflow-x:auto; max-width:100%; padding-right:10px; -webkit-overflow-scrolling:touch; scrollbar-width:none; }
     #tabs::-webkit-scrollbar { display:none; }
-    #tabs button { padding:5px 8px; flex:0 0 auto; }
+    #tabs button { padding:4px 6px; font-size:11.5px; flex:0 0 auto; }
     #v3SymSearch { max-width:calc(100vw - 140px); }
     #chartZoomBar { right:10px; bottom:30px; }
   }
@@ -1074,6 +1076,9 @@ async function analyse(sym) { hush(); const id = runId; $("sym").value = sym;
   if ($("mktChecksSection")) $("mktChecksSection").hidden = false;
   if ($("mktAnalysisSection")) $("mktAnalysisSection").hidden = false;
   if ($("cards")) $("cards").textContent = "";
+  if ($("bias")) $("bias").textContent = "";
+  if ($("desk")) $("desk").textContent = "";
+  if ($("deskh")) $("deskh").hidden = true;
   if ($("steps")) $("steps").textContent = "";
   if ($("daily")) $("daily").textContent = "";
   if ($("comp")) { $("comp").hidden = true; $("comp").textContent = ""; }
@@ -1242,6 +1247,12 @@ async function selectInstrumentCached(sym) {
     if ($("steps")) $("steps").textContent = "";
     if ($("daily")) $("daily").textContent = `${meta.name} · External reference cross (${meta.tradableHint}). Lower timeframes (M15/M5/M1) require a broker feed or Twelve Data key.`;
     if ($("cards")) $("cards").textContent = "";
+    if ($("bias")) $("bias").textContent = "";
+    if ($("desk")) $("desk").textContent = "";
+    if ($("deskh")) $("deskh").hidden = true;
+    if ($("cnum")) $("cnum").textContent = "0 / 6";
+    if ($("prog") && $("prog").firstElementChild) $("prog").firstElementChild.style.width = "0%";
+    if ($("src")) $("src").textContent = `External reference (${meta.tradableHint}). Live broker feed unavailable for this cross.`;
     if ($("comp")) { $("comp").hidden = true; $("comp").textContent = ""; }
     if ($("verdict")) {
       const wi = cached && cached.weeklyItem;

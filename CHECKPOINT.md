@@ -151,3 +151,4 @@ See `KAIRO_HANDOFF.md` and `AGENTS.md`.
 ## Full Audit & Polish Checkpoint (2026-12-27)
 - Fixed weekend/delayed broker chart fallback (`kairo-data.js` `staleFeed`), cleared stale canvas on `analyse(sym)` (`index.html`), wired `KWeekly.revalidatePick()` into `renderWeekly()`, refreshed Discover on revisit (`kairo-v3.js`), and added `kairo-intel.js` to reload list.
 - Verified `74/74` tests passing, inline script & JS syntax OK, zero `.innerHTML =` sinks, and `20/20` live 24/7 snapshot health.
+- **Live QA polish (2026-12-27):** Cleared stale `#desk`/`#bias`/`#src`/`#prog` on external cross & `analyse(sym)` switches (`index.html`), added weekend FX closure label in Intelligence (`kairo-v3.js`), rounded stop/price decimals in `KWeekly.revalidatePick()` (`kairo-weekly.js`), and aligned inline `.v3check` checkboxes + mobile `#tabs` spacing (`index.html`). Verified live across all 6 workspaces (`390×844`, `0` JS runtime errors, `0` horizontal overflow).

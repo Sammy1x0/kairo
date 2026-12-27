@@ -517,7 +517,8 @@ const KV3 = (() => {
     box.textContent = "";
     const nowUtc = new Date();
     const hr = nowUtc.getUTCHours();
-    const sess = hr < 7 ? "Asia" : hr < 12 ? "London" : hr < 16 ? "London / New York Overlap" : hr < 21 ? "New York" : "Late / Rollover";
+    const isWknd = typeof KWeekly !== "undefined" && typeof KWeekly.isWeekendFxClosure === "function" && KWeekly.isWeekendFxClosure(nowUtc.getTime());
+    const sess = isWknd ? "FX Markets Closed (Weekend · Crypto 24/7)" : (hr < 7 ? "Asia" : hr < 12 ? "London" : hr < 16 ? "London / New York Overlap" : hr < 21 ? "New York" : "Late / Rollover");
     const sCard = mk("div", "v3icard");
     sCard.append(mk("h3", "", "Active Market Session"), mk("p", "", `${sess} · ${nowUtc.toISOString().slice(11, 16)} UTC (${typeof KWeekly !== "undefined" ? KWeekly.formatLagosTime(Date.now()) : ""})`));
     box.append(sCard);
