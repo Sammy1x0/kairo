@@ -2,9 +2,9 @@
   "version": "intel-1.0",
   "backend": "github_actions_24_7",
   "paperOnly": true,
-  "generatedAtUtc": "2026-12-27 15:14:42 UTC",
-  "generatedAtMs": 1798384482087,
-  "latencyMs": 2196,
+  "generatedAtUtc": "2026-12-27 20:31:03 UTC",
+  "generatedAtMs": 1798403463531,
+  "latencyMs": 1737,
   "health": {
     "brokerOk": true,
     "externalOk": true,
@@ -19,7 +19,7 @@
       "broker": true,
       "price": 1.07024,
       "spread": 0.00007999999999985796,
-      "ageMin": 3945,
+      "ageMin": 4261,
       "marketClosed": true,
       "freshness": "closed",
       "horizon": "scalp",
@@ -30,7 +30,7 @@
       "stepsTotal": 6,
       "dailyTrend": "bear",
       "lastCandleT": 1798147800,
-      "updatedAtMs": 1798384482087
+      "updatedAtMs": 1798403463531
     },
     "GBPUSD": {
       "symbol": "GBPUSD",
@@ -38,7 +38,7 @@
       "broker": true,
       "price": 1.27887,
       "spread": 0.0001100000000000545,
-      "ageMin": 3930,
+      "ageMin": 4246,
       "marketClosed": true,
       "freshness": "closed",
       "horizon": "scalp",
@@ -49,7 +49,7 @@
       "stepsTotal": 6,
       "dailyTrend": "bear",
       "lastCandleT": 1798148700,
-      "updatedAtMs": 1798384482087
+      "updatedAtMs": 1798403463531
     },
     "USDJPY": {
       "symbol": "USDJPY",
@@ -57,7 +57,7 @@
       "broker": true,
       "price": 161.981,
       "spread": 0.016000000000019554,
-      "ageMin": 3930,
+      "ageMin": 4246,
       "marketClosed": true,
       "freshness": "closed",
       "horizon": "scalp",
@@ -68,7 +68,7 @@
       "stepsTotal": 6,
       "dailyTrend": "bull",
       "lastCandleT": 1798148700,
-      "updatedAtMs": 1798384482087
+      "updatedAtMs": 1798403463531
     },
     "USDCHF": {
       "symbol": "USDCHF",
@@ -76,7 +76,7 @@
       "broker": true,
       "price": 0.86315,
       "spread": 0.0001300000000000745,
-      "ageMin": 3930,
+      "ageMin": 4246,
       "marketClosed": true,
       "freshness": "closed",
       "horizon": "scalp",
@@ -87,7 +87,7 @@
       "stepsTotal": 6,
       "dailyTrend": "bull",
       "lastCandleT": 1798148700,
-      "updatedAtMs": 1798384482087
+      "updatedAtMs": 1798403463531
     },
     "USDCAD": {
       "symbol": "USDCAD",
@@ -95,7 +95,7 @@
       "broker": true,
       "price": 1.43468,
       "spread": 0.0001500000000000945,
-      "ageMin": 3930,
+      "ageMin": 4246,
       "marketClosed": true,
       "freshness": "closed",
       "horizon": "scalp",
@@ -106,7 +106,7 @@
       "stepsTotal": 6,
       "dailyTrend": "bull",
       "lastCandleT": 1798148700,
-      "updatedAtMs": 1798384482087
+      "updatedAtMs": 1798403463531
     },
     "AUDUSD": {
       "symbol": "AUDUSD",
@@ -114,7 +114,7 @@
       "broker": true,
       "price": 0.65154,
       "spread": 0.0000900000000000345,
-      "ageMin": 3930,
+      "ageMin": 4246,
       "marketClosed": true,
       "freshness": "closed",
       "horizon": "scalp",
@@ -125,7 +125,7 @@
       "stepsTotal": 6,
       "dailyTrend": "bear",
       "lastCandleT": 1798148700,
-      "updatedAtMs": 1798384482087
+      "updatedAtMs": 1798403463531
     },
     "NZDUSD": {
       "symbol": "NZDUSD",
@@ -133,7 +133,7 @@
       "broker": true,
       "price": 0.5389,
       "spread": 0.0005099999999998994,
-      "ageMin": 3930,
+      "ageMin": 4246,
       "marketClosed": true,
       "freshness": "closed",
       "horizon": "scalp",
@@ -144,7 +144,7 @@
       "stepsTotal": 6,
       "dailyTrend": "bear",
       "lastCandleT": 1798148700,
-      "updatedAtMs": 1798384482087
+      "updatedAtMs": 1798403463531
     },
     "XAUUSD": {
       "symbol": "XAUUSD",
@@ -152,7 +152,7 @@
       "broker": true,
       "price": 3632.15,
       "spread": 0.599999999999909,
-      "ageMin": 3990,
+      "ageMin": 4306,
       "marketClosed": true,
       "freshness": "closed",
       "horizon": "scalp",
@@ -163,15 +163,15 @@
       "stepsTotal": 6,
       "dailyTrend": "bear",
       "lastCandleT": 1798145100,
-      "updatedAtMs": 1798384482087
+      "updatedAtMs": 1798403463531
     },
     "BTCUSD": {
       "symbol": "BTCUSD",
       "source": "broker_mt5",
       "broker": true,
-      "price": 49802.75,
-      "spread": 6.400000000001455,
-      "ageMin": 3930,
+      "price": 50229.3,
+      "spread": 6.399999999994179,
+      "ageMin": 4246,
       "marketClosed": true,
       "freshness": "closed",
       "horizon": "scalp",
@@ -182,7 +182,7 @@
       "stepsTotal": 6,
       "dailyTrend": "bear",
       "lastCandleT": 1798148700,
-      "updatedAtMs": 1798384482087
+      "updatedAtMs": 1798403463531
     },
     "EURGBP": {
       "symbol": "EURGBP",
@@ -190,7 +190,7 @@
       "broker": false,
       "price": 0.8360599875450134,
       "spread": 0.00016,
-      "ageMin": 3195,
+      "ageMin": 3511,
       "marketClosed": true,
       "freshness": "closed",
       "horizon": "swing",
@@ -200,7 +200,7 @@
       "stepsDone": 0,
       "stepsTotal": 6,
       "lastCandleT": 1798192800,
-      "updatedAtMs": 1798384482087,
+      "updatedAtMs": 1798403463531,
       "bars": {
         "D1": 259,
         "H4": 267,
@@ -213,7 +213,7 @@
       "broker": false,
       "price": 172.8000030517578,
       "spread": 0.018,
-      "ageMin": 2535,
+      "ageMin": 2851,
       "marketClosed": true,
       "freshness": "closed",
       "horizon": "swing",
@@ -223,9 +223,9 @@
       "stepsDone": 0,
       "stepsTotal": 6,
       "lastCandleT": 1798232400,
-      "updatedAtMs": 1798384482087,
+      "updatedAtMs": 1798403463531,
       "bars": {
-        "D1": 259,
+        "D1": 260,
         "H4": 270,
         "H1": 1068
       }
@@ -236,7 +236,7 @@
       "broker": false,
       "price": 207.21600341796875,
       "spread": 0.025,
-      "ageMin": 2475,
+      "ageMin": 2791,
       "marketClosed": true,
       "freshness": "closed",
       "horizon": "swing",
@@ -246,9 +246,9 @@
       "stepsDone": 0,
       "stepsTotal": 6,
       "lastCandleT": 1798236000,
-      "updatedAtMs": 1798384482087,
+      "updatedAtMs": 1798403463531,
       "bars": {
-        "D1": 259,
+        "D1": 260,
         "H4": 268,
         "H1": 1057
       }
@@ -259,7 +259,7 @@
       "broker": false,
       "price": 105.60900115966797,
       "spread": 0.02,
-      "ageMin": 2475,
+      "ageMin": 2791,
       "marketClosed": true,
       "freshness": "closed",
       "horizon": "swing",
@@ -269,9 +269,9 @@
       "stepsDone": 0,
       "stepsTotal": 6,
       "lastCandleT": 1798236000,
-      "updatedAtMs": 1798384482087,
+      "updatedAtMs": 1798403463531,
       "bars": {
-        "D1": 259,
+        "D1": 260,
         "H4": 268,
         "H1": 1057
       }
@@ -282,7 +282,7 @@
       "broker": false,
       "price": 1.639490008354187,
       "spread": 0.00028,
-      "ageMin": 2475,
+      "ageMin": 2791,
       "marketClosed": true,
       "freshness": "closed",
       "horizon": "swing",
@@ -292,7 +292,7 @@
       "stepsDone": 0,
       "stepsTotal": 6,
       "lastCandleT": 1798236000,
-      "updatedAtMs": 1798384482087,
+      "updatedAtMs": 1798403463531,
       "bars": {
         "D1": 260,
         "H4": 270,
@@ -305,7 +305,7 @@
       "broker": false,
       "price": 1.9620100259780884,
       "spread": 0.00032,
-      "ageMin": 2415,
+      "ageMin": 2731,
       "marketClosed": true,
       "freshness": "closed",
       "horizon": "swing",
@@ -315,7 +315,7 @@
       "stepsDone": 0,
       "stepsTotal": 6,
       "lastCandleT": 1798239600,
-      "updatedAtMs": 1798384482087,
+      "updatedAtMs": 1798403463531,
       "bars": {
         "D1": 260,
         "H4": 270,
@@ -328,7 +328,7 @@
       "broker": false,
       "price": 0.9223099946975708,
       "spread": 0.00018,
-      "ageMin": 3315,
+      "ageMin": 3631,
       "marketClosed": true,
       "freshness": "closed",
       "horizon": "swing",
@@ -338,7 +338,7 @@
       "stepsDone": 0,
       "stepsTotal": 6,
       "lastCandleT": 1798185600,
-      "updatedAtMs": 1798384482087,
+      "updatedAtMs": 1798403463531,
       "bars": {
         "D1": 259,
         "H4": 267,
@@ -351,7 +351,7 @@
       "broker": false,
       "price": 112.85800170898438,
       "spread": 0.022,
-      "ageMin": 2475,
+      "ageMin": 2791,
       "marketClosed": true,
       "freshness": "closed",
       "horizon": "swing",
@@ -361,7 +361,7 @@
       "stepsDone": 0,
       "stepsTotal": 6,
       "lastCandleT": 1798236000,
-      "updatedAtMs": 1798384482087,
+      "updatedAtMs": 1798403463531,
       "bars": {
         "D1": 259,
         "H4": 268,
@@ -374,7 +374,7 @@
       "broker": false,
       "price": 187.531005859375,
       "spread": 0.024,
-      "ageMin": 2475,
+      "ageMin": 2791,
       "marketClosed": true,
       "freshness": "closed",
       "horizon": "swing",
@@ -384,9 +384,9 @@
       "stepsDone": 0,
       "stepsTotal": 6,
       "lastCandleT": 1798236000,
-      "updatedAtMs": 1798384482087,
+      "updatedAtMs": 1798403463531,
       "bars": {
-        "D1": 259,
+        "D1": 260,
         "H4": 268,
         "H1": 1057
       }
@@ -397,7 +397,7 @@
       "broker": false,
       "price": 0.9345999956130981,
       "spread": 0.00024,
-      "ageMin": 2415,
+      "ageMin": 2731,
       "marketClosed": true,
       "freshness": "closed",
       "horizon": "swing",
@@ -407,7 +407,7 @@
       "stepsDone": 0,
       "stepsTotal": 6,
       "lastCandleT": 1798239600,
-      "updatedAtMs": 1798384482087,
+      "updatedAtMs": 1798403463531,
       "bars": {
         "D1": 260,
         "H4": 270,
@@ -420,7 +420,7 @@
       "broker": false,
       "price": 87.37899780273438,
       "spread": 0.026,
-      "ageMin": 2475,
+      "ageMin": 2791,
       "marketClosed": true,
       "freshness": "closed",
       "horizon": "swing",
@@ -430,9 +430,9 @@
       "stepsDone": 0,
       "stepsTotal": 6,
       "lastCandleT": 1798236000,
-      "updatedAtMs": 1798384482087,
+      "updatedAtMs": 1798403463531,
       "bars": {
-        "D1": 259,
+        "D1": 260,
         "H4": 268,
         "H1": 1057
       }
