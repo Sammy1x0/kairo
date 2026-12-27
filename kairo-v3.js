@@ -60,9 +60,13 @@ const KV3 = (() => {
     }
     document.querySelectorAll("[data-route]").forEach(b => b.classList.toggle("on", b.dataset.route === r));
     if (typeof window !== "undefined" && typeof window.scrollTo === "function") { try { window.scrollTo(0, 0); } catch (e) {} }
-    if (r === "discover" && typeof $("navWeekly")?.onclick === "function" && !weeklyEl?.dataset.loaded) {
-      weeklyEl.dataset.loaded = "1";
-      loadWeeklyData();
+    if (r === "discover") {
+      if (weeklyEl && !weeklyEl.dataset.loaded) {
+        weeklyEl.dataset.loaded = "1";
+        loadWeeklyData();
+      } else {
+        renderDiscoverTab(discoverTab);
+      }
     }
     if (r === "intelligence") renderIntelligence();
     if (r === "portfolio") renderPortfolio();

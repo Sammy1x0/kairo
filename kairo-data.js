@@ -49,11 +49,12 @@ const KData = (() => {
     if (now - lvT > 55000) { lvT = now; jobs.push(feedFile("live.json", true).then(j => { if (j && j.symbols && (!lv || j.t >= lv.t)) { lv = j; lvOk = now; for (const s in j.symbols) for (const tf of FAST) keepTail(s, tf, j.symbols[s][tf]); } })); }
     if (fslot !== faT || (gap && now - faAt > 60000)) { faT = fslot; faAt = now; jobs.push(feedFile("fast.json", true).then(j => { if (j && j.symbols && (!fa || j.t >= fa.t)) fa = j; })); }   // older feed programs do not publish it: then the scalp and intraday reads report missing data
     await Promise.all(jobs);
-    const d = bk && bk.symbols[sym]; if (!d) return null; const l = lv && lv.t >= bk.t && lv.symbols[sym], t = l ? lv.t : bk.t; if (now / 1000 - t > 1500) return null;
+    const d = bk && bk.symbols[sym]; if (!d) return null; const l = lv && lv.t >= bk.t && lv.symbols[sym], t = l ? lv.t : bk.t; const staleFeed = now / 1000 - t > 1500;
     const frames = {}; for (const tf in d.frames) if (!FAST.includes(tf)) frames[tf] = l ? merge(d.frames[tf], l[tf]) : d.frames[tf];
     const f = fa && fa.symbols[sym]; if (f) for (const tf of FAST) if (Array.isArray(f[tf]) && f[tf].length) frames[tf] = overlay(f[tf], tails[sym + tf]);
     const q = l && Number.isFinite(l.ask) ? l : f && fa.t >= t && Number.isFinite(f.ask) && Number.isFinite(f.bid) ? f : null;      // bid and ask must come from the same file
-    return {frames, bid:q ? q.bid : l ? l.bid : d.bid, ask:q ? q.ask : null, feedT:Math.max(t, f && frames.M1 ? fa.t : 0), broker:true, live:!!l, source:"Your broker's MT5 chart, updated " + new Date(t * 1000).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", hour12:false}) + " your time"}; }
+    const updStr = new Date(t * 1000).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", hour12:false});
+    return {frames, bid:q ? q.bid : l ? l.bid : d.bid, ask:q ? q.ask : null, feedT:Math.max(t, f && frames.M1 ? fa.t : 0), broker:true, live:!!l && !staleFeed, staleFeed, source:"Your broker's MT5 chart" + (staleFeed ? " (market closed / delayed · updated " : ", updated ") + updStr + (staleFeed ? ")" : " your time")}; }
   /* causally aggregate M15 UTC bars into M30 UTC bars when a feed omits M30 */
   function deriveM30(m15) {
     if (!Array.isArray(m15) || m15.length < 4) return [];
@@ -71,7 +72,8 @@ const KData = (() => {
       else if (sym === "XAUUSD" && key() && goldPaid !== false) { try { raw = await twelve(sym); raw.source = "Twelve Data spot gold"; goldPaid = true; } catch (e) { goldPaid = false; raw = await binance(sym); } }   // spot gold needs a paid feed plan; otherwise the token stand-in
       else raw = await (BIN[sym] ? binance(sym) : twelve(sym)); cache[sym] = {t:Date.now(), raw}; }
     if (!raw.frames.M30 && Array.isArray(raw.frames.M15) && raw.frames.M15.length >= 120) raw.frames.M30 = deriveM30(raw.frames.M15);
-    const dg = digits(sym), show = {D1:160, H4:160, H1:160, M30:192, M15:192, M5:192, M1:192}, m = raw.frames.M15, d = raw.frames.D1;
+    const dg = digits(sym), show = {D1:160, H4:160, H1:160, M30:192, M15:192, M5:192, M1:192}, m = raw.frames.M15 || raw.frames.H1 || raw.frames.H4 || raw.frames.D1, d = raw.frames.D1 || m;
+    if (!m || !m.length) throw new Error("no candle data returned for " + sym);
     const lastPx = raw.bid != null ? raw.bid : m[m.length - 1][4];
     const r = {symbol:sym, name:Kairo.NAMES[sym] || sym, digits:dg, price:lastPx, desk:Kairo.desk(raw.frames, lastPx, dg), speech:[]};
     r.candles = {}; for (const tf in raw.frames) r.candles[tf] = raw.frames[tf].slice(-(show[tf] || 192));
@@ -82,7 +84,7 @@ const KData = (() => {
     r.frames = raw.frames; r.feedT = raw.broker ? (raw.feedT || sec()) : Math.min(raw.feedT || sec(), barEnd); Object.assign(r, engine(sym, raw, {intermarket:imSnap, newsRead:r.newsRead, journalStats:jStats})); r.intermarket = r.mtf && r.mtf.intermarket ? r.mtf.intermarket : imSnap; try { r.move = moveOf(raw); } catch (e) { r.move = null; }
     r.as_of_utc = new Date().toISOString().slice(0, 19).replace("T", " "); r.every = raw.broker ? (raw.live ? 60 : 300) : fast ? 15 : 120; r.broker = !!raw.broker; r.source = raw.source; r.data_age_min = Math.round((Date.now() / 1000 - m[m.length - 1][0]) / 60);
     if (r.data_age_min > 45) { r.verdict = "NO TRADE"; r.setup = null; r.speech.push("The last price bar is old, so the market is closed or the data is stale. No trade."); }
-    if (d.length > 1) quotes[sym] = {symbol:sym, price:r.price, chg:Math.round((r.price / d[d.length - 2][4] - 1) * 10000) / 100, digits:dg};
+    if (d && d.length > 1) quotes[sym] = {symbol:sym, price:r.price, chg:Math.round((r.price / d[d.length - 2][4] - 1) * 10000) / 100, digits:dg};
     return r; }
   /* the multi-timeframe read. The spread is ask minus bid when the feed has both; otherwise the TYPICAL table above, and the page says so. */
   const ecache = {}; let customEvidence = null;

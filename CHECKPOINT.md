@@ -147,3 +147,7 @@ See `KAIRO_HANDOFF.md` and `AGENTS.md`.
 - Added `accountSurvivalMessage` (`MIN_LOT`), `AVERAGING_LOSER`, and `MARGIN_LOW`/`MARGIN_WARN` to `kairo-risk.js` (fixed `ctx` → `state` parameter name).
 - Added `tests/track18.test.mjs` (`4/4` passing; full suite **74/74 passing**).
 - Next: confirm GitHub Pages build & run ONE live `390×844` iPhone verification pass.
+
+## Full Audit & Polish Checkpoint (2026-12-27)
+- Fixed weekend/delayed broker chart fallback (`kairo-data.js` `staleFeed`), cleared stale canvas on `analyse(sym)` (`index.html`), wired `KWeekly.revalidatePick()` into `renderWeekly()`, refreshed Discover on revisit (`kairo-v3.js`), and added `kairo-intel.js` to reload list.
+- Verified `74/74` tests passing, inline script & JS syntax OK, zero `.innerHTML =` sinks, and `20/20` live 24/7 snapshot health.

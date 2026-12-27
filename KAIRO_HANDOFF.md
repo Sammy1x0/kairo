@@ -289,3 +289,9 @@ Review settled paper-journal trades in `KJournal` or supply live JustMarkets `br
 - **Stage 4:** Upgraded `KRisk.evaluate()` with `accountSurvivalMessage` (`"No suitable trade for your current account size."` on `MIN_LOT`), `AVERAGING_LOSER`, and `MARGIN_LOW`/`MARGIN_WARN`. Added `tests/track18.test.mjs`.
 - **Tests:** `node --test tests/*.test.mjs` → **74/74 passing, 0 failed**, **`TRACK18_ALL_PASS_ZERO_XSS`**.
 - **Paper-only lock:** Automated live trade execution remains disabled; `KairoFeed`/VPS/`feed` branch untouched; zero credentials committed.
+
+## Post-Track 18 Full Audit & Weekend/Reliability Polish (2026-12-27)
+- **Weekend / delayed broker chart fix (`kairo-data.js`):** Removed the hard `return null` when `mt5.json` is >25m old (`staleFeed: true` instead) so all 9 JustMarkets MT5 charts remain viewable on weekends instead of failing with a missing Twelve Data key error, while `data_age_min > 45` still enforces `NO TRADE`. Guarded missing `M15` frames in `KData.read()`.
+- **Zero stale canvas bleed (`index.html`):** Cleared `data = null; resetChartView();` and updated `#v3SymSrc` at the start of `analyse(sym)`.
+- **Full weekly revalidation parity (`index.html`, `kairo-v3.js`):** Wired `KWeekly.revalidatePick()` into `renderWeekly()` as well as `renderDiscoverTab()`, refreshed Discover revalidation on every revisit, and added `kairo-intel.js` to the cache-busting reload list.
+- **Live 24/7 health:** `data/intel-snapshot.json` verified live (`20/20` symbols, `brokerOk: true`, `externalOk: true`, `errors: []`).

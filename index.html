@@ -1066,8 +1066,11 @@ function setMode(k2, speak) { mode = k2; try { localStorage.setItem("kairo_mode"
 /* while a read is spoken, show the tab each sentence is about */
 const pickTab = hz => s => { const H = KEngine.CFG.horizons[hz]; if (!H) return; if (/^On the daily/.test(s)) setTf("D1", "Daily bias"); else if (/^For the /.test(s)) setTf(H.ctx); else if (/^(Entry |It is good only)/.test(s)) setTf(H.trg); else if (/^(Nothing to work|Price is at|If price|No |Entry confirmed|Entry missed|Setup invalidated|The )/.test(s)) setTf(H.set); };
 async function analyse(sym) { hush(); const id = runId; $("sym").value = sym;
+  const meta = typeof KIntel !== "undefined" ? KIntel.getMeta(sym) : null;
+  if (!data || data.symbol !== sym) { data = null; resetChartView(); }
   if ($("v3SymCode")) $("v3SymCode").textContent = sym;
   if ($("v3SymName")) $("v3SymName").textContent = (SYMS[sym] || "Loading…");
+  if ($("v3SymSrc")) { const isB = meta ? meta.broker : true; $("v3SymSrc").textContent = isB ? "MT5" : "EXT"; $("v3SymSrc").className = "srcpill" + (isB ? "" : " ext"); }
   if ($("mktChecksSection")) $("mktChecksSection").hidden = false;
   if ($("mktAnalysisSection")) $("mktAnalysisSection").hidden = false;
   if ($("cards")) $("cards").textContent = "";
@@ -1149,7 +1152,7 @@ $("histexport").onclick = async () => { if (!J) return; const text = J.exportTex
 let histArm = 0; $("histclear").onclick = () => { const bt = $("histclear"); if (!J) return; if (!histArm) { bt.textContent = "Tap again to clear"; bt.style.color = "var(--dn)"; histArm = setTimeout(() => { histArm = 0; bt.textContent = "Clear history"; bt.style.color = ""; }, 4000); return; }
   clearTimeout(histArm); histArm = 0; bt.textContent = "Clear history"; bt.style.color = ""; J.clear(); $("histbox").close(); regate(); caption("Paper history cleared on this device."); };
 $("feedx").onclick = () => $("feedbox").close();
-$("reload").onclick = async () => { $("reload").textContent = "Reloading…"; try { await Promise.all(["./", "kairo-core.js", "kairo-intermarket.js", "kairo-engine.js", "kairo-risk.js", "kairo-weekly.js", "kairo-chart.js", "kairo-journal.js", "kairo-portfolio.js", "kairo-news.js", "kairo-knowledge.js", "kairo-data.js", "kairo-brain.js", "kairo-live-voice.js", "kairo-v3.js"].map(u => fetch(u, {cache:"reload"}))); } catch (e) {} location.reload(); };
+$("reload").onclick = async () => { $("reload").textContent = "Reloading…"; try { await Promise.all(["./", "kairo-core.js", "kairo-intermarket.js", "kairo-engine.js", "kairo-risk.js", "kairo-weekly.js", "kairo-intel.js", "kairo-chart.js", "kairo-journal.js", "kairo-portfolio.js", "kairo-news.js", "kairo-knowledge.js", "kairo-data.js", "kairo-brain.js", "kairo-live-voice.js", "kairo-v3.js"].map(u => fetch(u, {cache:"reload"}))); } catch (e) {} location.reload(); };
 $("feed").onclick = openFeed;
 $("feedsave").onclick = () => { KBrain.setModel($("brainmodel").value); try { localStorage.setItem("kairo_voice", $("voicesel").value); } catch (e) {} pickVoice(); KBrain.reset();
   if (RISK) { const num = id => { const v = parseFloat($(id).value); return Number.isFinite(v) && v > 0 ? v : null; }, acct = $("r_acct").value === "cent" ? "cent" : "standard"; KRisk.save({accountType:acct, accountCurrency:acct === "cent" ? "USC" : "USD", balanceUsd:num("r_bal"), riskPct:num("r_pct"), dailyLossPct:num("r_day"), allowCorrelatedScaling:$("r_scale").checked === true}); regate(); }
@@ -1349,13 +1352,18 @@ setState("sleeping"); setTf("H1");
     if (!picks.length) {
       wCards.append(el("div", "wcard", "No setup met all weekly swing qualification rules (direction, structural stop, net R:R ≥ 1.5, fresh closed bars). Standing aside is a valid decision."));
     }
-    for (const p of picks) {
+    for (const rawP of picks) {
+      const ci = typeof KIntel !== "undefined" ? KIntel.get(rawP.symbol) : null;
+      const p = (typeof KWeekly !== "undefined" && typeof KWeekly.revalidatePick === "function")
+        ? KWeekly.revalidatePick(rawP, { nowMs: Date.now(), price: ci ? ci.price : null, m15Trend: ci && ci.mtf && ci.mtf.tf && ci.mtf.tf.M15 ? ci.mtf.tf.M15.trend : null, m5Trend: ci && ci.mtf && ci.mtf.tf && ci.mtf.tf.M5 ? ci.mtf.tf.M5.trend : null, reportMs: rep.generatedAtMs || null })
+        : rawP;
       const card = el("div", "wcard");
       const hd = el("div", "wh");
       hd.append(el("b", "", `${p.symbol} · ${(p.side || "").toUpperCase()} · ${p.strategy || "swing"}`));
       hd.append(el("span", "wbadge " + (p.brokerSpecific ? "broker" : "ext"), p.brokerSpecific ? "JustMarkets MT5" : "External — Verify"));
       card.append(hd);
-      card.append(el("div", "", `Stage: ${p.stage} · Score: ${p.score} · Net R:R: ${p.rr1 != null ? p.rr1 + "R" : "n/a"}`));
+      card.append(el("div", "", `Stage: ${p.stage} · Score: ${p.score} (not win prob.) · Net R:R: ${p.rr1 != null ? p.rr1 + "R" : "n/a"}`));
+      if (p.downgradeReason) card.append(el("div", "wwarn", "Revalidation: " + p.downgradeReason));
       const kv = el("div", "wkv");
       const ez = p.entryZone ? `${fPx(p.entryZone.lo, p.digits)} – ${fPx(p.entryZone.hi, p.digits)}` : "n/a";
       [["Entry zone", ez], ["Stop loss", fPx(p.stop, p.digits)], ["TP1", fPx(p.t1, p.digits)], ["TP2", fPx(p.t2, p.digits)], ["Hold", p.holdingPeriod || "2–7 days"], ["Age", (p.dataAgeHours ?? "?") + "h"]].forEach(([k, v]) => {
